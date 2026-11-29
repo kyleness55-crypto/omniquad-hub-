@@ -1,6 +1,6 @@
 import { CliSession } from './cli';
 import { checkIdentity, IdentityReport, USB_ONLY_VOLTS, parseStatus } from './identity';
-import { MSP, decodeMspV1, encodeMspV1, MspFrame, parseBatteryState, BatteryState, batteryStillSettling } from './msp';
+import { MSP, decodeMspV1, encodeMspV1, MspFrame, parseBatteryState, BatteryState, batteryStillSettling, parseRc, activeBoxIds } from './msp';
 import { FOURWAY, FOURWAY_ACK_OK, decodeFourWay, encodeFourWay, FourWayReply } from './fourway';
 import { BLUEJAY_LAYOUT_SIZE, EscInfo, SILABS_EEPROM_OFFSET, parseEscSettings, parseInitFlash } from './esc';
 import { pickFcPort, PortInfo } from './ports';
@@ -58,6 +58,9 @@ export class ConnectionManager {
   private transport?: Transport;
   private cli?: CliSession;
   private portPath?: string;
+  /** Live view: the FC is in MSP (not CLI) so sticks and switches can be read. */
+  live = false;
+  private boxIds?: number[];
   /** How many ESCs passthrough found (ESC mode only). */
   escCount = 0;
 
@@ -97,6 +100,7 @@ export class ConnectionManager {
 
   /** Check, then send one CLI command. `confirmed` must be true for commands that need Kyle's OK. */
   async runCommand(line: string, opts: { confirmed?: boolean } = {}): Promise<{ policy: PolicyResult; output?: string }> {
+    if (this.live) await this.stopLive();
     if (this.mode !== 'betaflight' || !this.cli) throw new Error('Not connected in Betaflight mode');
     const ctx: PolicyContext = {
       activeProfile: this.identity?.profile ?? -1,
@@ -126,6 +130,7 @@ export class ConnectionManager {
 
   /** Read every setting the PID Tuning tab shows (current PID profile and rate profile). */
   async readTuning(): Promise<{ values: Record<string, string>; activeProfile: number }> {
+    if (this.live) await this.stopLive();
     if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
     const master = await this.cli.run('dump master', 15000);
     const profile = await this.cli.run('dump profile', 10000);
@@ -138,6 +143,7 @@ export class ConnectionManager {
    * Stops at the first line the FC rejects.
    */
   async applyTuning(current: Record<string, string>, edited: Record<string, string>): Promise<{ applied: string[]; errors: string[] }> {
+    if (this.live) await this.stopLive();
     if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
     const check = editsToLines(current, edited, this.identity?.profile ?? -1);
     if (check.errors.length) return { applied: [], errors: check.errors };
@@ -156,6 +162,7 @@ export class ConnectionManager {
 
   /** Full current config (master + active PID profile + rate profile) and features. Cached until something changes. */
   async readConfig(fresh = false): Promise<{ entries: DiffEntry[]; values: Record<string, string>; features: { enabled: string[]; available: string[] }; activeProfile: number }> {
+    if (this.live) await this.stopLive();
     if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
     if (fresh || !this.configCache) {
       const master = await this.cli.run('dump master', 15000);
@@ -171,6 +178,7 @@ export class ConnectionManager {
 
   /** Allowed values / ranges for settings, straight from the FC (`get`). */
   async settingMeta(names: string[]): Promise<Record<string, SettingMeta>> {
+    if (this.live) await this.stopLive();
     if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
     for (const n of names) {
       if (this.metaCache[n]) continue;
@@ -381,6 +389,47 @@ export class ConnectionManager {
     throw lastErr;
   }
 
+  /**
+   * Live view (Receiver bars, Modes switches) needs MSP, and leaving the CLI reboots the FC.
+   * So only when nothing is unsaved. Any CLI call afterwards re-enters the CLI without a reboot.
+   */
+  async startLive(): Promise<void> {
+    if (this.live) return;
+    if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
+    if (this.unsaved) throw new UnsavedChangesError('You have changes that are not saved yet. Save or discard them first: the live view restarts the FC.');
+    await this.cli.exit().catch(() => undefined);
+    await this.closeTransport();
+    const back = await this.waitForFc();
+    if (!back.ok) {
+      this.mode = 'disconnected';
+      throw new Error(back.message);
+    }
+    this.boxIds = undefined;
+    this.live = true;
+  }
+
+  /** One reading of the sticks/switches and which modes are on. */
+  async liveSample(): Promise<{ channels: number[]; activeModes: number[] }> {
+    if (!this.live || !this.transport) throw new Error('The live view is off.');
+    const rx = new Receiver(this.transport);
+    try {
+      if (!this.boxIds) this.boxIds = Array.from((await this.msp(rx, MSP.BOXIDS)).payload);
+      const channels = parseRc((await this.msp(rx, MSP.RC)).payload);
+      const activeModes = activeBoxIds((await this.msp(rx, MSP.STATUS)).payload, this.boxIds);
+      return { channels, activeModes };
+    } finally {
+      rx.dispose();
+    }
+  }
+
+  /** Back to the CLI ("#"), no reboot. */
+  async stopLive(): Promise<void> {
+    if (!this.live || !this.transport) return;
+    this.live = false;
+    this.cli = new CliSession(this.transport);
+    await this.cli.enter();
+  }
+
   private async msp(rx: Receiver, cmd: number, payload?: Uint8Array): Promise<MspFrame> {
     rx.clear();
     await this.transport!.write(encodeMspV1(cmd, payload));
@@ -424,6 +473,7 @@ export class ConnectionManager {
   }
 
   private async closeTransport(): Promise<void> {
+    this.live = false;
     this.cli?.dispose();
     this.cli = undefined;
     if (this.transport?.isOpen()) await this.transport.close().catch(() => undefined);

@@ -58,6 +58,9 @@ interface Window {
       applyOsd(items: Array<{ name: string; x: number; y: number; visible: boolean }>): Promise<ApplyResult>;
       sdInfo(): Promise<string>;
       readEscs(): Promise<EscReadResult>;
+      liveStart(): Promise<{ ok: boolean; message?: string; state: AppState }>;
+      liveSample(): Promise<{ channels: number[]; activeModes: number[] }>;
+      liveStop(): Promise<void>;
       backups(): Promise<BackupInfo[]>;
       readBackup(name: string): Promise<string>;
       compare(older: string, newer: string): Promise<{ changes: Change[]; cli: string }>;
@@ -284,6 +287,8 @@ function placeholder(label: string, phase?: string): string {
 }
 
 function render() {
+  stopLivePolling();
+  if (state.mode !== 'betaflight') liveOn = false;
   renderTabs();
   renderTopbar();
   const tab = TABS.find((t) => t !== 'sep' && t.id === activeTab) as { id: string; label: string; phase?: string };
@@ -308,6 +313,7 @@ function render() {
         wireLibrary();
         wireTune();
         wireCfg();
+        wireLive();
       })
       .catch((err) => {
         if (activeTab === want) $('content').innerHTML = `<h2>${esc(tab.label)}</h2><div class="problem stop">${esc(String(err?.message ?? err))}</div>`;
@@ -534,7 +540,7 @@ async function settingsTab(id: string): Promise<string> {
   if (id === 'blackbox') extra = sdCard();
   if (id === 'osdsettings') extra = osdCard();
   const pending = Object.entries(cfg.edits).filter(([k, v]) => cfg.data!.values[k] !== v).length + Object.keys(cfg.feat).length + (cfg.map && cfg.map !== cfg.data!.map ? 1 : 0) + osdPending();
-  return `<h2>${esc(spec.title)}</h2>${spec.intro ? `<div class="problem info">${esc(spec.intro)}</div>` : ''}${id === 'power' || id === 'osdsettings' ? extra + sections : sections + extra}${saveBar(pending, 'cfg-apply')}`;
+  return `<h2>${esc(spec.title)}</h2>${spec.intro ? `<div class="problem info">${esc(spec.intro)}</div>` : ''}${id === 'receiver' ? liveCard('receiver') : ''}${id === 'power' || id === 'osdsettings' ? extra + sections : sections + extra}${saveBar(pending, 'cfg-apply')}`;
 }
 
 function featuresCard(): string {
@@ -552,8 +558,7 @@ function mapCard(): string {
   const val = cfg.map ?? cur;
   const opts = [...new Set(['AETR1234', 'TAER1234', cur])];
   return `<div class="card"><h3>Channel map</h3><p class="muted small-text">Order of Aileron (roll), Elevator (pitch), Throttle, Rudder (yaw). ExpressLRS / TX12 normally use AETR1234.</p>
-    <select id="cfg-map" class="tune${val !== cur ? ' changed' : ''}">${opts.map((o) => `<option ${o === val ? 'selected' : ''}>${o}</option>`).join('')}</select>
-    <p class="muted small-text">Live stick bars arrive with the live view update.</p></div>`;
+    <select id="cfg-map" class="tune${val !== cur ? ' changed' : ''}">${opts.map((o) => `<option ${o === val ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`;
 }
 
 function powerLive(): string {
@@ -641,6 +646,81 @@ async function portsTab(): Promise<string> {
 }
 
 // ---- Modes ----
+
+// ---------------- live view (Receiver bars, Modes switches) ----------------
+let liveOn = false;
+let liveTimer: ReturnType<typeof setTimeout> | undefined;
+let liveMsg = '';
+const CH_NAMES = ['Roll', 'Pitch', 'Throttle', 'Yaw'];
+
+function liveCard(kind: 'receiver' | 'modes'): string {
+  const what = kind === 'receiver' ? 'stick and switch positions' : 'switch positions and which modes are on';
+  const btn = liveOn
+    ? '<button id="live-stop">Stop live view</button>'
+    : `<button id="live-start" ${state.unsaved ? 'disabled' : ''}>Show live ${kind === 'receiver' ? 'sticks' : 'switches'}</button>`;
+  const note = state.unsaved
+    ? 'Save or discard your changes first: the live view restarts the FC once.'
+    : 'Restarts the FC once (like closing the CLI in Betaflight). Props off is not needed: nothing spins.';
+  const bars = kind === 'receiver'
+    ? `<div id="live-bars">${Array.from({ length: 12 }, (_, i) => `<div class="livebar"><span class="lb-name">${i < 4 ? CH_NAMES[i] : `AUX${i - 3}`}</span><div class="lb-track"><i id="lb-${i}"></i></div><span class="lb-val" id="lv-${i}">-</span></div>`).join('')}</div>`
+    : '';
+  return `<div class="card"><h3>Live ${kind === 'receiver' ? 'preview' : 'switches'}</h3><p>${btn} <span class="muted small-text">${liveOn ? `Showing live ${what}.` : note}</span></p>
+    ${liveMsg ? `<div class="problem warn">${esc(liveMsg)}</div>` : ''}${liveOn ? bars : ''}</div>`;
+}
+
+function stopLivePolling() {
+  if (liveTimer) clearTimeout(liveTimer);
+  liveTimer = undefined;
+}
+
+function wireLive() {
+  document.getElementById('live-start')?.addEventListener('click', async () => {
+    liveMsg = '';
+    (document.getElementById('live-start') as HTMLButtonElement).disabled = true;
+    (document.getElementById('live-start') as HTMLButtonElement).textContent = 'Restarting the FC…';
+    const r = await window.omni.liveStart();
+    state = r.state;
+    liveOn = r.ok;
+    if (!r.ok) liveMsg = r.message ?? 'Could not start the live view.';
+    render();
+  });
+  document.getElementById('live-stop')?.addEventListener('click', async () => {
+    stopLivePolling();
+    liveOn = false;
+    await window.omni.liveStop().catch(() => undefined);
+    render();
+  });
+  if (liveOn && (activeTab === 'receiver' || activeTab === 'modes')) pollLive();
+}
+
+async function pollLive() {
+  stopLivePolling();
+  const want = activeTab;
+  try {
+    const s = await window.omni.liveSample();
+    if (activeTab !== want || !liveOn) return;
+    s.channels.slice(0, 12).forEach((v, i) => {
+      const bar = document.getElementById(`lb-${i}`);
+      if (bar) bar.style.width = `${Math.max(0, Math.min(100, ((v - 1000) / 1000) * 100))}%`;
+      const t = document.getElementById(`lv-${i}`);
+      if (t) t.textContent = String(v);
+    });
+    document.querySelectorAll<HTMLElement>('.rangebar i[data-ch]').forEach((m) => {
+      const v = s.channels[4 + Number(m.dataset.ch)];
+      m.hidden = v === undefined;
+      if (v !== undefined) m.style.left = `${Math.max(0, Math.min(100, ((v - 900) / 1200) * 100))}%`;
+    });
+    document.querySelectorAll<HTMLElement>('tr[data-mode]').forEach((tr) => tr.classList.toggle('mode-on', s.activeModes.includes(Number(tr.dataset.mode))));
+  } catch (err) {
+    liveOn = false;
+    const m = String((err as Error)?.message ?? err);
+    liveMsg = /live view is off/i.test(m) ? '' : `Live view stopped: ${m}`;
+    render();
+    return;
+  }
+  liveTimer = setTimeout(pollLive, 100);
+}
+
 async function modesTab(): Promise<string> {
   if (state.mode !== 'betaflight') return notConnected('Modes');
   await cfgLoad();
@@ -655,10 +735,10 @@ async function modesTab(): Promise<string> {
       const locked = a.channel === 2 && (cfg.data!.aux.find((x) => x.slot === a.slot)?.channel ?? -1) === 2;
       const orig = cfg.data!.aux.find((x) => x.slot === a.slot)!;
       const ch = JSON.stringify(orig) !== JSON.stringify(a) ? ' class="changed"' : '';
-      return `<tr${ch}><td>${modeSel(a, locked)}${locked ? ' 🔒' : ''}</td><td>${chan(a, locked)}</td>
+      return `<tr${ch} data-mode="${a.modeId}"><td>${modeSel(a, locked)}${locked ? ' 🔒' : ''}</td><td>${chan(a, locked)}</td>
         <td class="nowrap"><input type="number" class="num tune" step="25" min="900" max="2100" data-aux="start" data-slot="${a.slot}" value="${a.start}" ${locked ? 'disabled' : ''}> –
         <input type="number" class="num tune" step="25" min="900" max="2100" data-aux="end" data-slot="${a.slot}" value="${a.end}" ${locked ? 'disabled' : ''}></td>
-        <td><div class="rangebar"><span style="left:${((a.start - 900) / 1200) * 100}%;width:${((a.end - a.start) / 1200) * 100}%"></span></div></td>
+        <td><div class="rangebar"><span style="left:${((a.start - 900) / 1200) * 100}%;width:${((a.end - a.start) / 1200) * 100}%"></span><i data-ch="${a.channel}" hidden></i></div></td>
         <td>${locked ? '' : `<button class="small" data-auxdel="${a.slot}">Remove</button>`}</td></tr>`;
     })
     .join('');
@@ -666,7 +746,8 @@ async function modesTab(): Promise<string> {
   return `<h2>Modes</h2>
     <p class="muted">Same as Betaflight: each mode is on while its AUX channel is inside the range. Your AUX3 camera-control modes are locked.</p>
     <div class="card"><table class="list"><tr class="muted"><td>Mode</td><td>Channel</td><td>Range (µs)</td><td></td><td></td></tr>${rows || '<tr><td class="muted">No modes set.</td></tr>'}</table>
-    <p><button id="aux-add">Add range</button></p><p class="muted small-text">Live switch positions arrive with the live view update.</p></div>
+    <p><button id="aux-add">Add range</button></p></div>
+    ${liveCard('modes')}
     ${saveBar(pending, 'modes-apply')}`;
 }
 

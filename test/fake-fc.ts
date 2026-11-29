@@ -29,6 +29,10 @@ export class FakeFc {
 
   private initReadsLeft: number;
   sliderApplies = 0;
+  /** Live data for the Receiver / Modes tabs. */
+  rc = [1500, 1500, 1000, 1500, 1800, 1000, 1500, 1000];
+  boxIds = [0, 1, 2, 28, 32, 33, 34, 35];
+  activeModes = [1];
   /** 4-way commands the app sent, to check that nothing writes to an ESC. */
   fourWayCmds: number[] = [];
   private escTarget = 0;
@@ -162,6 +166,16 @@ export class FakeFc {
       if (cmd === MSP.BATTERY_STATE) {
         const [v, cells, , code] = this.batteryRead();
         const p = new Uint8Array([cells, 0, 0, Math.round(v / 10), 0, 0, 0, 0, code, v & 0xff, v >> 8]);
+        this.send(reply(cmd, p));
+      } else if (cmd === MSP.RC) {
+        const p: number[] = [];
+        for (const v of this.rc) p.push(v & 0xff, v >> 8);
+        this.send(reply(cmd, new Uint8Array(p)));
+      } else if (cmd === MSP.BOXIDS) {
+        this.send(reply(cmd, new Uint8Array(this.boxIds)));
+      } else if (cmd === MSP.STATUS) {
+        const p = new Uint8Array(16);
+        this.boxIds.forEach((id, n) => { if (this.activeModes.includes(id)) p[6 + (n >> 3)] |= 1 << (n & 7); });
         this.send(reply(cmd, p));
       } else if (cmd === MSP.SET_PASSTHROUGH) {
         this.state = 'fourway';

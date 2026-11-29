@@ -71,3 +71,27 @@ describe('ESC settings (Bluejay)', () => {
     await expect(mgr.readEscs()).rejects.toThrow(/ESC mode/);
   });
 });
+
+describe('live view (Receiver / Modes)', () => {
+  it('leaves the CLI, reads sticks and active modes, then goes back to the CLI without another reboot', async () => {
+    const { fc, mgr } = setup();
+    await mgr.connect('betaflight');
+    const opensBefore = fc.opens;
+    await mgr.startLive();
+    expect(fc.opens).toBe(opensBefore + 1); // one reboot
+    const s = await mgr.liveSample();
+    expect(s.channels.slice(0, 5)).toEqual([1500, 1500, 1000, 1500, 1800]);
+    expect(s.activeModes).toEqual([1]);
+    const cfg = await mgr.readConfig(true); // any CLI read re-enters the CLI
+    expect(mgr.live).toBe(false);
+    expect(cfg.activeProfile).toBe(0);
+    expect(fc.opens).toBe(opensBefore + 1);
+  });
+
+  it('refuses while changes are unsaved', async () => {
+    const { mgr } = setup();
+    await mgr.connect('betaflight');
+    mgr.unsaved = true;
+    await expect(mgr.startLive()).rejects.toThrow(/not saved/);
+  });
+});

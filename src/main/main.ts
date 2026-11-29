@@ -180,6 +180,16 @@ ipcMain.handle('cfg:applyOsd', async (_e, items: Array<{ name: string; x: number
   await noteApplied(r.applied);
   return { ...r, state: state() };
 });
+ipcMain.handle('live:start', async () => {
+  try {
+    await conn.startLive();
+    return { ok: true, state: state() };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message, state: state() };
+  }
+});
+ipcMain.handle('live:sample', () => conn.liveSample());
+ipcMain.handle('live:stop', () => conn.stopLive());
 ipcMain.handle('esc:read', async () => {
   const escs = await conn.readEscs();
   const infos = escs.flatMap((e) => (e.info ? [e.info] : []));

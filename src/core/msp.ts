@@ -7,6 +7,8 @@ export const MSP = {
   BOARD_INFO: 4,
   STATUS: 101,
   MOTOR: 104,
+  RC: 105,
+  BOXIDS: 119,
   BATTERY_STATE: 130,
   SET_PASSTHROUGH: 245,
 } as const;
@@ -66,4 +68,23 @@ export const BATTERY_STATE_INIT = 4;
 /** True while the FC is still measuring the battery after a reboot (cell count and voltage not settled yet). */
 export function batteryStillSettling(b: BatteryState, usbOnlyVolts: number): boolean {
   return b.state === BATTERY_STATE_INIT || (b.cellCount === 0 && b.voltage >= usbOnlyVolts);
+}
+
+/** MSP_RC: one uint16 per channel (1000-2000). */
+export function parseRc(p: Uint8Array): number[] {
+  const out: number[] = [];
+  for (let i = 0; i + 1 < p.length; i += 2) out.push(p[i] | (p[i + 1] << 8));
+  return out;
+}
+
+/**
+ * MSP_STATUS flight mode flags: bit n is on when the n-th mode in MSP_BOXIDS is active.
+ * First 32 bits at offset 6, then a count byte at 15 and that many extra bytes (Betaflight 4.x).
+ */
+export function activeBoxIds(status: Uint8Array, boxIds: number[]): number[] {
+  const bits: number[] = [];
+  for (let i = 0; i < 4; i++) bits.push(status[6 + i] ?? 0);
+  const extra = (status[15] ?? 0) & 0x0f;
+  for (let i = 0; i < extra; i++) bits.push(status[16 + i] ?? 0);
+  return boxIds.filter((_, n) => (bits[n >> 3] ?? 0) & (1 << (n & 7)));
 }
