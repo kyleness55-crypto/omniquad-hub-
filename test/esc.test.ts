@@ -22,7 +22,7 @@ function setup(escCount = 4) {
 describe('ESC settings (Bluejay)', () => {
   it('parses a Bluejay settings block like ESC Configurator', () => {
     const e = parseEscSettings(0, Uint8Array.from(bluejayBlock()));
-    expect(e).toMatchObject({ firmware: 'Bluejay', version: '0.21', layout: 'J-H-70', layoutRevision: 209 });
+    expect(e).toMatchObject({ firmware: 'Bluejay', version: '0.21', layout: 'J-H-70', mcu: 'EFM8B21', layoutRevision: 209 });
     const get = (n: string) => e.settings.find((s) => s.name === n)?.text;
     expect(get('COMMUTATION_TIMING')).toBe('22.5° (MediumHigh)');
     expect(get('DEMAG_COMPENSATION')).toBe('High');

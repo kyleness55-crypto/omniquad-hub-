@@ -107,7 +107,7 @@ export function parseEscSettings(index: number, b: Uint8Array): EscInfo {
     firmware: bluejay ? 'Bluejay' : name || 'BLHeli_S',
     version: main === 0xff ? undefined : `${main}.${sub}`,
     layout: text16(b, 0x40).replace(/_/g, '-'),
-    mcu: text16(b, 0x50).replace(/^.*$/, ''),
+    mcu: text16(b, 0x50).replace(/^.*\$/, ''),
     layoutRevision: b[0x02],
     settings: [],
     raw: Array.from(b),
