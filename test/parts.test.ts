@@ -60,7 +60,7 @@ describe('build totals', () => {
     expect(t.maxThrustG).toBe(6812);
   });
   it('computes thrust-to-weight when all weights are known', () => {
-    const t = buildTotals([get('ae-2207-v2-1960kv'), { ...get('battery-6s-current'), weightG: 659.2 }]);
+    const t = buildTotals([get('ae-2207-v2-1960kv'), { ...get('ovonic-6s-1100-130c'), weightG: 659.2 }]);
     expect(t.allUpWeightG).toBe(800);
     expect(t.thrustToWeight).toBe(8.5);
   });

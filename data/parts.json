@@ -172,17 +172,21 @@
       "verified": false
     },
     {
-      "id": "battery-6s-current",
+      "id": "ovonic-6s-1100-130c",
       "category": "battery",
-      "brand": "Unknown",
-      "model": "6S LiPo",
+      "brand": "OVONIC",
+      "model": "6S 1100mAh 130C",
       "owned": true,
       "specs": {
         "cells": 6,
-        "connector": "XT60"
+        "nominalV": 22.2,
+        "capacityMah": 1100,
+        "cRating": 130,
+        "connector": "XT60",
+        "typicalWeightG": 180
       },
-      "notes": "Capacity and weight still to confirm.",
-      "source": "Project memory",
+      "notes": "Weight left blank until weighed: about 180 g is typical for this pack, so weight and thrust-to-weight stay estimates until then.",
+      "source": "Kyle, 2026-11-29 (Amazon listing title)",
       "verified": false
     },
     {
