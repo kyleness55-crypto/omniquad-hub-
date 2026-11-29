@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "none",
+    
+    "strict": true,
+    "skipLibCheck": true,
+    "lib": ["ES2022", "DOM"],
+    "outDir": "dist/renderer",
+    "rootDir": "src/renderer",
+    "types": []
+  },
+  "include": ["src/renderer/**/*.ts"]
+}

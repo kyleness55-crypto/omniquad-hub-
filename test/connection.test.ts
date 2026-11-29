@@ -1,0 +1,111 @@
+import { describe, it, expect } from 'vitest';
+import { ConnectionManager } from '../src/core/connection';
+import { PROFILE_SETTINGS } from '../src/core/settings';
+import { FakeFc, FakeFcOptions } from './fake-fc';
+
+function setup(opts: FakeFcOptions = {}) {
+  const fc = new FakeFc(opts);
+  const backups: Record<string, string> = {};
+  const mgr = new ConnectionManager({
+    listPorts: async () => fc.listPorts(),
+    openPort: async () => fc.transport(),
+    sleep: async () => {
+      fc.tick();
+    },
+    now: () => new Date(2026, 10, 29, 15, 42),
+    saveBackup: async (name, text) => {
+      backups[name] = text;
+      return `C:/backups/${name}`;
+    },
+    profileSettings: PROFILE_SETTINGS,
+    rebootTimeoutMs: 2000,
+  });
+  return { fc, mgr, backups };
+}
+
+describe('connect in Betaflight mode', () => {
+  it('finds the port, checks identity and saves a backup', async () => {
+    const { mgr, backups } = setup();
+    const r = await mgr.connect('betaflight');
+    expect(r.ok).toBe(true);
+    if (!r.ok || r.mode !== 'betaflight') throw new Error();
+    expect(r.identity.summary).toContain('6S battery at 24.84 V');
+    expect(r.backupPath).toBe('C:/backups/diff_2026-11-29_1542.txt');
+    expect(backups['diff_2026-11-29_1542.txt']).toContain('set motor_output_limit = 92');
+  });
+
+  it('stops on the 1S gotcha and saves nothing', async () => {
+    const { mgr, backups } = setup({ cells: 1 });
+    const r = await mgr.connect('betaflight');
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error();
+    expect(r.reason).toBe('stopped');
+    expect(Object.keys(backups)).toEqual([]);
+  });
+
+  it('reports a busy port in plain words', async () => {
+    const { mgr } = setup();
+    (mgr as any).deps.openPort = async () => {
+      throw new Error('Opening COM3: Access denied');
+    };
+    const r = await mgr.connect('betaflight');
+    expect(!r.ok && r.reason).toBe('busy');
+  });
+
+  it('refuses protected settings and unconfirmed saves', async () => {
+    const { mgr, fc } = setup();
+    await mgr.connect('betaflight');
+    expect((await mgr.runCommand('set motor_output_limit = 100')).policy.verdict).toBe('deny');
+    expect((await mgr.runCommand('save')).policy.verdict).toBe('confirm');
+    expect(fc.received).not.toContain('set motor_output_limit = 100');
+    expect(fc.received).not.toContain('save');
+  });
+
+  it('tracks unsaved changes', async () => {
+    const { mgr } = setup();
+    await mgr.connect('betaflight');
+    await mgr.runCommand('set p_roll = 48');
+    expect(mgr.unsaved).toBe(true);
+  });
+});
+
+describe('ESC mode and switching', () => {
+  it('connects in ESC mode and reports the ESC count', async () => {
+    const { mgr } = setup();
+    const r = await mgr.connect('esc');
+    expect(r).toMatchObject({ ok: true, mode: 'esc', escCount: 4 });
+  });
+
+  it('needs the battery for ESC mode', async () => {
+    const { mgr } = setup({ voltageCenti: 480, cells: 0 });
+    const r = await mgr.connect('esc');
+    expect(!r.ok && r.reason).toBe('no-battery');
+  });
+
+  it('switches Betaflight -> ESC -> Betaflight with reboots', async () => {
+    const { mgr, fc } = setup();
+    await mgr.connect('betaflight');
+    const toEsc = await mgr.switchMode('esc');
+    expect(toEsc).toMatchObject({ ok: true, mode: 'esc' });
+    const back = await mgr.switchMode('betaflight');
+    expect(back.ok).toBe(true);
+    expect(mgr.mode).toBe('betaflight');
+    expect(fc.opens).toBe(3);
+  });
+
+  it('refuses to switch with unsaved changes', async () => {
+    const { mgr } = setup();
+    await mgr.connect('betaflight');
+    await mgr.runCommand('set p_roll = 48');
+    const r = await mgr.switchMode('esc');
+    expect(!r.ok && r.reason).toBe('unsaved');
+    expect((await mgr.switchMode('esc', { discardUnsaved: true })).ok).toBe(true);
+  });
+
+  it('asks for a replug when the FC is stuck after ESC mode', async () => {
+    const { mgr } = setup({ stuckAfterEscExit: true });
+    await mgr.connect('esc');
+    const r = await mgr.switchMode('betaflight');
+    expect(!r.ok && r.reason).toBe('replug');
+  });
+});

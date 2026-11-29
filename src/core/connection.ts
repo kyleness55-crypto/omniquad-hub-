@@ -1,0 +1,247 @@
+import { CliSession } from './cli';
+import { checkIdentity, IdentityReport, USB_ONLY_VOLTS } from './identity';
+import { MSP, decodeMspV1, encodeMspV1, MspFrame, parseBatteryState, BatteryState } from './msp';
+import { FOURWAY, encodeFourWay } from './fourway';
+import { pickFcPort, PortInfo } from './ports';
+import { checkCommand, PolicyContext, PolicyResult } from './policy';
+import { Receiver, Transport } from './transport';
+import { backupFileName, backupHeader } from './backup';
+
+export type Mode = 'betaflight' | 'esc';
+
+export interface ConnectionDeps {
+  listPorts(): Promise<PortInfo[]>;
+  openPort(path: string): Promise<Transport>;
+  sleep(ms: number): Promise<void>;
+  now(): Date;
+  saveBackup(fileName: string, contents: string): Promise<string>;
+  /** Names of PID-profile settings (from the firmware settings table). */
+  profileSettings: ReadonlySet<string>;
+  /** How long to wait for the FC to come back after a reboot. */
+  rebootTimeoutMs?: number;
+}
+
+export type ConnectResult =
+  | { ok: true; mode: 'betaflight'; identity: IdentityReport; backupPath?: string }
+  | { ok: true; mode: 'esc'; escCount: number; battery: BatteryState }
+  | { ok: false; reason: 'no-port' | 'ambiguous' | 'busy' | 'no-answer' | 'stopped' | 'no-battery' | 'unsaved' | 'replug'; message: string; candidates?: PortInfo[]; identity?: IdentityReport };
+
+export class UnsavedChangesError extends Error {}
+
+/**
+ * One connection to the FC, in either Betaflight (CLI) mode or ESC (4-way passthrough) mode.
+ * Only one mode can be active: entering passthrough locks the FC there until it reboots.
+ */
+export class ConnectionManager {
+  mode: Mode | 'disconnected' = 'disconnected';
+  identity?: IdentityReport;
+  /** Set when a `set` (or other change) has been sent but not saved. */
+  unsaved = false;
+  private transport?: Transport;
+  private cli?: CliSession;
+  private portPath?: string;
+
+  constructor(private deps: ConnectionDeps) {}
+
+  /** Connect in the given mode. Picks the FC port automatically unless `path` is given. */
+  async connect(mode: Mode, path?: string): Promise<ConnectResult> {
+    if (this.mode !== 'disconnected') await this.disconnect();
+    const opened = await this.open(path);
+    if (!opened.ok) return opened;
+    return mode === 'betaflight' ? this.startBetaflight() : this.startEsc();
+  }
+
+  /**
+   * Switch between modes. The FC has to reboot in between, so this disconnects and reconnects.
+   * Refuses while there are unsaved changes unless `discardUnsaved` is true.
+   */
+  async switchMode(to: Mode, opts: { discardUnsaved?: boolean } = {}): Promise<ConnectResult> {
+    if (this.mode === to) {
+      return to === 'betaflight' && this.identity
+        ? { ok: true, mode: 'betaflight', identity: this.identity }
+        : this.connect(to);
+    }
+    if (this.mode === 'betaflight' && this.unsaved && !opts.discardUnsaved) {
+      return { ok: false, reason: 'unsaved', message: 'You have unsaved changes. Save them or discard them before switching to ESC mode.' };
+    }
+    await this.rebootOut();
+    const opened = await this.waitForFc();
+    if (!opened.ok) return opened;
+    if (to === 'esc') return this.startEsc();
+    const res = await this.startBetaflight();
+    if (!res.ok && res.reason === 'no-answer') {
+      return { ok: false, reason: 'replug', message: "The FC didn't answer after leaving ESC mode. Unplug USB and plug it back in (leave the battery in), then connect again." };
+    }
+    return res;
+  }
+
+  /** Check, then send one CLI command. `confirmed` must be true for commands that need Kyle's OK. */
+  async runCommand(line: string, opts: { confirmed?: boolean } = {}): Promise<{ policy: PolicyResult; output?: string }> {
+    if (this.mode !== 'betaflight' || !this.cli) throw new Error('Not connected in Betaflight mode');
+    const ctx: PolicyContext = {
+      activeProfile: this.identity?.profile ?? -1,
+      profileSettings: this.deps.profileSettings,
+      readOnly: this.identity?.readOnly ?? true,
+    };
+    const policy = checkCommand(line, ctx);
+    if (policy.verdict === 'deny') return { policy };
+    if (policy.verdict === 'confirm' && !opts.confirmed) return { policy };
+    const cmd = line.trim().split(/\s+/)[0].toLowerCase();
+    if (cmd === 'save' || cmd === 'exit' || cmd === 'msc') {
+      await this.cli.run(line, 1000).catch(() => undefined); // FC reboots, no prompt comes back
+      this.unsaved = false;
+      await this.closeTransport();
+      this.mode = 'disconnected';
+      return { policy, output: '' };
+    }
+    const output = await this.cli.run(line);
+    if (cmd === 'set' && /=/.test(line)) this.unsaved = true;
+    if (cmd === 'profile') {
+      const m = line.match(/^profile\s+(\d+)/i);
+      if (m && this.identity) this.identity.profile = Number(m[1]);
+    }
+    return { policy, output };
+  }
+
+  async disconnect(): Promise<void> {
+    if (this.mode === 'betaflight' && this.cli?.inCli) {
+      await this.cli.exit().catch(() => undefined);
+    } else if (this.mode === 'esc' && this.transport) {
+      await this.transport.write(encodeFourWay(FOURWAY.InterfaceExit)).catch(() => undefined);
+    }
+    this.unsaved = false;
+    await this.closeTransport();
+    this.mode = 'disconnected';
+  }
+
+  // ---- internals ----
+
+  private async open(path?: string): Promise<{ ok: true } | Extract<ConnectResult, { ok: false }>> {
+    let target = path;
+    if (!target) {
+      const pick = pickFcPort(await this.deps.listPorts());
+      if (pick.kind === 'none') return { ok: false, reason: 'no-port', message: pick.message };
+      if (pick.kind === 'ambiguous') return { ok: false, reason: 'ambiguous', message: pick.message, candidates: pick.candidates };
+      target = pick.port.path;
+    }
+    try {
+      this.transport = await this.deps.openPort(target);
+      this.portPath = target;
+      return { ok: true };
+    } catch (e) {
+      const msg = String((e as Error).message ?? e);
+      if (/access denied|busy|in use|permission/i.test(msg)) {
+        return {
+          ok: false,
+          reason: 'busy',
+          message: `${target} is being used by another program. Close Betaflight Configurator / Betaflight App, ESC Configurator, Blackbox Explorer or any browser tab using the drone, and disconnect the SpeedyBee app on Bluetooth, then try again.`,
+        };
+      }
+      return { ok: false, reason: 'no-answer', message: `Couldn't open ${target}: ${msg}` };
+    }
+  }
+
+  private async startBetaflight(): Promise<ConnectResult> {
+    const t = this.transport!;
+    this.cli = new CliSession(t);
+    try {
+      await this.cli.enter();
+    } catch {
+      await this.closeTransport();
+      return { ok: false, reason: 'no-answer', message: "The FC didn't answer. Unplug USB and plug it back in, then connect again." };
+    }
+    const version = await this.cli.run('version');
+    const status = await this.cli.run('status');
+    const profile = await this.cli.run('profile');
+    const identity = checkIdentity(version, status, profile);
+    this.identity = identity;
+    this.mode = 'betaflight';
+    this.unsaved = false;
+    if (identity.problems.some((p) => p.level === 'stop')) {
+      return { ok: false, reason: 'stopped', message: identity.problems.filter((p) => p.level === 'stop').map((p) => p.message).join(' '), identity };
+    }
+    let backupPath: string | undefined;
+    try {
+      const diff = await this.cli.run('diff all', 10000);
+      const d = this.deps.now();
+      backupPath = await this.deps.saveBackup(backupFileName(d), backupHeader(d, identity.summary) + diff + '\n');
+    } catch {
+      identity.problems.push({ level: 'warn', message: "Couldn't save the automatic backup (diff all)." });
+    }
+    return { ok: true, mode: 'betaflight', identity, backupPath };
+  }
+
+  private async startEsc(): Promise<ConnectResult> {
+    const t = this.transport!;
+    const rx = new Receiver(t);
+    try {
+      const battery = parseBatteryState((await this.msp(rx, MSP.BATTERY_STATE)).payload);
+      if (battery.voltage < USB_ONLY_VOLTS) {
+        await this.closeTransport();
+        return { ok: false, reason: 'no-battery', message: 'ESC mode needs the battery plugged in (the ESCs need power). Take the props off, plug the battery in, then try again.' };
+      }
+      const reply = await this.msp(rx, MSP.SET_PASSTHROUGH);
+      const escCount = reply.payload[0] ?? 0;
+      this.mode = 'esc';
+      return { ok: true, mode: 'esc', escCount, battery };
+    } catch {
+      await this.closeTransport();
+      return { ok: false, reason: 'no-answer', message: "The FC didn't answer in ESC mode. Unplug USB and plug it back in, then try again." };
+    } finally {
+      rx.dispose();
+    }
+  }
+
+  private async msp(rx: Receiver, cmd: number, payload?: Uint8Array): Promise<MspFrame> {
+    rx.clear();
+    await this.transport!.write(encodeMspV1(cmd, payload));
+    let frame: MspFrame | undefined;
+    await rx.waitFor(() => {
+      const r = decodeMspV1(rx.bytes());
+      if (r.frame && r.frame.cmd === cmd) frame = r.frame;
+      return !!frame;
+    }, 2000, `MSP reply ${cmd}`);
+    if (frame!.error) throw new Error(`FC refused MSP command ${cmd}`);
+    return frame!;
+  }
+
+  /** Leave the current mode in a way that makes the FC reboot (CLI) or release the ESCs (4-way). */
+  private async rebootOut(): Promise<void> {
+    if (this.mode === 'betaflight' && this.cli?.inCli) {
+      await this.cli.exit().catch(() => undefined);
+    } else if (this.mode === 'esc' && this.transport) {
+      // Like esc-configurator: InterfaceExit gets no reply, so send it and give the FC a moment.
+      await this.transport.write(encodeFourWay(FOURWAY.InterfaceExit)).catch(() => undefined);
+      await this.deps.sleep(200);
+    }
+    this.unsaved = false;
+    await this.closeTransport();
+    this.mode = 'disconnected';
+  }
+
+  /** After a reboot the USB port disappears and comes back, maybe under a new COM number. */
+  private async waitForFc(): Promise<{ ok: true } | Extract<ConnectResult, { ok: false }>> {
+    const deadline = Date.now() + (this.deps.rebootTimeoutMs ?? 10000);
+    await this.deps.sleep(1500);
+    let last: { ok: true } | Extract<ConnectResult, { ok: false }> = { ok: false, reason: 'no-port', message: '' };
+    while (Date.now() < deadline) {
+      last = await this.open();
+      if (last.ok) return last;
+      await this.deps.sleep(500);
+    }
+    return last.ok
+      ? last
+      : { ok: false, reason: 'replug', message: "The FC didn't come back after rebooting. Unplug USB and plug it back in, then connect again." };
+  }
+
+  private async closeTransport(): Promise<void> {
+    this.cli?.dispose();
+    this.cli = undefined;
+    if (this.transport?.isOpen()) await this.transport.close().catch(() => undefined);
+    this.transport = undefined;
+  }
+
+  get port(): string | undefined {
+    return this.portPath;
+  }
+}

@@ -1,0 +1,3579 @@
+{
+ "gyro_hardware_lpf": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GYRO_HARDWARE_LPF"
+ },
+ "gyro_high_range": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "gyro_lpf1_type": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GYRO_LPF_TYPE"
+ },
+ "gyro_lpf1_static_hz": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "gyro_lpf2_type": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GYRO_LPF_TYPE"
+ },
+ "gyro_lpf2_static_hz": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "gyro_notch1_hz": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "gyro_notch1_cutoff": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "gyro_notch2_hz": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "gyro_notch2_cutoff": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "gyro_calib_duration": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 50,
+  "max": 3000
+ },
+ "gyro_calib_noise_limit": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "gyro_offset_yaw": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -1000,
+  "max": 1000
+ },
+ "gyro_overflow_detect": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GYRO_OVERFLOW_CHECK"
+ },
+ "yaw_spin_recovery": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON_AUTO"
+ },
+ "yaw_spin_threshold": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "gyro_to_use": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GYRO"
+ },
+ "dyn_notch_count": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 5
+ },
+ "dyn_notch_q": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 1,
+  "max": 1000
+ },
+ "dyn_notch_min_hz": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 20,
+  "max": 250
+ },
+ "dyn_notch_max_hz": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 200,
+  "max": 1000
+ },
+ "gyro_lpf1_dyn_min_hz": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "gyro_lpf1_dyn_max_hz": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "gyro_lpf1_dyn_expo": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 10
+ },
+ "gyro_filter_debug_axis": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GYRO_FILTER_DEBUG"
+ },
+ "acc_hardware": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_ACC_HARDWARE"
+ },
+ "acc_high_range": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "acc_lpf_hz": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 500
+ },
+ "acc_trim_pitch": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -300,
+  "max": 300
+ },
+ "acc_trim_roll": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -300,
+  "max": 300
+ },
+ "acc_calibration": {
+  "scope": "master",
+  "type": "INT16",
+  "array": true
+ },
+ "align_mag": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_ALIGNMENT"
+ },
+ "mag_align_roll": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -3600,
+  "max": 3600
+ },
+ "mag_align_pitch": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -3600,
+  "max": 3600
+ },
+ "mag_align_yaw": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -3600,
+  "max": 3600
+ },
+ "mag_bustype": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_BUS_TYPE"
+ },
+ "mag_i2c_device": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "mag_i2c_address": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "mag_spi_device": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "mag_hardware": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_MAG_HARDWARE"
+ },
+ "mag_calibration": {
+  "scope": "master",
+  "type": "INT16",
+  "array": true
+ },
+ "baro_bustype": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_BUS_TYPE"
+ },
+ "baro_spi_device": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 5
+ },
+ "baro_i2c_device": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 5
+ },
+ "baro_i2c_address": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "baro_hardware": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_BARO_HARDWARE"
+ },
+ "mid_rc": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 1200,
+  "max": 1700
+ },
+ "min_check": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "max_check": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "rssi_channel": {
+  "scope": "master",
+  "type": "INT8",
+  "min": 0
+ },
+ "rssi_src_frame_errors": {
+  "scope": "master",
+  "type": "INT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "rssi_scale": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "rssi_offset": {
+  "scope": "master",
+  "type": "INT8",
+  "min": -100,
+  "max": 100
+ },
+ "rssi_invert": {
+  "scope": "master",
+  "type": "INT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "rssi_src_frame_lpf_period": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "rssi_smoothing": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "rc_smoothing": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "rc_smoothing_auto_factor": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "rc_smoothing_auto_factor_throttle": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "rc_smoothing_setpoint_cutoff": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "rc_smoothing_feedforward_cutoff": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "rc_smoothing_throttle_cutoff": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "rc_smoothing_debug_axis": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_RC_SMOOTHING_DEBUG"
+ },
+ "fpv_mix_degrees": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 90
+ },
+ "max_aux_channels": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "serialrx_provider": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_SERIAL_RX"
+ },
+ "serialrx_inverted": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "spektrum_sat_bind": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "spektrum_sat_bind_autoreset": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "srxl2_unit_id": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "srxl2_baud_fast": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "sbus_baud_fast": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "crsf_use_negotiated_baud": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "airmode_start_throttle_percent": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "rx_min_usec": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "rx_max_usec": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "serialrx_halfduplex": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "msp_override_channels_mask": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "msp_override_failsafe": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "rx_spi_protocol": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_RX_SPI"
+ },
+ "rx_spi_bus": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "rx_spi_led_inversion": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "adc_device": {
+  "scope": "master",
+  "type": "INT8",
+  "min": 0
+ },
+ "adc_vrefint_calibration": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 2000
+ },
+ "adc_tempsensor_calibration30": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 2000
+ },
+ "adc_tempsensor_calibration110": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 2000
+ },
+ "input_filtering_mode": {
+  "scope": "master",
+  "type": "INT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "blackbox_sample_rate": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_BLACKBOX_SAMPLE_RATE"
+ },
+ "blackbox_device": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_BLACKBOX_DEVICE"
+ },
+ "blackbox_disable_pids": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_disable_rc": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_disable_setpoint": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_disable_bat": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_disable_mag": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_disable_alt": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_disable_rssi": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_disable_gyro": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_disable_gyrounfilt": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_disable_acc": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_disable_debug": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_disable_motors": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_disable_rpm": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_disable_gps": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "blackbox_mode": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_BLACKBOX_MODE"
+ },
+ "blackbox_high_resolution": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "min_throttle": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "max_throttle": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "min_command": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "motor_kv": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 1,
+  "max": 40000
+ },
+ "dshot_idle_value": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 2000
+ },
+ "dshot_burst": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON_AUTO"
+ },
+ "dshot_bidir": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "dshot_edt": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "dshot_bitbang": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON_AUTO"
+ },
+ "dshot_bitbang_timer": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_DSHOT_BITBANGED_TIMER"
+ },
+ "use_unsynced_pwm": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "motor_pwm_protocol": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_MOTOR_PWM_PROTOCOL"
+ },
+ "motor_pwm_rate": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 200,
+  "max": 32000
+ },
+ "motor_pwm_inversion": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "motor_poles": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 4,
+  "max": 255
+ },
+ "motor_output_reordering": {
+  "scope": "master",
+  "type": "UINT8",
+  "array": true
+ },
+ "thr_corr_value": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 150
+ },
+ "thr_corr_angle": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 1,
+  "max": 900
+ },
+ "failsafe_delay": {
+  "scope": "master",
+  "type": "UINT8",
+  "max": 200
+ },
+ "failsafe_off_delay": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "failsafe_throttle": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "failsafe_switch_mode": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_FAILSAFE_SWITCH_MODE"
+ },
+ "failsafe_throttle_low_delay": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 300
+ },
+ "failsafe_procedure": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_FAILSAFE"
+ },
+ "failsafe_recovery_delay": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 1,
+  "max": 200
+ },
+ "failsafe_stick_threshold": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 50
+ },
+ "align_board_roll": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -180,
+  "max": 360
+ },
+ "align_board_pitch": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -180,
+  "max": 360
+ },
+ "align_board_yaw": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -180,
+  "max": 360
+ },
+ "gimbal_mode": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GIMBAL_MODE"
+ },
+ "bat_capacity": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 20000
+ },
+ "vbat_max_cell_voltage": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "vbat_full_cell_voltage": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "vbat_min_cell_voltage": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "vbat_warning_cell_voltage": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "vbat_hysteresis": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "current_meter": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_CURRENT_METER"
+ },
+ "battery_meter": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_VOLTAGE_METER"
+ },
+ "vbat_detect_cell_voltage": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 2000
+ },
+ "use_vbat_alerts": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "use_cbat_alerts": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "cbat_alert_percent": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "vbat_cutoff_percent": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "force_battery_cell_count": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 24
+ },
+ "vbat_display_lpf_period": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 1,
+  "max": 255
+ },
+ "vbat_sag_lpf_period": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 1,
+  "max": 255
+ },
+ "ibat_lpf_period": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "vbat_duration_for_warning": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 150
+ },
+ "vbat_duration_for_critical": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 150
+ },
+ "vbat_scale": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "vbat_divider": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "vbat_multiplier": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "ibata_scale": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -16000,
+  "max": 16000
+ },
+ "ibata_offset": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -32000,
+  "max": 32000
+ },
+ "ibatv_scale": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -16000,
+  "max": 16000
+ },
+ "ibatv_offset": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 16000
+ },
+ "battery_continue": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "beeper_inversion": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "beeper_od": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "beeper_frequency": {
+  "scope": "master",
+  "type": "INT16",
+  "min": 0,
+  "max": 16000
+ },
+ "beeper_dshot_beacon_tone": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 1
+ },
+ "yaw_motors_reversed": {
+  "scope": "master",
+  "type": "INT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "mixer_type": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_MIXER_TYPE"
+ },
+ "crashflip_motor_percent": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "crashflip_expo": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "rpm_limit": {
+  "scope": "master",
+  "type": "INT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "rpm_limit_p": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 100
+ },
+ "rpm_limit_i": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "rpm_limit_d": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 100
+ },
+ "rpm_limit_value": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 1,
+  "max": 65535
+ },
+ "3d_deadband_low": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "3d_deadband_high": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "3d_neutral": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "3d_deadband_throttle": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 1,
+  "max": 100
+ },
+ "3d_limit_low": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "3d_limit_high": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "3d_switched_mode": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "servo_center_pulse": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "servo_pwm_rate": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 50,
+  "max": 498
+ },
+ "servo_lowpass_hz": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 400
+ },
+ "tri_unarmed_servo": {
+  "scope": "master",
+  "type": "INT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "channel_forwarding_start": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "rateprofile_name": {
+  "scope": "rateprofile",
+  "type": "UINT8"
+ },
+ "thr_mid": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "thr_expo": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "rates_type": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "lookup": "TABLE_RATES_TYPE"
+ },
+ "quickrates_rc_expo": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "roll_rc_rate": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "min": 1,
+  "max": 255
+ },
+ "pitch_rc_rate": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "min": 1,
+  "max": 255
+ },
+ "yaw_rc_rate": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "min": 1,
+  "max": 255
+ },
+ "roll_expo": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "pitch_expo": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "yaw_expo": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "roll_srate": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "pitch_srate": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "yaw_srate": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "throttle_limit_type": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "lookup": "TABLE_THROTTLE_LIMIT_TYPE"
+ },
+ "throttle_limit_percent": {
+  "scope": "rateprofile",
+  "type": "UINT8",
+  "min": 25,
+  "max": 100
+ },
+ "roll_rate_limit": {
+  "scope": "rateprofile",
+  "type": "UINT16",
+  "min": 200,
+  "max": 1998
+ },
+ "pitch_rate_limit": {
+  "scope": "rateprofile",
+  "type": "UINT16",
+  "min": 200,
+  "max": 1998
+ },
+ "yaw_rate_limit": {
+  "scope": "rateprofile",
+  "type": "UINT16",
+  "min": 200,
+  "max": 1998
+ },
+ "reboot_character": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 48,
+  "max": 126
+ },
+ "serial_update_rate_hz": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 100,
+  "max": 2000
+ },
+ "imu_dcm_kp": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 32000
+ },
+ "imu_dcm_ki": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 32000
+ },
+ "small_angle": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 180
+ },
+ "imu_process_denom": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 1,
+  "max": 4
+ },
+ "mag_declination": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 3599
+ },
+ "auto_disarm_delay": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 60
+ },
+ "gyro_cal_on_first_arm": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "gps_provider": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GPS_PROVIDER"
+ },
+ "gps_sbas_mode": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GPS_SBAS_MODE"
+ },
+ "gps_auto_config": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "gps_auto_baud": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "gps_ublox_acquire_model": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GPS_UBLOX_MODELS"
+ },
+ "gps_ublox_flight_model": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GPS_UBLOX_MODELS"
+ },
+ "gps_update_rate_hz": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 1,
+  "max": 20
+ },
+ "gps_ublox_utc_standard": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GPS_UBLOX_UTC_STANDARD"
+ },
+ "gps_ublox_use_galileo": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "gps_set_home_point_once": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "gps_use_3d_speed": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "gps_sbas_integrity": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "gps_nmea_custom_commands": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "gps_rescue_min_start_dist": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 10,
+  "max": 30
+ },
+ "gps_rescue_alt_mode": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GPS_RESCUE_ALT_MODE"
+ },
+ "gps_rescue_initial_climb": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 100
+ },
+ "gps_rescue_ascend_rate": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 50,
+  "max": 2500
+ },
+ "gps_rescue_return_alt": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 5,
+  "max": 1000
+ },
+ "gps_rescue_ground_speed": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 3000
+ },
+ "gps_rescue_max_angle": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 30,
+  "max": 60
+ },
+ "gps_rescue_roll_mix": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "gps_rescue_pitch_cutoff": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 10,
+  "max": 255
+ },
+ "gps_rescue_imu_yaw_gain": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 5,
+  "max": 20
+ },
+ "gps_rescue_descent_dist": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 10,
+  "max": 500
+ },
+ "gps_rescue_descend_rate": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 25,
+  "max": 500
+ },
+ "gps_rescue_landing_alt": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 1,
+  "max": 15
+ },
+ "gps_rescue_disarm_threshold": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 1,
+  "max": 250
+ },
+ "gps_rescue_throttle_min": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 1000,
+  "max": 2000
+ },
+ "gps_rescue_throttle_max": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 1000,
+  "max": 2000
+ },
+ "gps_rescue_throttle_hover": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 1000,
+  "max": 2000
+ },
+ "gps_rescue_sanity_checks": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_GPS_RESCUE_SANITY_CHECK"
+ },
+ "gps_rescue_min_sats": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 5,
+  "max": 50
+ },
+ "gps_rescue_allow_arming_without_fix": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "gps_rescue_throttle_p": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "gps_rescue_throttle_i": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "gps_rescue_throttle_d": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "gps_rescue_velocity_p": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "gps_rescue_velocity_i": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "gps_rescue_velocity_d": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "gps_rescue_yaw_p": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "gps_rescue_use_mag": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "gps_lap_timer_gate_lat": {
+  "scope": "master",
+  "type": "INT32"
+ },
+ "gps_lap_timer_gate_lon": {
+  "scope": "master",
+  "type": "INT32"
+ },
+ "gps_lap_timer_min_lap_time_s": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 3000
+ },
+ "gps_lap_timer_gate_tolerance_m": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 1,
+  "max": 100
+ },
+ "deadband": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 32
+ },
+ "yaw_deadband": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "yaw_control_reversed": {
+  "scope": "master",
+  "type": "INT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "pid_process_denom": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 1,
+  "max": 16
+ },
+ "profile_name": {
+  "scope": "profile",
+  "type": "UINT8"
+ },
+ "dterm_lpf1_dyn_min_hz": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "dterm_lpf1_dyn_max_hz": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "dterm_lpf1_dyn_expo": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 10
+ },
+ "dterm_lpf1_type": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_DTERM_LPF_TYPE"
+ },
+ "dterm_lpf1_static_hz": {
+  "scope": "profile",
+  "type": "INT16",
+  "min": 0,
+  "max": 1000
+ },
+ "dterm_lpf2_type": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_DTERM_LPF_TYPE"
+ },
+ "dterm_lpf2_static_hz": {
+  "scope": "profile",
+  "type": "INT16",
+  "min": 0,
+  "max": 1000
+ },
+ "dterm_notch_hz": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "dterm_notch_cutoff": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "vbat_sag_compensation": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 150
+ },
+ "pid_at_min_throttle": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "anti_gravity_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "anti_gravity_cutoff_hz": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 2,
+  "max": 50
+ },
+ "anti_gravity_p_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "acc_limit_yaw": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 0,
+  "max": 500
+ },
+ "acc_limit": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 0,
+  "max": 500
+ },
+ "crash_dthreshold": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 10,
+  "max": 2000
+ },
+ "crash_gthreshold": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 100,
+  "max": 2000
+ },
+ "crash_setpoint_threshold": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 50,
+  "max": 2000
+ },
+ "crash_time": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 100,
+  "max": 5000
+ },
+ "crash_delay": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 0,
+  "max": 500
+ },
+ "crash_recovery_angle": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 5,
+  "max": 30
+ },
+ "crash_recovery_rate": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 50,
+  "max": 255
+ },
+ "crash_limit_yaw": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "crash_recovery": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_CRASH_RECOVERY"
+ },
+ "iterm_rotation": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "iterm_relax": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_ITERM_RELAX"
+ },
+ "iterm_relax_type": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_ITERM_RELAX_TYPE"
+ },
+ "iterm_relax_cutoff": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 1,
+  "max": 50
+ },
+ "iterm_windup": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 30,
+  "max": 100
+ },
+ "iterm_limit": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 0,
+  "max": 500
+ },
+ "pidsum_limit": {
+  "scope": "profile",
+  "type": "UINT16"
+ },
+ "pidsum_limit_yaw": {
+  "scope": "profile",
+  "type": "UINT16"
+ },
+ "yaw_lowpass_hz": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 0,
+  "max": 500
+ },
+ "throttle_boost": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "throttle_boost_cutoff": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 5,
+  "max": 50
+ },
+ "acro_trainer_angle_limit": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 10,
+  "max": 80
+ },
+ "acro_trainer_lookahead_ms": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 10,
+  "max": 200
+ },
+ "acro_trainer_debug_axis": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_ACRO_TRAINER_DEBUG"
+ },
+ "acro_trainer_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 25,
+  "max": 255
+ },
+ "p_pitch": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "i_pitch": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "d_pitch": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "f_pitch": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "p_roll": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "i_roll": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "d_roll": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "f_roll": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "p_yaw": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "i_yaw": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "d_yaw": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "f_yaw": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "angle_p_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "angle_feedforward": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "angle_feedforward_smoothing_ms": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 10,
+  "max": 250
+ },
+ "angle_limit": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 10,
+  "max": 85
+ },
+ "angle_earth_ref": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "horizon_level_strength": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "horizon_limit_sticks": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 10,
+  "max": 200
+ },
+ "horizon_limit_degrees": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 10,
+  "max": 250
+ },
+ "horizon_ignore_sticks": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "horizon_delay_ms": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 10,
+  "max": 5000
+ },
+ "abs_control_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 20
+ },
+ "abs_control_limit": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 10,
+  "max": 255
+ },
+ "abs_control_error_limit": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 1,
+  "max": 45
+ },
+ "abs_control_cutoff": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 1,
+  "max": 45
+ },
+ "use_integrated_yaw": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "integrated_yaw_relax": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "d_min_roll": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "d_min_pitch": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "d_min_yaw": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "d_max_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "d_max_advance": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "motor_output_limit": {
+  "scope": "profile",
+  "type": "UINT8"
+ },
+ "auto_profile_cell_count": {
+  "scope": "profile",
+  "type": "INT8"
+ },
+ "launch_control_mode": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_LAUNCH_CONTROL_MODE"
+ },
+ "launch_trigger_allow_reset": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "launch_trigger_throttle_percent": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0
+ },
+ "launch_angle_limit": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 80
+ },
+ "launch_control_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "thrust_linear": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 150
+ },
+ "transient_throttle_limit": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 30
+ },
+ "feedforward_transition": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "feedforward_averaging": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_FEEDFORWARD_AVERAGING"
+ },
+ "feedforward_smooth_factor": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 95
+ },
+ "feedforward_jitter_factor": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 20
+ },
+ "feedforward_boost": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 50
+ },
+ "feedforward_max_rate_limit": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "dyn_idle_min_rpm": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "dyn_idle_p_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 1,
+  "max": 250
+ },
+ "dyn_idle_i_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 1,
+  "max": 250
+ },
+ "dyn_idle_d_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "dyn_idle_max_increase": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 10,
+  "max": 255
+ },
+ "dyn_idle_start_increase": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 10,
+  "max": 255
+ },
+ "level_race_mode": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "simplified_pids_mode": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_SIMPLIFIED_TUNING_PIDS_MODE"
+ },
+ "simplified_master_multiplier": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "simplified_i_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "simplified_d_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "simplified_pi_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "simplified_dmax_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "simplified_feedforward_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "simplified_pitch_d_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "simplified_pitch_pi_gain": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "simplified_dterm_filter": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "simplified_dterm_filter_multiplier": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 10,
+  "max": 200
+ },
+ "simplified_gyro_filter": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "simplified_gyro_filter_multiplier": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 10,
+  "max": 200
+ },
+ "tpa_mode": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_TPA_MODE"
+ },
+ "tpa_rate": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "tpa_breakpoint": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 1000,
+  "max": 2000
+ },
+ "tpa_low_rate": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "tpa_low_breakpoint": {
+  "scope": "profile",
+  "type": "UINT16",
+  "min": 1000,
+  "max": 2000
+ },
+ "tpa_low_always": {
+  "scope": "profile",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "ez_landing_threshold": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 200
+ },
+ "ez_landing_limit": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 75
+ },
+ "ez_landing_speed": {
+  "scope": "profile",
+  "type": "UINT8",
+  "min": 0,
+  "max": 250
+ },
+ "tlm_inverted": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "tlm_halfduplex": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "frsky_default_lat": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -9000,
+  "max": 9000
+ },
+ "frsky_default_long": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -18000,
+  "max": 18000
+ },
+ "frsky_gps_format": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "frsky_unit": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_UNIT"
+ },
+ "frsky_vfas_precision": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "hott_alarm_int": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 120
+ },
+ "pid_in_tlm": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "report_cell_voltage": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "ibus_sensor": {
+  "scope": "master",
+  "type": "UINT8",
+  "array": true
+ },
+ "mavlink_mah_as_heading_divisor": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 30000
+ },
+ "telemetry_disabled_voltage": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_current": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_fuel": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_mode": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_acc_x": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_acc_y": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_acc_z": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_pitch": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_roll": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_heading": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_altitude": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_vario": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_lat_long": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_ground_speed": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_distance": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_esc_current": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_esc_voltage": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_esc_rpm": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_esc_temperature": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_temperature": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_cap_used": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "telemetry_disabled_sensors": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "ledstrip_visual_beeper": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "ledstrip_visual_beeper_color": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_LEDSTRIP_COLOR"
+ },
+ "ledstrip_grb_rgb": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_RGB_GRB"
+ },
+ "ledstrip_profile": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_LED_PROFILE"
+ },
+ "ledstrip_race_color": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_LEDSTRIP_COLOR"
+ },
+ "ledstrip_beacon_color": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_LEDSTRIP_COLOR"
+ },
+ "ledstrip_beacon_period_ms": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 50,
+  "max": 10000
+ },
+ "ledstrip_beacon_percent": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "ledstrip_beacon_armed_only": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "ledstrip_brightness": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 5,
+  "max": 100
+ },
+ "ledstrip_rainbow_delta": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "ledstrip_rainbow_freq": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 1,
+  "max": 2000
+ },
+ "sdcard_detect_inverted": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "sdcard_mode": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_SDCARD_MODE"
+ },
+ "sdcard_spi_bus": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "sdio_clk_bypass": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "sdio_use_cache": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "sdio_use_4bit_width": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "sdio_device": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "osd_units": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_UNIT"
+ },
+ "osd_warn_bitmask": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "osd_rssi_alarm": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "osd_link_quality_alarm": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 100
+ },
+ "osd_rssi_dbm_alarm": {
+  "scope": "master",
+  "type": "INT16"
+ },
+ "osd_rsnr_alarm": {
+  "scope": "master",
+  "type": "INT16"
+ },
+ "osd_cap_alarm": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 20000
+ },
+ "osd_alt_alarm": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 10000
+ },
+ "osd_distance_alarm": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 65535
+ },
+ "osd_esc_temp_alarm": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "osd_esc_rpm_alarm": {
+  "scope": "master",
+  "type": "INT16"
+ },
+ "osd_esc_current_alarm": {
+  "scope": "master",
+  "type": "INT16"
+ },
+ "osd_core_temp_alarm": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "osd_ah_max_pit": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 90
+ },
+ "osd_ah_max_rol": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 90
+ },
+ "osd_ah_invert": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "osd_logo_on_arming": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OSD_LOGO_ON_ARMING"
+ },
+ "osd_logo_on_arming_duration": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 5,
+  "max": 50
+ },
+ "osd_use_quick_menu": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "osd_show_spec_prearm": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "osd_tim1": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_tim2": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_vbat_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_rssi_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_link_quality_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_link_tx_power_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_rssi_dbm_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_rsnr_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_tim_1_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_tim_2_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_remaining_time_estimate_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_flymode_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_anti_gravity_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_g_force_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_throttle_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_vtx_channel_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_crosshairs_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_ah_sbar_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_ah_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_current_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_mah_drawn_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_wh_drawn_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_motor_diag_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_craft_name_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_pilot_name_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_gps_speed_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_gps_lon_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_gps_lat_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_gps_lap_curr_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_gps_lap_prev_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_gps_lap_best3_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_gps_sats_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_home_dir_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_home_dist_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_flight_dist_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_compass_bar_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_altitude_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_pid_roll_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_pid_pitch_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_pid_yaw_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_debug_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_power_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_pidrate_profile_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_warnings_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_avg_cell_voltage_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_pit_ang_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_rol_ang_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_battery_usage_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_disarmed_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_nheading_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_up_down_reference_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_ready_mode_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_nvario_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_esc_tmp_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_esc_rpm_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_esc_rpm_freq_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_rtc_date_time_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_adjustment_range_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_flip_arrow_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_core_temp_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_log_status_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_stick_overlay_left_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_stick_overlay_right_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_stick_overlay_radio_mode": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 1,
+  "max": 4
+ },
+ "osd_rate_profile_name_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_pid_profile_name_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_profile_name_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_rcchannels_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_camera_frame_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_efficiency_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_total_flights_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_aux_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_sys_goggle_voltage_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_sys_vtx_voltage_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_sys_bitrate_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_sys_delay_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_sys_distance_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_sys_lq_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_sys_goggle_dvr_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_sys_vtx_dvr_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_sys_warnings_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_sys_vtx_temp_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_sys_fan_speed_pos": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "osd_stat_bitmask": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "osd_profile": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 1
+ },
+ "osd_profile_1_name": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "osd_profile_2_name": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "osd_profile_3_name": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "osd_gps_sats_show_pdop": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "osd_displayport_device": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OSD_DISPLAYPORT_DEVICE"
+ },
+ "osd_rcchannels": {
+  "scope": "master",
+  "type": "INT8",
+  "array": true
+ },
+ "osd_camera_frame_width": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "osd_camera_frame_height": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "osd_stat_avg_cell_value": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "osd_framerate_hz": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "osd_menu_background": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_CMS_BACKGROUND"
+ },
+ "osd_aux_channel": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 1
+ },
+ "osd_aux_scale": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 1,
+  "max": 1000
+ },
+ "osd_aux_symbol": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "osd_canvas_width": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 63
+ },
+ "osd_canvas_height": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 31
+ },
+ "osd_craftname_msgs": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "system_hse_mhz": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 30
+ },
+ "task_statistics": {
+  "scope": "master",
+  "type": "INT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "debug_mode": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_DEBUG"
+ },
+ "rate_6pos_switch": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "cpu_overclock": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OVERCLOCK"
+ },
+ "pwr_on_arm_grace": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 30
+ },
+ "enable_stick_arming": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "vtx_band": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "vtx_channel": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "vtx_power": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "vtx_low_power_disarm": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_VTX_LOW_POWER_DISARM"
+ },
+ "vtx_softserial_alt": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "vtx_freq": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "vtx_pit_mode_freq": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0
+ },
+ "vtx_halfduplex": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "vtx_spi_bus": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "vcd_video_system": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_VIDEO_SYSTEM"
+ },
+ "vcd_h_offset": {
+  "scope": "master",
+  "type": "INT8",
+  "min": -32,
+  "max": 31
+ },
+ "vcd_v_offset": {
+  "scope": "master",
+  "type": "INT8",
+  "min": -15,
+  "max": 16
+ },
+ "max7456_clock": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_MAX7456_CLOCK"
+ },
+ "max7456_spi_bus": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "max7456_preinit_opu": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "displayport_msp_col_adjust": {
+  "scope": "master",
+  "type": "INT8",
+  "min": -6,
+  "max": 0
+ },
+ "displayport_msp_row_adjust": {
+  "scope": "master",
+  "type": "INT8",
+  "min": -3,
+  "max": 0
+ },
+ "displayport_msp_fonts": {
+  "scope": "master",
+  "type": "UINT8",
+  "array": true
+ },
+ "displayport_msp_use_device_blink": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "displayport_max7456_col_adjust": {
+  "scope": "master",
+  "type": "INT8",
+  "min": -6,
+  "max": 0
+ },
+ "displayport_max7456_row_adjust": {
+  "scope": "master",
+  "type": "INT8",
+  "min": -3,
+  "max": 0
+ },
+ "displayport_max7456_inv": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "displayport_max7456_blk": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 3
+ },
+ "displayport_max7456_wht": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 3
+ },
+ "esc_sensor_halfduplex": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "esc_sensor_current_offset": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 16000
+ },
+ "frsky_spi_autobind": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "frsky_spi_tx_id": {
+  "scope": "master",
+  "type": "UINT8",
+  "array": true
+ },
+ "frsky_spi_offset": {
+  "scope": "master",
+  "type": "INT8",
+  "min": -127,
+  "max": 127
+ },
+ "frsky_spi_bind_hop_data": {
+  "scope": "master",
+  "type": "UINT8",
+  "array": true
+ },
+ "frsky_x_rx_num": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "frsky_spi_a1_source": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_RX_FRSKY_SPI_A1_SOURCE"
+ },
+ "cc2500_spi_chip_detect": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "led_inversion": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "dashboard_i2c_bus": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "dashboard_i2c_addr": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "camera_control_mode": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_CAMERA_CONTROL_MODE"
+ },
+ "camera_control_ref_voltage": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 200,
+  "max": 400
+ },
+ "camera_control_key_delay": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 100,
+  "max": 500
+ },
+ "camera_control_internal_resistance": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 10,
+  "max": 1000
+ },
+ "camera_control_button_resistance": {
+  "scope": "master",
+  "type": "UINT16",
+  "array": true
+ },
+ "camera_control_inverted": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "rangefinder_hardware": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_RANGEFINDER_HARDWARE"
+ },
+ "pinio_config": {
+  "scope": "master",
+  "type": "UINT8",
+  "array": true
+ },
+ "pinio_box": {
+  "scope": "master",
+  "type": "UINT8",
+  "array": true
+ },
+ "usb_hid_cdc": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "usb_msc_pin_pullup": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "flash_spi_bus": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "rcdevice_init_dev_attempts": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 10
+ },
+ "rcdevice_init_dev_attempt_interval": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "rcdevice_protocol_version": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 1
+ },
+ "rcdevice_feature": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 65535
+ },
+ "gyro_1_bustype": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_BUS_TYPE"
+ },
+ "gyro_1_spibus": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "gyro_1_i2cBus": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "gyro_1_i2c_address": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "gyro_1_sensor_align": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_ALIGNMENT"
+ },
+ "gyro_1_align_roll": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -3600,
+  "max": 3600
+ },
+ "gyro_1_align_pitch": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -3600,
+  "max": 3600
+ },
+ "gyro_1_align_yaw": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -3600,
+  "max": 3600
+ },
+ "gyro_2_bustype": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_BUS_TYPE"
+ },
+ "gyro_2_spibus": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "gyro_2_i2cBus": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "gyro_2_i2c_address": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "gyro_2_sensor_align": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_ALIGNMENT"
+ },
+ "gyro_2_align_roll": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -3600,
+  "max": 3600
+ },
+ "gyro_2_align_pitch": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -3600,
+  "max": 3600
+ },
+ "gyro_2_align_yaw": {
+  "scope": "master",
+  "type": "INT16",
+  "min": -3600,
+  "max": 3600
+ },
+ "i2c1_pullup": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "i2c1_clockspeed_khz": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "i2c2_pullup": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "i2c2_clockspeed_khz": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "i2c3_pullup": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "i2c3_clockspeed_khz": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "i2c4_pullup": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "i2c4_clockspeed_khz": {
+  "scope": "master",
+  "type": "UINT16"
+ },
+ "mco_on_pa8": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "mco_source": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "mco_divider": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "mco2_on_pc9": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "spektrum_spi_protocol": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "spektrum_spi_mfg_id": {
+  "scope": "master",
+  "type": "UINT8",
+  "array": true
+ },
+ "spektrum_spi_num_channels": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0
+ },
+ "expresslrs_uid": {
+  "scope": "master",
+  "type": "UINT8",
+  "array": true
+ },
+ "expresslrs_domain": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_FREQ_DOMAIN"
+ },
+ "expresslrs_rate_index": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 3
+ },
+ "expresslrs_switch_mode": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_SWITCH_MODE"
+ },
+ "expresslrs_model_id": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 255
+ },
+ "scheduler_relax_rx": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 500
+ },
+ "scheduler_relax_osd": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 500
+ },
+ "cpu_late_limit_permille": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 100
+ },
+ "serialmsp_halfduplex": {
+  "scope": "master",
+  "type": "UINT8",
+  "lookup": "TABLE_OFF_ON"
+ },
+ "timezone_offset_minutes": {
+  "scope": "master",
+  "type": "INT16"
+ },
+ "rpm_filter_harmonics": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 0,
+  "max": 3
+ },
+ "rpm_filter_weights": {
+  "scope": "master",
+  "type": "UINT8",
+  "array": true
+ },
+ "rpm_filter_q": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 250,
+  "max": 3000
+ },
+ "rpm_filter_min_hz": {
+  "scope": "master",
+  "type": "UINT8",
+  "min": 30,
+  "max": 200
+ },
+ "rpm_filter_fade_range_hz": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 0,
+  "max": 1000
+ },
+ "rpm_filter_lpf_hz": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 100,
+  "max": 500
+ },
+ "flysky_spi_tx_id": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "flysky_spi_rf_channels": {
+  "scope": "master",
+  "type": "UINT8",
+  "array": true
+ },
+ "stats_min_armed_time_s": {
+  "scope": "master",
+  "type": "INT8"
+ },
+ "stats_total_flights": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "stats_total_time_s": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "stats_total_dist_m": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "stats_mah_used": {
+  "scope": "master",
+  "type": "UINT32"
+ },
+ "craft_name": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "pilot_name": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "altitude_source": {
+  "scope": "master",
+  "type": "INT8",
+  "lookup": "TABLE_POSITION_ALT_SOURCE"
+ },
+ "altitude_prefer_baro": {
+  "scope": "master",
+  "type": "INT8",
+  "min": 0,
+  "max": 100
+ },
+ "altitude_lpf": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 10,
+  "max": 1000
+ },
+ "altitude_d_lpf": {
+  "scope": "master",
+  "type": "UINT16",
+  "min": 10,
+  "max": 1000
+ },
+ "box_user_1_name": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "box_user_2_name": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "box_user_3_name": {
+  "scope": "master",
+  "type": "UINT8"
+ },
+ "box_user_4_name": {
+  "scope": "master",
+  "type": "UINT8"
+ }
+}

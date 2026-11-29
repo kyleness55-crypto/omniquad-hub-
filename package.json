@@ -1,0 +1,51 @@
+{
+  "name": "omniquad-hub",
+  "productName": "OmniQuad Hub",
+  "version": "0.1.0",
+  "description": "All-in-one Betaflight, blackbox and ESC tool for Windows, with Claude built in",
+  "main": "dist/main/main.js",
+  "license": "GPL-3.0-or-later",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json && node scripts/copy-static.mjs",
+    "start": "npm run build && electron .",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "settings-table": "node scripts/make-settings-table.mjs",
+    "dist": "npm run build && electron-builder --win --publish never",
+    "release": "npm run build && electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11",
+    "serialport": "13.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "electron": "43.8.13",
+    "electron-builder": "26.18.0",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  },
+  "build": {
+    "appId": "com.omniquad.hub",
+    "productName": "OmniQuad Hub",
+    "files": [
+      "dist/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "kyleness55-crypto",
+        "repo": "omniquad-hub"
+      }
+    ]
+  }
+}
