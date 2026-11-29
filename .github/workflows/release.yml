@@ -20,6 +20,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run release
+      # electron-builder uploads files in parallel and the first run can race while creating
+      # the release (HTTP 422). A second pass finds the release and uploads what's missing.
+      - name: Build and publish
+        shell: bash
+        run: npm run release || (sleep 10 && npm run release)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
