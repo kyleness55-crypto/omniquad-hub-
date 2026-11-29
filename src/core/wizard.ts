@@ -154,3 +154,82 @@ export function suggestTune(i: WizardInput): Suggestion[] {
   }
   return out;
 }
+
+/** "Change the feel": one small, safe step from the current tune toward a feel. */
+export type FeelGoal = 'snappier' | 'smoother' | 'locked' | 'lessBounce' | 'lessDrift' | 'video';
+
+export const FEEL_GOALS: Array<{ id: FeelGoal; label: string; hint: string }> = [
+  { id: 'snappier', label: 'Snappier sticks', hint: 'Quad reacts sooner when you move the sticks.' },
+  { id: 'smoother', label: 'Smoother sticks', hint: 'Less twitchy around center, gentler starts and stops.' },
+  { id: 'locked', label: 'More locked-in', hint: 'Holds its angle more firmly in turns and wind.' },
+  { id: 'lessBounce', label: 'Less bounce after flips', hint: 'Calmer stops, less wobble when you let go of a stick or chop throttle.' },
+  { id: 'lessDrift', label: 'Less drift in wind', hint: 'Holds attitude better during long turns and gusts.' },
+  { id: 'video', label: 'Softer for video', hint: 'Smooth, calm motion that looks good on camera.' },
+];
+
+const LIMITS: Record<string, [number, number]> = {
+  simplified_master_multiplier: [70, 140],
+  simplified_d_gain: [70, 150],
+  simplified_feedforward_gain: [50, 160],
+  simplified_pi_gain: [70, 150],
+  simplified_i_gain: [50, 150],
+  simplified_dmax_gain: [50, 150],
+};
+
+export interface FeelResult {
+  suggestions: Suggestion[];
+  notes: string[];
+  errors: string[];
+}
+
+export function feelNudge(goal: FeelGoal, current: Record<string, string>): FeelResult {
+  const res: FeelResult = { suggestions: [], notes: [], errors: [] };
+  const mode = String(current.simplified_pids_mode ?? '').toUpperCase();
+  if (mode === 'OFF' || mode === '') {
+    res.errors.push('The PID sliders are off, so this card cannot nudge them safely. Turn Slider mode to RPY first (or use the starting tune wizard).');
+    return res;
+  }
+  const step = (name: string, by: number, why: string) => {
+    const now = Number(current[name] ?? 100);
+    const [lo, hi] = LIMITS[name];
+    const to = Math.max(lo, Math.min(hi, now + by));
+    if (to === now) {
+      res.notes.push(`${name} is already at the safe ${by > 0 ? 'top' : 'bottom'} (${now}), so it was left alone.`);
+      return;
+    }
+    res.suggestions.push({ name, value: String(to), why: `${now} → ${to}: ${why}` });
+  };
+  const heat = 'Raising D or the master slider makes motors warmer: after one pack, touch the motors. Warm is fine; too hot to hold means undo.';
+  switch (goal) {
+    case 'snappier':
+      step('simplified_feedforward_gain', 10, 'more feedforward makes the quad start moving sooner when you move a stick.');
+      res.notes.push('Check: fly some stick snaps, then look at Logs. Delay should drop; overshoot should stay under about 20%.');
+      break;
+    case 'smoother':
+      step('simplified_feedforward_gain', -10, 'less feedforward softens the start of every stick move.');
+      res.notes.push('For an even smoother center, add a little expo or lower the center rate on the Rates page (a rates change, not a PID change).');
+      break;
+    case 'locked':
+      step('simplified_master_multiplier', 5, 'raises P, I and D together, so the quad fights disturbances harder.');
+      step('simplified_i_gain', 5, 'a bit more I holds the angle through long moves.');
+      res.notes.push(heat);
+      break;
+    case 'lessBounce':
+      step('simplified_d_gain', 5, 'more damping stops the overshoot and wobble after flips and snaps.');
+      step('simplified_dmax_gain', 5, 'lets D rise further during fast moves, where bounce happens.');
+      res.notes.push(heat);
+      res.notes.push('Check: in Logs, overshoot should go down. If motors get hot or you hear a hum, undo.');
+      break;
+    case 'lessDrift':
+      step('simplified_i_gain', 10, 'I is what holds the angle against wind and through long turns.');
+      res.notes.push('Too much I can cause a slow wobble after a flip. If you see that, step back.');
+      break;
+    case 'video':
+      step('simplified_feedforward_gain', -15, 'softer stick starts look smoother on camera.');
+      step('simplified_d_gain', 5, 'calmer stops, so the picture does not wobble.');
+      res.notes.push(heat);
+      break;
+  }
+  res.notes.push('One step at a time: Apply, fly one pack, decide. Undo is "Discard edits" before Apply, or Reload from FC before Save.');
+  return res;
+}

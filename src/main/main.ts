@@ -1,5 +1,5 @@
 import { parseBlackboxFile } from '../core/blackbox';
-import { suggestTune, wizardDefaults, WizardInput } from '../core/wizard';
+import { suggestTune, wizardDefaults, WizardInput, feelNudge, FeelGoal, FEEL_GOALS } from '../core/wizard';
 import { analyzeLog, LogReport } from '../core/analysis';
 import { EscInfo, MELODY_PRESETS, mismatchedSettings, planEscWrite, rtttlToMelody } from '../core/esc';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
@@ -241,6 +241,8 @@ ipcMain.handle('lib:readBackup', (_e, name: string) => store.readBackup(name));
 ipcMain.handle('lib:compare', (_e, older: string, newer: string) => store.compareBackups(older, newer));
 ipcMain.handle('lib:logs', () => store.listLogs());
 ipcMain.handle('wizard:defaults', async () => wizardDefaults((await store.parts()).parts));
+ipcMain.handle('feel:goals', () => FEEL_GOALS);
+ipcMain.handle('feel:nudge', (_e, goal: FeelGoal, current: Record<string, string>) => feelNudge(goal, current));
 ipcMain.handle('wizard:suggest', (_e, input: WizardInput) => suggestTune(input));
 const reportCache = new Map<string, LogReport[]>();
 ipcMain.handle('logs:analyze', async (_e, name: string) => {

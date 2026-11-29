@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('omni', {
   readEscs: () => ipcRenderer.invoke('esc:read'),
   analyzeLog: (name: string) => ipcRenderer.invoke('logs:analyze', name),
   wizardDefaults: () => ipcRenderer.invoke('wizard:defaults'),
+  feelGoals: () => ipcRenderer.invoke('feel:goals'),
+  feelNudge: (goal: string, current: Record<string, string>) => ipcRenderer.invoke('feel:nudge', goal, current),
   wizardSuggest: (input: unknown) => ipcRenderer.invoke('wizard:suggest', input),
   planEsc: (edits: unknown[]) => ipcRenderer.invoke('esc:plan', edits),
   writeEsc: (edits: unknown[]) => ipcRenderer.invoke('esc:write', edits),

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { suggestTune, wizardDefaults } from '../src/core/wizard';
+import { suggestTune, wizardDefaults, feelNudge, FEEL_GOALS } from '../src/core/wizard';
 import { TUNING_SETTINGS, editsToLines } from '../src/core/tuning';
 
 const lib = JSON.parse(readFileSync(new URL('../data/parts.json', import.meta.url), 'utf8'));
@@ -30,5 +30,23 @@ describe('starting tune wizard', () => {
     expect(Number(v(seven, 'simplified_master_multiplier'))).toBeLessThan(100);
     expect(Number(v(cine, 'simplified_feedforward_gain'))).toBeLessThan(100);
     expect(five.every((x) => x.why.length > 5)).toBe(true);
+  });
+});
+
+describe('feel nudge', () => {
+  const cur = { simplified_pids_mode: 'RPY', simplified_master_multiplier: '105', simplified_d_gain: '115', simplified_feedforward_gain: '110', simplified_i_gain: '100', simplified_dmax_gain: '100', simplified_pi_gain: '100' };
+  it('steps from the current values and stays on profile 0', () => {
+    for (const g of FEEL_GOALS) {
+      const r = feelNudge(g.id, cur);
+      expect(r.errors).toEqual([]);
+      expect(r.suggestions.length).toBeGreaterThan(0);
+      const edits = Object.fromEntries(r.suggestions.map((s) => [s.name, s.value]));
+      expect(editsToLines(cur, edits, 0).errors).toEqual([]);
+    }
+    expect(feelNudge('snappier', cur).suggestions[0].value).toBe('120');
+  });
+  it('respects limits and slider mode', () => {
+    expect(feelNudge('snappier', { ...cur, simplified_feedforward_gain: '160' }).suggestions).toEqual([]);
+    expect(feelNudge('locked', { ...cur, simplified_pids_mode: 'OFF' }).errors.length).toBe(1);
   });
 });

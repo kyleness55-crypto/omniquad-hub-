@@ -60,6 +60,8 @@ interface Window {
       readEscs(): Promise<EscReadResult>;
       analyzeLog(name: string): Promise<LogReport[]>;
       wizardDefaults(): Promise<WizardIn>;
+      feelGoals(): Promise<Array<{ id: string; label: string; hint: string }>>;
+      feelNudge(goal: string, current: Record<string, string>): Promise<{ suggestions: Array<{ name: string; value: string; why: string }>; notes: string[]; errors: string[] }>;
       wizardSuggest(input: WizardIn): Promise<Array<{ name: string; value: string; why: string }>>;
       planEsc(edits: EscEdit[]): Promise<{ changes: string[]; errors: string[] }>;
       writeEsc(edits: EscEdit[]): Promise<{ ok: boolean; errors: string[]; message?: string; backup?: string; escs?: EscInfoRow[]; mismatches?: string[] }>;
@@ -585,13 +587,34 @@ function rateSummary(): string {
 interface WizardIn { propIn: number; cells: number; kv?: number; weightG?: number; aggressiveProps: boolean; style: 'cinematic' | 'freestyle' | 'racing'; feel: 'smooth' | 'stock' | 'sharp'; includeRates: boolean }
 const wiz: { open: boolean; input?: WizardIn; result?: Array<{ name: string; value: string; why: string }> } = { open: false };
 
+const feel: { goals?: Array<{ id: string; label: string; hint: string }>; goal?: string; result?: { suggestions: Array<{ name: string; value: string; why: string }>; notes: string[]; errors: string[] } } = {};
+
+function feelCard(): string {
+  const goals = feel.goals ?? [];
+  const btns = goals.map((g) => `<button class="small ${feel.goal === g.id ? 'primary' : ''}" data-feel="${g.id}" title="${esc(g.hint)}">${esc(g.label)}</button>`).join(' ');
+  let body = '';
+  const r = feel.result;
+  if (r) {
+    const g = goals.find((x) => x.id === feel.goal);
+    body += `<p class="muted small-text">${esc(g?.hint ?? '')}</p>`;
+    if (r.errors.length) body += r.errors.map((e) => `<div class="msg err">${esc(e)}</div>`).join('');
+    if (r.suggestions.length) {
+      body += `<table class="list small-text"><tr class="muted"><td>Setting</td><td>Change</td></tr>${r.suggestions.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.why)}</td></tr>`).join('')}</table>
+        <p><button id="feel-use" class="primary">Put this step into the tabs</button></p>`;
+    }
+    if (r.notes.length) body += `<ul class="small-text">${r.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`;
+  }
+  return `<div class="card feel"><div class="row"><b>Change the feel</b> <span class="muted small-text">One small, safe step from your current 6S tune. Pick one, Apply, fly a pack, decide.</span></div>
+    <p>${btns}</p>${body}</div>`;
+}
+
 function wizardCard(): string {
   if (!wiz.open) return `<div class="card wizard"><div class="row"><b>Starting tune wizard</b> <span class="muted small-text">A safe first tune from your build (prop size, weight, cells), for a new build or a fresh start. Your current tune came from logs, so keep it unless you want to start over.</span>
     <button id="wiz-open" class="small">Open wizard</button></div></div>`;
   const i = wiz.input!;
   const sel = (id: string, opts: Array<[string, string]>, v: string) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const form = `<table class="kv tunekv">
-    <tr><td>Prop size (inches)</td><td><input id="wiz-prop" type="number" class="num" step="0.1" min="2" max="10" value="${i.propIn}"></td><td class="muted small-text">From your parts: Gemfan 51499</td></tr>
+    <tr><td>Prop size (inches)</td><td><input id="wiz-prop" type="number" class="num" step="0.1" min="2" max="10" value="${i.propIn}"></td><td class="muted small-text">Filled in from your Build &amp; Parts list</td></tr>
     <tr><td>Battery cells</td><td><input id="wiz-cells" type="number" class="num" min="1" max="8" value="${i.cells}"></td><td class="muted small-text">${i.cells}S</td></tr>
     <tr><td>All-up weight with battery (g)</td><td><input id="wiz-weight" type="number" class="num" min="50" max="3000" value="${i.weightG ?? ''}" placeholder="?"></td><td class="muted small-text">${i.weightG ? 'Estimated from your parts. Weigh it for a better answer.' : 'Unknown: weigh the quad with a battery.'}</td></tr>
     <tr><td>Props</td><td>${sel('wiz-props', [['0', 'Normal'], ['1', 'Aggressive (tri-blade, high pitch)']], i.aggressiveProps ? '1' : '0')}</td><td></td></tr>
@@ -648,7 +671,7 @@ async function pidTab(): Promise<string> {
     <button id="tune-reload">Reload from FC</button>
     <button id="tune-save" ${state.unsaved ? '' : 'disabled'}>Save to FC</button>
     <span class="muted small-text">${state.unsaved ? 'Applied but not saved: the FC forgets them on reboot until you Save.' : 'Apply sends changes to the FC; Save keeps them (and reboots it).'}</span></div></div>`;
-  return `<h2>PID Tuning</h2>${wizardCard()}${nav}${tune.sub === 'pid' ? pidTable : ''}${sections}${bar}`;
+  return `<h2>PID Tuning</h2>${feelCard()}${wizardCard()}${nav}${tune.sub === 'pid' ? pidTable : ''}${sections}${bar}`;
 }
 
 function readWizardForm(): WizardIn {
@@ -667,6 +690,19 @@ function readWizardForm(): WizardIn {
 }
 
 function wireTune() {
+  if (!feel.goals && document.querySelector('.card.feel')) window.omni.feelGoals().then((g) => { feel.goals = g; render(); });
+  document.querySelectorAll<HTMLButtonElement>('[data-feel]').forEach((b) => b.addEventListener('click', async () => {
+    feel.goal = b.dataset.feel!;
+    feel.result = await window.omni.feelNudge(feel.goal, { ...tune.values, ...tune.edits });
+    render();
+  }));
+  document.getElementById('feel-use')?.addEventListener('click', () => {
+    for (const x of feel.result?.suggestions ?? []) tune.edits[x.name] = x.value;
+    tune.msg = { kind: 'ok', text: 'Feel step added as edits (highlighted). Press Apply to try it; Save only after a test pack you liked.' };
+    feel.result = undefined;
+    feel.goal = undefined;
+    render();
+  });
   document.getElementById('wiz-open')?.addEventListener('click', async () => {
     wiz.input = wiz.input ?? (await window.omni.wizardDefaults());
     wiz.open = true;
