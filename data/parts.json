@@ -212,6 +212,24 @@
       "verified": false
     },
     {
+      "id": "cnhl-6s-1100-130c",
+      "category": "battery",
+      "brand": "CNHL",
+      "model": "6S 1100mAh 130C",
+      "owned": true,
+      "specs": {
+        "cells": 6,
+        "nominalV": 22.2,
+        "capacityMah": 1100,
+        "cRating": 130,
+        "connector": "XT60",
+        "typicalWeightG": 180
+      },
+      "notes": "Second pack. Weight left blank until weighed (about 180 g is typical).",
+      "source": "Kyle's build notes (project memory)",
+      "verified": false
+    },
+    {
       "id": "geprc-mark5-standard",
       "category": "frame",
       "brand": "GEPRC",
@@ -342,6 +360,40 @@
       ],
       "notes": "Same brand as the FC.",
       "source": "Frame shopping list (project files, 2026-11-29)",
+      "verified": false
+    },
+    {
+      "id": "hglrc-nblade-max",
+      "category": "frame",
+      "brand": "HGLRC",
+      "model": "Nblade MAX 5 inch (True X)",
+      "specs": {
+        "maxPropIn": 5.1,
+        "armThicknessMm": 6,
+        "plateGapMm": 21,
+        "stackMountMm": [
+          30.5,
+          20
+        ],
+        "motorMountMm": [
+          16
+        ],
+        "cameraWidthMm": [
+          19,
+          20
+        ],
+        "approxWeightG": 220,
+        "layout": "True X"
+      },
+      "links": [
+        {
+          "store": "Amazon (search)",
+          "url": "https://www.amazon.com/s?k=HGLRC+Nblade+MAX+frame",
+          "note": "Buy the True X version (not DC). Check it is sold by HGLRC."
+        }
+      ],
+      "notes": "Kyle's pick (2026-11-29). Heavy and tough (about 220 g). 5.1 in props are a tight fit. The 14 mm Robin 3 needs a 14 to 19 mm adapter bracket. M3x10 motor screws included.",
+      "source": "Checked from Kyle's listing screenshots (project memory, 2026-11-29)",
       "verified": false
     },
     {

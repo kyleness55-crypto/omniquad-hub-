@@ -10,6 +10,7 @@ import { ConnectionManager, Mode } from '../core/connection';
 import { noteForCommand } from '../core/journal';
 import { attentionItems } from '../core/library';
 import { buildTotals, checkFit } from '../core/parts';
+import { buildModel, chooseParts, SLOTS } from '../core/build3d';
 import { PROFILE_SETTINGS, SETTINGS } from '../core/settings';
 import { ALL_TAB_SETTINGS, FEATURE_LABELS, TAB_SPECS } from '../core/tabs';
 import { BAUDS, MODE_NAMES, PORT_GROUPS, checkAuxEdits, checkPorts, decodeOsdPos, encodeOsdPos, parseAux, parseSerial, serialLine, AuxRange, SerialPortCfg } from '../core/portsmodes';
@@ -284,6 +285,11 @@ ipcMain.handle('lib:parts', async () => {
     totals: buildTotals(owned),
     fits: Object.fromEntries(frames.map((f) => [f.id, checkFit(f, onQuad)])),
   };
+});
+ipcMain.handle('build:model', async (_e, ids: string[] | undefined) => {
+  const lib = await store.parts();
+  const chosen = chooseParts(lib.parts, ids);
+  return { model: buildModel(chosen), chosen: chosen.map((p) => p.id), slots: SLOTS, parts: lib.parts.filter((p) => (SLOTS as string[]).includes(p.category)) };
 });
 ipcMain.handle('lib:openLink', async (_e, url: string) => {
   if (await store.isKnownLink(url)) await shell.openExternal(url);

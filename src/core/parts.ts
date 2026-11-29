@@ -149,8 +149,13 @@ export function buildTotals(parts: Part[]): BuildTotals {
   let known = 0;
   const missing: string[] = [];
   let thrust: number | undefined;
+  let sawBattery = false;
   for (const p of parts) {
     if (p.category === 'radio') continue; // ground gear, not on the quad
+    if (p.category === 'battery') {
+      if (sawBattery) continue; // only one pack flies at a time
+      sawBattery = true;
+    }
     const qty = p.category === 'motor' || p.category === 'prop' ? 4 : 1;
     if (p.weightG === undefined) missing.push(`${p.brand} ${p.model}`);
     else known += p.weightG * qty;

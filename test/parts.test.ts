@@ -10,8 +10,8 @@ describe('parts library', () => {
     expect(validateLibrary(L)).toEqual([]);
   });
   it('holds Kyle\'s current quad and the frame candidates', () => {
-    expect(L.parts.filter((p) => p.owned).map((p) => p.category).sort()).toEqual(['antenna', 'battery', 'camera', 'esc', 'fc', 'frame', 'motor', 'prop', 'radio', 'receiver', 'vtx']);
-    expect(L.parts.filter((p) => p.category === 'frame' && !p.owned)).toHaveLength(4);
+    expect(L.parts.filter((p) => p.owned).map((p) => p.category).sort()).toEqual(['antenna', 'battery', 'battery', 'camera', 'esc', 'fc', 'frame', 'motor', 'prop', 'radio', 'receiver', 'vtx']);
+    expect(L.parts.filter((p) => p.category === 'frame' && !p.owned)).toHaveLength(5);
   });
   it('catches bad entries', () => {
     const bad = { version: 1, updated: '', parts: [{ id: 'X', category: 'wing', brand: '', model: '', specs: {}, source: '', verified: false, links: [{ store: 'a', url: 'http://x', priceUsd: [1, 2] }] }] } as unknown as PartsLibrary;

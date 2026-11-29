@@ -21,6 +21,9 @@ interface BuyLink { store: string; url: string; priceUsd?: [number, number]; che
 interface Part { id: string; category: string; brand: string; model: string; owned?: boolean; weightG?: number; specs: Record<string, unknown>; links?: BuyLink[]; notes?: string; source: string; verified: boolean }
 interface FitItem { level: 'ok' | 'no' | 'check'; message: string }
 interface Totals { knownWeightG: number; missingWeight: string[]; allUpWeightG?: number; maxThrustG?: number; thrustToWeight?: number }
+interface Shape3 { kind: 'box' | 'cyl' | 'disc'; size: number[]; pos: [number, number, number]; rot?: [number, number, number]; color: string; opacity?: number; partId?: string; label: string }
+interface Stat3 { label: string; value: string; how: string; estimate: boolean; level?: 'ok' | 'check' | 'no' }
+interface BuildView { model: { stats: Stat3[]; shapes: Shape3[]; notes: string[]; totals: Totals; fits: FitItem[]; estimate?: { allUpWeightG: number; thrustToWeight?: number; guessed: string[] }; spanMm: number }; chosen: string[]; slots: string[]; parts: Part[] }
 interface PartsView { lib: { updated: string; parts: Part[] }; totals: Totals; fits: Record<string, FitItem[]> }
 interface HomeView { lastBackup?: BackupInfo; backupCount: number; logCount: number; recent: JournalEntry[]; totals: Totals; attention: Array<{ level: string; text: string }> }
 interface TuneMeta { min?: number; max?: number; options?: string[]; locked: boolean; scope?: string }
@@ -78,6 +81,7 @@ interface Window {
       addNote(text: string): Promise<void>;
       importFiles(): Promise<ImportResult[]>;
       parts(): Promise<PartsView>;
+      buildModel(ids?: string[]): Promise<BuildView>;
       openLink(url: string): Promise<void>;
       home(): Promise<HomeView>;
       installUpdate(): Promise<{ ok: boolean; message?: string }>;
@@ -109,6 +113,7 @@ const TABS: Array<{ id: string; label: string; phase?: string; isNew?: boolean }
   { id: 'backups', label: 'Backups', isNew: true },
   { id: 'journal', label: 'Journal', isNew: true },
   { id: 'build', label: 'Build & Parts', isNew: true },
+  { id: 'build3d', label: '3D Build', isNew: true },
 ];
 
 let state: AppState = { mode: 'disconnected', unsaved: false, version: '' };
@@ -500,6 +505,7 @@ function placeholder(label: string, phase?: string): string {
 
 function render() {
   stopLivePolling();
+  stop3d();
   if (state.mode !== 'betaflight') liveOn = false;
   renderTabs();
   renderTopbar();
@@ -514,7 +520,7 @@ function render() {
     osd: () => settingsTab('osdsettings'),
     ports: portsTab,
     modes: modesTab,
-    pid: pidTab, home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, logs: logsTab };
+    pid: pidTab, home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, build3d: build3dTab, logs: logsTab };
   if (asyncTabs[tab.id]) {
     const want = tab.id;
     $('content').innerHTML = `<h2>${esc(tab.label)}</h2><p class="muted">Loading…</p>`;
@@ -526,6 +532,7 @@ function render() {
         wireTune();
         wireCfg();
         wireLive();
+        wire3d();
       })
       .catch((err) => {
         if (activeTab === want) $('content').innerHTML = `<h2>${esc(tab.label)}</h2><div class="problem stop">${esc(String(err?.message ?? err))}</div>`;
@@ -1328,12 +1335,193 @@ async function buildTab(): Promise<string> {
     .join('');
   const hardware = v.lib.parts.filter((p) => p.category === 'hardware' && !p.owned);
   return `<h2>Build & Parts</h2>
-    <p class="muted">Your quad's parts and how they'd fit other frames. Prices are typical, not live. The 3D build viewer comes in a later update.</p>
+    <p class="muted">Your quad's parts and how they'd fit other frames. Prices are typical, not live. See it in 3D and try other parts on the <a href="#" data-go="build3d">3D Build</a> tab.</p>
     <div class="card"><h3>Your quad now</h3><table class="list parts">${owned.map(partRow).join('')}</table>${totals}</div>
     <h2 class="sub">Frame upgrade candidates</h2>
     ${frameCards}
     ${hardware.length ? `<div class="card"><h3>Handy extras</h3><table class="list parts">${hardware.map((p) => partRow(p).replace('</td></tr>', `</td><td>${linksHtml(p)}</td></tr>`)).join('')}</table></div>` : ''}
     <p class="muted small-text">Parts list updated ${esc(v.lib.updated)}.</p>`;
+}
+
+// ---------------- 3D Build viewer ----------------
+
+declare const THREE: any;
+const SLOT_LABEL: Record<string, string> = { frame: 'Frame', motor: 'Motors', prop: 'Props', stack: 'Stack', fc: 'Flight controller', esc: 'ESC', camera: 'Camera', vtx: 'VTX', antenna: 'VTX antenna', receiver: 'Receiver', battery: 'Battery' };
+const v3: { ids?: string[]; view?: BuildView; yaw: number; pitch: number; dist?: number; picked?: string; pickedLabel?: string } = { yaw: -35, pitch: 28 };
+let v3live: { renderer: any; raf: number; ro?: ResizeObserver } | undefined;
+
+function stop3d() {
+  if (!v3live) return;
+  cancelAnimationFrame(v3live.raf);
+  v3live.ro?.disconnect();
+  v3live.renderer.dispose();
+  v3live = undefined;
+}
+
+async function build3dTab(): Promise<string> {
+  const view = await window.omni.buildModel(v3.ids);
+  v3.view = view;
+  const m = view.model;
+  const ownedIds = new Set(view.parts.filter((p) => p.owned).map((p) => p.id));
+  const isMine = view.chosen.every((id) => ownedIds.has(id));
+  const slots = view.slots
+    .map((c) => {
+      const opts = view.parts.filter((p) => p.category === c);
+      if (!opts.length) return '';
+      const cur = view.chosen.find((id) => opts.some((p) => p.id === id));
+      const optHtml = opts.map((p) => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.brand)} ${esc(p.model)}${p.owned ? ' (yours)' : ''}</option>`).join('');
+      return `<tr><td>${esc(SLOT_LABEL[c] ?? c)}</td><td><select data-slot="${esc(c)}"${opts.length < 2 ? ' disabled' : ''}>${optHtml}</select></td></tr>`;
+    })
+    .join('');
+  const icon = (l: string) => (l === 'ok' ? '✔' : l === 'no' ? '✖' : '?');
+  const fits = m.fits.length ? `<ul class="fits">${m.fits.map((x) => `<li class="${x.level}">${icon(x.level)} ${esc(x.message)}</li>`).join('')}</ul>` : '';
+  const picked = v3.picked ? view.parts.find((p) => p.id === v3.picked) : undefined;
+  const pickedHtml = v3.pickedLabel
+    ? `<div class="v3-picked"><b>${esc(v3.pickedLabel)}</b>${picked ? `${picked.weightG ? ` · ${picked.weightG} g` : ''}${picked.notes ? `<div class="muted small-text">${esc(picked.notes)}</div>` : ''}${picked.links?.length ? `<div>${linksHtml(picked)}</div>` : ''}` : ''}</div>`
+    : `<div class="v3-picked muted small-text">Click a part to see what it is.</div>`;
+  return `<h2>3D Build</h2>
+    <p class="muted">Your quad drawn from the parts list. Swap a part to see how weight and fit change. This is a planning picture: sizes are close, not exact, and nothing here changes the quad.</p>
+    <div class="v3-wrap">
+      <div class="card v3-card"><div id="v3d" class="v3d"></div>
+        <div class="row small-text"><span class="muted">Drag to turn · scroll to zoom</span>
+          <button class="small" data-v3view="iso">3/4 view</button><button class="small" data-v3view="top">Top</button><button class="small" data-v3view="front">Front</button><button class="small" data-v3view="side">Side</button></div>
+        ${pickedHtml}</div>
+      <div class="card v3-side"><h3>Parts</h3><table class="kv">${slots}</table>
+        <p>${isMine ? '<span class="muted small-text">Showing your quad as it is now.</span>' : '<button id="v3-reset" class="small">Back to my quad</button> <span class="muted small-text">Trying other parts.</span>'}</p>
+        <h3>Stats</h3>${statsHtml(m.stats)}
+        ${m.estimate ? `<details class="small-text muted"><summary>Which weights are typical, not measured</summary>${esc(m.estimate.guessed.join(', '))}</details>` : ''}
+        ${fits ? `<h3>Fit check</h3>${fits}` : ''}
+        ${m.notes.length ? `<h3>About this picture</h3><ul class="small-text muted">${m.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      </div>
+    </div>`;
+}
+
+function statsHtml(stats: Stat3[]): string {
+  if (!stats.length) return '<p class="muted small-text">Pick motors and a battery to see stats.</p>';
+  const rows = stats.map((x) => `<tr class="${x.level ?? ''}" title="${esc(x.how)}"><td>${esc(x.label)}</td><td><b>${esc(x.value)}</b>${x.level === 'check' ? ' ⚠' : x.level === 'no' ? ' ✖' : ''}</td></tr><tr class="how"><td colspan="2">${esc(x.how)}</td></tr>`).join('');
+  return `<table class="stats">${rows}</table><p class="muted small-text">~ means estimate. Your blackbox logs give the real numbers.</p>`;
+}
+
+function wire3d() {
+  const host = document.getElementById('v3d');
+  if (!host || !v3.view) return;
+  document.querySelectorAll<HTMLSelectElement>('[data-slot]').forEach((sel) =>
+    sel.addEventListener('change', () => {
+      const keep = (v3.ids ?? v3.view!.chosen).filter((id) => v3.view!.parts.find((p) => p.id === id)?.category !== sel.dataset.slot);
+      v3.ids = [...keep, sel.value];
+      render();
+    }),
+  );
+  document.getElementById('v3-reset')?.addEventListener('click', () => {
+    v3.ids = undefined;
+    v3.picked = undefined;
+    v3.pickedLabel = undefined;
+    render();
+  });
+  document.querySelectorAll<HTMLElement>('[data-v3view]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const v = b.dataset.v3view;
+      [v3.yaw, v3.pitch] = v === 'top' ? [180, 89] : v === 'front' ? [0, 8] : v === 'side' ? [90, 8] : [-35, 28];
+    }),
+  );
+  document.querySelectorAll<HTMLElement>('[data-link]').forEach((b) => b.addEventListener('click', () => window.omni.openLink(b.dataset.link!)));
+  if (typeof THREE === 'undefined') {
+    host.innerHTML = '<p class="muted">The 3D view could not start on this computer.</p>';
+    return;
+  }
+  stop3d();
+  const m = v3.view.model;
+  const w = host.clientWidth || 600;
+  const h = host.clientHeight || 480;
+  let renderer: any;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  } catch {
+    host.innerHTML = '<p class="muted">The 3D view needs graphics (WebGL), which is turned off or not available here.</p>';
+    return;
+  }
+  renderer.setPixelRatio(window.devicePixelRatio || 1);
+  renderer.setSize(w, h);
+  host.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(35, w / h, 1, 5000);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x444455, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+  sun.position.set(200, 400, 250);
+  scene.add(sun);
+  const grid = new THREE.GridHelper(600, 24, 0x666666, 0x3a3a3a);
+  grid.position.y = -1;
+  scene.add(grid);
+  const quad = new THREE.Group();
+  const meshes: any[] = [];
+  const geoms: Record<string, any> = {};
+  for (const sh of m.shapes) {
+    let g: any;
+    if (sh.kind === 'box') g = new THREE.BoxGeometry(sh.size[0], sh.size[1], sh.size[2]);
+    else {
+      const key = `${sh.size[0]}:${sh.size[1]}:${sh.kind}`;
+      g = geoms[key] ?? (geoms[key] = new THREE.CylinderGeometry(sh.size[0], sh.size[0], sh.size[1], sh.kind === 'disc' ? 48 : 24));
+    }
+    const mat = new THREE.MeshStandardMaterial({ color: sh.color, roughness: 0.6, metalness: sh.kind === 'cyl' ? 0.4 : 0.1, transparent: (sh.opacity ?? 1) < 1, opacity: sh.opacity ?? 1, depthWrite: (sh.opacity ?? 1) >= 0.5 });
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.position.set(sh.pos[0], sh.pos[1], sh.pos[2]);
+    if (sh.rot) mesh.rotation.set((sh.rot[0] * Math.PI) / 180, (sh.rot[1] * Math.PI) / 180, (sh.rot[2] * Math.PI) / 180, 'XYZ');
+    mesh.userData = { partId: sh.partId, label: sh.label, color: sh.color };
+    if (v3.picked && sh.partId === v3.picked) mat.emissive = new THREE.Color(0x665500);
+    quad.add(mesh);
+    meshes.push(mesh);
+  }
+  // Forward arrow so front is obvious.
+  const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, m.spanMm / 2 + 10), 40, 0x3b8eea, 14, 10);
+  quad.add(arrow);
+  scene.add(quad);
+  if (!v3.dist) v3.dist = m.spanMm * 2.1;
+  const place = () => {
+    const yaw = (v3.yaw * Math.PI) / 180;
+    const pitch = (Math.max(2, Math.min(89, v3.pitch)) * Math.PI) / 180;
+    const d = v3.dist!;
+    cam.position.set(Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d + 20, Math.cos(yaw) * Math.cos(pitch) * d);
+    cam.lookAt(0, 25, 0);
+  };
+  const el = renderer.domElement as HTMLCanvasElement;
+  let drag: { x: number; y: number; moved: boolean } | undefined;
+  el.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: false }; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+    v3.yaw -= dx * 0.4;
+    v3.pitch = Math.max(2, Math.min(89, v3.pitch + dy * 0.3));
+    drag.x = e.clientX; drag.y = e.clientY;
+  });
+  el.addEventListener('pointerup', (e) => {
+    const wasClick = drag && !drag.moved;
+    drag = undefined;
+    if (!wasClick) return;
+    const r = el.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam);
+    const hit = ray.intersectObjects(meshes, false).find((x: any) => (x.object.material.opacity ?? 1) > 0.5) ?? ray.intersectObjects(meshes, false)[0];
+    v3.picked = hit?.object.userData.partId;
+    v3.pickedLabel = hit?.object.userData.label;
+    render();
+  });
+  el.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    v3.dist = Math.max(m.spanMm * 0.8, Math.min(m.spanMm * 5, v3.dist! * (e.deltaY > 0 ? 1.1 : 0.9)));
+  }, { passive: false });
+  const ro = new ResizeObserver(() => {
+    const W = host.clientWidth, H = host.clientHeight;
+    if (W && H) { renderer.setSize(W, H); cam.aspect = W / H; cam.updateProjectionMatrix(); }
+  });
+  ro.observe(host);
+  const loop = () => {
+    place();
+    renderer.render(scene, cam);
+    if (v3live) v3live.raf = requestAnimationFrame(loop);
+  };
+  v3live = { renderer, raf: 0, ro };
+  loop();
 }
 
 interface SeriesR { t: number[]; ideal: number[]; recorded: number[] }

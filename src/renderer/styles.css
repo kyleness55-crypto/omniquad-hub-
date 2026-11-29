@@ -121,3 +121,20 @@ canvas.chart { width: 100%; display: block; }
 ul.checks { list-style: none; padding: 0; margin: 8px 0 12px; }
 ul.checks li { padding: 4px 0; }
 .logreport .row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+
+/* 3D Build */
+.v3-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .v3-wrap { grid-template-columns: 1fr; } }
+.v3d { width: 100%; height: 520px; border-radius: 6px; overflow: hidden; background: radial-gradient(circle at 50% 40%, #2c3036, #16181b); cursor: grab; }
+.v3d:active { cursor: grabbing; }
+.v3d canvas { display: block; }
+.v3-card .row { margin-top: 8px; gap: 6px; flex-wrap: wrap; }
+.v3-picked { margin-top: 8px; }
+.v3-side select { max-width: 200px; }
+.v3-side h3 { margin-top: 14px; }
+.stats { width: 100%; border-collapse: collapse; }
+.stats td { padding: 3px 0; }
+.stats td:last-child { text-align: right; white-space: nowrap; }
+.stats tr.how td { font-size: 11px; color: var(--muted, #999); padding: 0 0 6px; text-align: left; white-space: normal; border-bottom: 1px solid rgba(128,128,128,0.2); }
+.stats tr.check td:last-child { color: #e0a030; }
+.stats tr.no td:last-child { color: #e05050; }

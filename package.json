@@ -1,7 +1,7 @@
 {
   "name": "omniquad-hub",
   "productName": "OmniQuad Hub",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "All-in-one Betaflight, blackbox and ESC tool for Windows, with Claude built in",
   "main": "dist/main/main.js",
   "license": "GPL-3.0-or-later",
@@ -23,6 +23,7 @@
     "@types/node": "22.20.7",
     "electron": "43.8.13",
     "electron-builder": "26.18.0",
+    "three": "^0.159.0",
     "typescript": "5.9.3",
     "vitest": "3.2.7"
   },

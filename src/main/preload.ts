@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('omni', {
   addNote: (text: string) => ipcRenderer.invoke('lib:addNote', text),
   importFiles: () => ipcRenderer.invoke('lib:import'),
   parts: () => ipcRenderer.invoke('lib:parts'),
+  buildModel: (ids?: string[]) => ipcRenderer.invoke('build:model', ids),
   openLink: (url: string) => ipcRenderer.invoke('lib:openLink', url),
   home: () => ipcRenderer.invoke('lib:home'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
