@@ -1,9 +1,12 @@
-# Push a tag like v0.1.0 to build the Windows installer and publish it on GitHub Releases.
+# Builds the Windows installer and publishes it on GitHub Releases as v<package.json version>.
+# Start it by pushing to the `release` branch, pushing a tag vX.Y.Z, or "Run workflow" in the Actions tab.
 # The app's built-in updater picks up each new release.
 name: Release
 on:
   push:
+    branches: [release]
     tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:

@@ -37,7 +37,7 @@ npm start         # run the app (Windows, with the drone plugged in)
 npm run dist      # build the installer locally
 ```
 
-Release: push a tag `vX.Y.Z`. GitHub Actions builds the installer and publishes it; installed copies offer the update on their next start.
+Release: bump `version` in package.json, then push to the `release` branch (or push a tag `vX.Y.Z`, or press Run workflow on the Release action). GitHub Actions builds the installer and publishes it; installed copies offer the update on their next start.
 
 `docs/reference` holds the Betaflight 4.5.5 settings table (parsed from the firmware source) and protocol notes. Regenerate `src/core/settings-table.json` with `npm run settings-table`.
 
