@@ -1351,6 +1351,9 @@ async function init() {
     $('update-banner').hidden = false;
   });
   window.omni.onUpdateProgress((p) => {
+    const bar = $('update-progress') as HTMLProgressElement;
+    bar.hidden = false;
+    bar.value = p.percent;
     $('update-text').textContent = `Downloading update… ${Math.floor(p.percent)}% (${Math.round(p.transferred / 1048576)} of ${Math.round(p.total / 1048576)} MB). The app restarts to install when done.`;
   });
   window.omni.onUpdateError((m) => {
@@ -1361,6 +1364,7 @@ async function init() {
     const btn = $('update-btn') as HTMLButtonElement;
     btn.disabled = true;
     $('update-text').textContent = 'Starting the download…';
+    ($('update-progress') as HTMLProgressElement).hidden = false;
     const r = await window.omni.installUpdate();
     if (!r.ok) {
       $('update-text').textContent = r.message ?? 'The update did not start.';

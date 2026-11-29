@@ -114,3 +114,4 @@ table.list select.tune { max-width: 210px; }
 textarea.song { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: 13px; background: var(--panel2, #222); color: inherit; border: 1px solid var(--line, #444); border-radius: 4px; padding: 6px; }
 .song-check.good { color: #9fd47c; }
 .song-check.bad { color: #ff6b6b; }
+#update-progress { width: 220px; height: 12px; margin: 0 10px; accent-color: var(--accent, #f5b800); vertical-align: middle; }
