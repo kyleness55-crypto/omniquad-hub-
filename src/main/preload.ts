@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('omni', {
   sdInfo: () => ipcRenderer.invoke('cfg:sdInfo'),
   readEscs: () => ipcRenderer.invoke('esc:read'),
   analyzeLog: (name: string) => ipcRenderer.invoke('logs:analyze', name),
+  wizardDefaults: () => ipcRenderer.invoke('wizard:defaults'),
+  wizardSuggest: (input: unknown) => ipcRenderer.invoke('wizard:suggest', input),
   planEsc: (edits: unknown[]) => ipcRenderer.invoke('esc:plan', edits),
   writeEsc: (edits: unknown[]) => ipcRenderer.invoke('esc:write', edits),
   checkMelody: (rtttl: string) => ipcRenderer.invoke('esc:checkMelody', rtttl),

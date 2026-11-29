@@ -59,6 +59,8 @@ interface Window {
       sdInfo(): Promise<string>;
       readEscs(): Promise<EscReadResult>;
       analyzeLog(name: string): Promise<LogReport[]>;
+      wizardDefaults(): Promise<WizardIn>;
+      wizardSuggest(input: WizardIn): Promise<Array<{ name: string; value: string; why: string }>>;
       planEsc(edits: EscEdit[]): Promise<{ changes: string[]; errors: string[] }>;
       writeEsc(edits: EscEdit[]): Promise<{ ok: boolean; errors: string[]; message?: string; backup?: string; escs?: EscInfoRow[]; mismatches?: string[] }>;
       checkMelody(rtttl: string): Promise<{ ok: boolean; used: number; noteCount: number; errors: string[] }>;
@@ -580,6 +582,39 @@ function rateSummary(): string {
   return `<table class="list"><tr class="muted"><td></td><td>Center sensitivity</td><td>Max rate</td><td>Expo</td></tr>${['roll', 'pitch', 'yaw'].map(row).join('')}</table>`;
 }
 
+interface WizardIn { propIn: number; cells: number; kv?: number; weightG?: number; aggressiveProps: boolean; style: 'cinematic' | 'freestyle' | 'racing'; feel: 'smooth' | 'stock' | 'sharp'; includeRates: boolean }
+const wiz: { open: boolean; input?: WizardIn; result?: Array<{ name: string; value: string; why: string }> } = { open: false };
+
+function wizardCard(): string {
+  if (!wiz.open) return `<div class="card wizard"><div class="row"><b>Starting tune wizard</b> <span class="muted small-text">A safe first tune from your build (prop size, weight, cells), for a new build or a fresh start. Your current tune came from logs, so keep it unless you want to start over.</span>
+    <button id="wiz-open" class="small">Open wizard</button></div></div>`;
+  const i = wiz.input!;
+  const sel = (id: string, opts: Array<[string, string]>, v: string) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const form = `<table class="kv tunekv">
+    <tr><td>Prop size (inches)</td><td><input id="wiz-prop" type="number" class="num" step="0.1" min="2" max="10" value="${i.propIn}"></td><td class="muted small-text">From your parts: Gemfan 51499</td></tr>
+    <tr><td>Battery cells</td><td><input id="wiz-cells" type="number" class="num" min="1" max="8" value="${i.cells}"></td><td class="muted small-text">${i.cells}S</td></tr>
+    <tr><td>All-up weight with battery (g)</td><td><input id="wiz-weight" type="number" class="num" min="50" max="3000" value="${i.weightG ?? ''}" placeholder="?"></td><td class="muted small-text">${i.weightG ? 'Estimated from your parts. Weigh it for a better answer.' : 'Unknown: weigh the quad with a battery.'}</td></tr>
+    <tr><td>Props</td><td>${sel('wiz-props', [['0', 'Normal'], ['1', 'Aggressive (tri-blade, high pitch)']], i.aggressiveProps ? '1' : '0')}</td><td></td></tr>
+    <tr><td>Flying style</td><td>${sel('wiz-style', [['cinematic', 'Cinematic / smooth video'], ['freestyle', 'Freestyle'], ['racing', 'Racing']], i.style)}</td><td></td></tr>
+    <tr><td>Feel</td><td>${sel('wiz-feel', [['smooth', 'Smoother than stock'], ['stock', 'Stock'], ['sharp', 'A bit sharper than stock']], i.feel)}</td><td></td></tr>
+    <tr><td>Also suggest rates</td><td><input id="wiz-rates" type="checkbox" ${i.includeRates ? 'checked' : ''}></td><td class="muted small-text">Rates are personal: leave off to keep yours.</td></tr>
+  </table><p><button id="wiz-go" class="primary">Suggest a starting tune</button> <button id="wiz-close">Close</button></p>`;
+  let res = '';
+  if (wiz.result) {
+    const cur = { ...tune.values, ...tune.edits };
+    const rows = wiz.result.map((x) => {
+      const now = cur[x.name] ?? '';
+      const same = String(now).toUpperCase() === x.value.toUpperCase();
+      return `<tr${same ? ' class="muted"' : ''}><td>${esc(x.name)}</td><td>${esc(String(now))}</td><td><b>${esc(x.value)}</b></td><td class="small-text">${esc(x.why)}</td></tr>`;
+    }).join('');
+    const n = wiz.result.filter((x) => String(cur[x.name] ?? '').toUpperCase() !== x.value.toUpperCase()).length;
+    res = `<h4>Suggested starting tune</h4><table class="list small-text"><tr class="muted"><td>Setting</td><td>Now</td><td>Suggested</td><td>Why</td></tr>${rows}</table>
+      <p><button id="wiz-use" class="primary" ${n ? '' : 'disabled'}>Put ${n} change${n === 1 ? '' : 's'} into the tabs</button>
+      <span class="muted small-text">They show up as edits (highlighted). Nothing is sent until you press Apply, and nothing is kept until you Save. Then fly one pack, check motor temps, and analyze the log.</span></p>`;
+  }
+  return `<div class="card wizard"><h3>Starting tune wizard</h3>${form}${res}</div>`;
+}
+
 async function pidTab(): Promise<string> {
   if (!tune.layout) tune.layout = await window.omni.tuneLayout();
   if (state.mode !== 'betaflight') {
@@ -613,10 +648,48 @@ async function pidTab(): Promise<string> {
     <button id="tune-reload">Reload from FC</button>
     <button id="tune-save" ${state.unsaved ? '' : 'disabled'}>Save to FC</button>
     <span class="muted small-text">${state.unsaved ? 'Applied but not saved: the FC forgets them on reboot until you Save.' : 'Apply sends changes to the FC; Save keeps them (and reboots it).'}</span></div></div>`;
-  return `<h2>PID Tuning</h2>${nav}${tune.sub === 'pid' ? pidTable : ''}${sections}${bar}`;
+  return `<h2>PID Tuning</h2>${wizardCard()}${nav}${tune.sub === 'pid' ? pidTable : ''}${sections}${bar}`;
+}
+
+function readWizardForm(): WizardIn {
+  const v = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLSelectElement).value;
+  const w = Number(v('wiz-weight'));
+  return {
+    ...wiz.input!,
+    propIn: Number(v('wiz-prop')) || 5,
+    cells: Number(v('wiz-cells')) || 6,
+    weightG: w > 0 ? w : undefined,
+    aggressiveProps: v('wiz-props') === '1',
+    style: v('wiz-style') as WizardIn['style'],
+    feel: v('wiz-feel') as WizardIn['feel'],
+    includeRates: (document.getElementById('wiz-rates') as HTMLInputElement).checked,
+  };
 }
 
 function wireTune() {
+  document.getElementById('wiz-open')?.addEventListener('click', async () => {
+    wiz.input = wiz.input ?? (await window.omni.wizardDefaults());
+    wiz.open = true;
+    render();
+  });
+  document.getElementById('wiz-close')?.addEventListener('click', () => {
+    wiz.open = false;
+    wiz.result = undefined;
+    render();
+  });
+  document.getElementById('wiz-go')?.addEventListener('click', async () => {
+    wiz.input = readWizardForm();
+    wiz.result = await window.omni.wizardSuggest(wiz.input);
+    render();
+  });
+  document.getElementById('wiz-use')?.addEventListener('click', () => {
+    const cur = { ...tune.values };
+    for (const x of wiz.result ?? []) if (String(cur[x.name] ?? '').toUpperCase() !== x.value.toUpperCase()) tune.edits[x.name] = x.value;
+    tune.msg = { kind: 'ok', text: 'Wizard suggestions added as edits. Review them on the PID, Rates and Filter pages, then Apply.' };
+    wiz.open = false;
+    wiz.result = undefined;
+    render();
+  });
   document.querySelectorAll<HTMLElement>('[data-sub]').forEach((b) =>
     b.addEventListener('click', () => {
       tune.sub = b.dataset.sub as typeof tune.sub;
