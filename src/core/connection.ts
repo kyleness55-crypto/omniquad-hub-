@@ -198,7 +198,7 @@ export class ConnectionManager {
     const cfg = await this.readConfig();
     const aux3 = new Set(cfg.entries.map((e) => parseAux(e.line)).filter((a): a is NonNullable<typeof a> => !!a && a.end > a.start && a.channel === PROTECTED_AUX_CHANNEL).map((a) => a.slot));
     for (const l of lines) {
-      if (!/^(serial|aux|feature)\s/.test(l)) return { applied: [], errors: [`"${l}" isn't a ports, modes or features change.`] };
+      if (!/^(serial|aux|feature|map)\s/.test(l)) return { applied: [], errors: [`"${l}" isn't a ports, modes or features change.`] };
       const a = checkAuxAgainstCurrent(l, aux3);
       if (a.verdict === 'deny') return { applied: [], errors: [a.reason] };
     }

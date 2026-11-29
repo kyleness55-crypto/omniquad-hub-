@@ -82,3 +82,13 @@ input.num { width: 80px; }
 table.tunekv td { vertical-align: middle; padding: 4px 16px 4px 0; }
 .savebar { position: sticky; bottom: 0; }
 button.primary { background: var(--accent); color: #111; font-weight: 700; border: none; }
+
+.features { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 16px; }
+.features label.changed, tr.changed td { background: #3a3320; }
+.osd-preview { font: 12px/16px Consolas, monospace; background: #0d1a24; color: #fff; display: inline-block; padding: 6px; border: 1px solid var(--line); }
+.osd-preview div { white-space: pre; height: 16px; }
+.osd-preview span { display: inline-block; width: 9px; text-align: center; }
+.osd-list td { padding: 2px 10px 2px 0; }
+.ports select { max-width: 150px; }
+.rangebar { position: relative; width: 160px; height: 10px; background: var(--panel2); border-radius: 5px; }
+.rangebar span { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 5px; }

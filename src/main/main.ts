@@ -7,6 +7,8 @@ import { noteForCommand } from '../core/journal';
 import { attentionItems } from '../core/library';
 import { buildTotals, checkFit } from '../core/parts';
 import { PROFILE_SETTINGS, SETTINGS } from '../core/settings';
+import { ALL_TAB_SETTINGS, FEATURE_LABELS, TAB_SPECS } from '../core/tabs';
+import { BAUDS, MODE_NAMES, PORT_GROUPS, checkAuxEdits, checkPorts, decodeOsdPos, encodeOsdPos, parseAux, parseSerial, serialLine, AuxRange, SerialPortCfg } from '../core/portsmodes';
 import { PID_COLUMNS, PID_TABLE, SECTIONS, TUNING_SETTINGS, isLocked, optionsFor } from '../core/tuning';
 import { listPorts, openPort } from './serial';
 import { Store } from './store';
@@ -111,6 +113,73 @@ ipcMain.handle('tune:apply', async (_e, current: Record<string, string>, edited:
   }
   return { ...r, state: state() };
 });
+
+// ---- standard Betaflight tabs ----
+async function noteApplied(applied: string[]) {
+  const profile = conn.identity?.profile;
+  for (const line of applied) await journal('change', noteForCommand(line, profile) ?? `Ran "${line}", not saved yet`);
+}
+ipcMain.handle('cfg:layout', () => ({ tabs: TAB_SPECS, featureLabels: FEATURE_LABELS, modeNames: MODE_NAMES, portGroups: PORT_GROUPS, bauds: BAUDS }));
+ipcMain.handle('cfg:read', async (_e, fresh: boolean) => {
+  const c = await conn.readConfig(!!fresh);
+  const ports = c.entries.map((e) => (e.key.startsWith('serial ') ? parseSerial(e.line) : undefined)).filter((p): p is SerialPortCfg => !!p);
+  const aux = c.entries.map((e) => (e.key.startsWith('aux ') ? parseAux(e.line) : undefined)).filter((a): a is AuxRange => !!a);
+  const map = c.entries.find((e) => e.key === 'map')?.value;
+  const osd = Object.entries(c.values)
+    .filter(([k]) => /^osd_.+_pos$/.test(k))
+    .map(([k, v]) => ({ name: k, raw: Number(v), ...decodeOsdPos(Number(v)) }));
+  return { values: c.values, features: c.features, activeProfile: c.activeProfile, ports, aux, map, osd, status: conn.identity?.status };
+});
+ipcMain.handle('cfg:meta', (_e, names: string[]) => conn.settingMeta(names.filter((n) => ALL_TAB_SETTINGS.includes(n) || /^osd_.+_pos$/.test(n))));
+ipcMain.handle('cfg:applySettings', async (_e, edits: Record<string, string>) => {
+  const r = await conn.applySettings(edits);
+  await noteApplied(r.applied);
+  return { ...r, state: state() };
+});
+ipcMain.handle('cfg:applyPorts', async (_e, ports: SerialPortCfg[]) => {
+  const cur = (await conn.readConfig()).entries.filter((e) => e.key.startsWith('serial ')).map((e) => e.line.trim());
+  const errs = checkPorts(ports);
+  if (errs.length) return { applied: [], errors: errs, state: state() };
+  const lines = ports.map(serialLine).filter((l) => !cur.includes(l));
+  const r = await conn.applyConfigLines(lines);
+  await noteApplied(r.applied);
+  return { ...r, state: state() };
+});
+ipcMain.handle('cfg:applyModes', async (_e, edited: AuxRange[]) => {
+  const cur = (await conn.readConfig()).entries.map((e) => parseAux(e.line)).filter((a): a is AuxRange => !!a);
+  const chk = checkAuxEdits(cur, edited);
+  if (chk.errors.length) return { applied: [], errors: chk.errors, state: state() };
+  const r = await conn.applyConfigLines(chk.lines);
+  await noteApplied(r.applied);
+  return { ...r, state: state() };
+});
+ipcMain.handle('cfg:applyFeatures', async (_e, changes: Record<string, boolean>) => {
+  const lines = Object.entries(changes).filter(([n]) => /^[A-Z0-9_]+$/.test(n)).map(([n, on]) => `feature ${on ? '' : '-'}${n}`);
+  const r = await conn.applyConfigLines(lines);
+  await noteApplied(r.applied);
+  return { ...r, state: state() };
+});
+ipcMain.handle('cfg:applyMap', async (_e, map: string) => {
+  if (!/^[AETR1-4]{8}$/.test(map) || new Set(map).size !== 8) return { applied: [], errors: ['Channel map must be 8 letters like AETR1234.'], state: state() };
+  const r = await conn.applyConfigLines([`map ${map}`]);
+  await noteApplied(r.applied);
+  return { ...r, state: state() };
+});
+ipcMain.handle('cfg:applyOsd', async (_e, items: Array<{ name: string; x: number; y: number; visible: boolean }>) => {
+  const vals = (await conn.readConfig()).values;
+  const edits: Record<string, string> = {};
+  for (const it of items) {
+    if (!/^osd_[a-z0-9_]+_pos$/.test(it.name) || vals[it.name] === undefined) continue;
+    const x = Math.max(0, Math.min(59, Math.round(Number(it.x))));
+    const y = Math.max(0, Math.min(19, Math.round(Number(it.y))));
+    const v = encodeOsdPos(x, y, !!it.visible, Number(vals[it.name]));
+    if (String(v) !== vals[it.name]) edits[it.name] = String(v);
+  }
+  const r = await conn.applySettings(edits);
+  await noteApplied(r.applied);
+  return { ...r, state: state() };
+});
+ipcMain.handle('cfg:sdInfo', async () => (await conn.runCommand('sd_info')).output ?? '');
 
 // ---- library: backups, logs, journal, parts ----
 ipcMain.handle('lib:backups', () => store.listBackups());

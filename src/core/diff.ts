@@ -22,7 +22,7 @@ export interface DiffDoc {
 
 const SKIP = /^(batch|save|defaults|diff|exit|board_name|manufacturer_id|mcu_id|signature|simplified_tuning|dump|get|status|version)\b/;
 /** Commands whose first argument is an index, so `aux 0 ...` and `aux 1 ...` are different entries. */
-const INDEXED = new Set(['aux', 'serial', 'resource', 'timer', 'dma', 'adjrange', 'rxrange', 'vtxtable', 'led', 'color', 'mode_color', 'smix', 'mmix', 'servo', 'rxfail', 'vtx', 'osd_layout', 'beacon', 'map', 'name']);
+const INDEXED = new Set(['aux', 'serial', 'resource', 'timer', 'dma', 'adjrange', 'rxrange', 'vtxtable', 'led', 'color', 'mode_color', 'smix', 'mmix', 'servo', 'rxfail', 'vtx', 'osd_layout', 'beacon']);
 
 export function parseDiff(text: string): DiffDoc {
   const doc: DiffDoc = { entries: [] };

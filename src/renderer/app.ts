@@ -26,6 +26,14 @@ interface HomeView { lastBackup?: BackupInfo; backupCount: number; logCount: num
 interface TuneMeta { min?: number; max?: number; options?: string[]; locked: boolean; scope?: string }
 interface TuneSection { id: string; title: string; tab: 'pid' | 'rates' | 'filters'; fields: Array<{ name: string; label: string; help?: string }>; note?: string }
 interface TuneLayout { columns: Array<{ key: string; label: string }>; table: string[][]; sections: TuneSection[]; meta: Record<string, TuneMeta> }
+interface SettingMeta { value?: string; options?: string[]; min?: number; max?: number; string?: { min: number; max: number }; array?: number; locked: boolean; scope?: string }
+interface TabSpec { id: string; title: string; intro?: string; sections: Array<{ title: string; note?: string; fields: Array<{ name: string; label: string; help?: string }> }> }
+interface PortCfg { id: number; name: string; mask: number; mspBaud: number; gpsBaud: number; telemetryBaud: number; blackboxBaud: number }
+interface AuxRange { slot: number; modeId: number; channel: number; start: number; end: number; logic: number; linkedTo: number }
+interface OsdItem { name: string; raw: number; x: number; y: number; visible: boolean }
+interface CfgLayout { tabs: TabSpec[]; featureLabels: Record<string, string>; modeNames: Record<string, string>; portGroups: Record<string, { label: string; options: Record<string, number> }>; bauds: number[] }
+interface CfgData { values: Record<string, string>; features: { enabled: string[]; available: string[] }; activeProfile: number; ports: PortCfg[]; aux: AuxRange[]; map?: string; osd: OsdItem[]; status?: Identity['status'] }
+type ApplyResult = { applied: string[]; errors: string[]; state: AppState };
 interface ImportResult { file: string; kind: string; savedAs?: string }
 
 interface Window {
@@ -39,6 +47,16 @@ interface Window {
       tuneLayout(): Promise<TuneLayout>;
       tuneRead(): Promise<{ values: Record<string, string>; activeProfile: number }>;
       tuneApply(current: Record<string, string>, edited: Record<string, string>): Promise<{ applied: string[]; errors: string[]; state: AppState }>;
+      cfgLayout(): Promise<CfgLayout>;
+      cfgRead(fresh?: boolean): Promise<CfgData>;
+      cfgMeta(names: string[]): Promise<Record<string, SettingMeta>>;
+      applySettings(edits: Record<string, string>): Promise<ApplyResult>;
+      applyPorts(ports: PortCfg[]): Promise<ApplyResult>;
+      applyModes(aux: AuxRange[]): Promise<ApplyResult>;
+      applyFeatures(changes: Record<string, boolean>): Promise<ApplyResult>;
+      applyMap(map: string): Promise<ApplyResult>;
+      applyOsd(items: Array<{ name: string; x: number; y: number; visible: boolean }>): Promise<ApplyResult>;
+      sdInfo(): Promise<string>;
       backups(): Promise<BackupInfo[]>;
       readBackup(name: string): Promise<string>;
       compare(older: string, newer: string): Promise<{ changes: Change[]; cli: string }>;
@@ -59,16 +77,16 @@ const TABS: Array<{ id: string; label: string; phase?: string; isNew?: boolean }
   { id: 'home', label: 'Home', isNew: true },
   'sep',
   { id: 'setup', label: 'Setup' },
-  { id: 'ports', label: 'Ports', phase: 'a later update' },
-  { id: 'configuration', label: 'Configuration', phase: 'a later update' },
-  { id: 'power', label: 'Power & Battery', phase: 'a later update' },
-  { id: 'failsafe', label: 'Failsafe', phase: 'a later update' },
+  { id: 'ports', label: 'Ports' },
+  { id: 'configuration', label: 'Configuration' },
+  { id: 'power', label: 'Power & Battery' },
+  { id: 'failsafe', label: 'Failsafe' },
   { id: 'pid', label: 'PID Tuning' },
-  { id: 'receiver', label: 'Receiver', phase: 'a later update' },
-  { id: 'modes', label: 'Modes', phase: 'a later update' },
-  { id: 'motors', label: 'Motors', phase: 'a later update' },
-  { id: 'osd', label: 'OSD', phase: 'a later update' },
-  { id: 'blackbox', label: 'Blackbox', phase: 'phase 4' },
+  { id: 'receiver', label: 'Receiver' },
+  { id: 'modes', label: 'Modes' },
+  { id: 'motors', label: 'Motors' },
+  { id: 'osd', label: 'OSD' },
+  { id: 'blackbox', label: 'Blackbox' },
   { id: 'cli', label: 'CLI' },
   'sep',
   { id: 'logs', label: 'Logs', isNew: true },
@@ -178,7 +196,17 @@ function render() {
   renderTabs();
   renderTopbar();
   const tab = TABS.find((t) => t !== 'sep' && t.id === activeTab) as { id: string; label: string; phase?: string };
-  const asyncTabs: Record<string, () => Promise<string>> = { pid: pidTab, home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, logs: logsTab };
+  const asyncTabs: Record<string, () => Promise<string>> = {
+    configuration: () => settingsTab('configuration'),
+    receiver: () => settingsTab('receiver'),
+    power: () => settingsTab('power'),
+    failsafe: () => settingsTab('failsafe'),
+    blackbox: () => settingsTab('blackbox'),
+    motors: () => settingsTab('motors'),
+    osd: () => settingsTab('osdsettings'),
+    ports: portsTab,
+    modes: modesTab,
+    pid: pidTab, home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, logs: logsTab };
   if (asyncTabs[tab.id]) {
     const want = tab.id;
     $('content').innerHTML = `<h2>${esc(tab.label)}</h2><p class="muted">Loading…</p>`;
@@ -188,6 +216,7 @@ function render() {
         $('content').innerHTML = html;
         wireLibrary();
         wireTune();
+        wireCfg();
       })
       .catch((err) => {
         if (activeTab === want) $('content').innerHTML = `<h2>${esc(tab.label)}</h2><div class="problem stop">${esc(String(err?.message ?? err))}</div>`;
@@ -324,6 +353,378 @@ function wireTune() {
     activeTab = 'setup';
     render();
     alert('Saved. The FC rebooted: click Connect to continue (a new backup is made).');
+  });
+}
+
+// ---------------- standard Betaflight tabs (Configuration, Receiver, Ports, Modes, Power, Failsafe, OSD, Blackbox, Motors) ----------------
+
+const cfg: {
+  layout?: CfgLayout;
+  data?: CfgData;
+  port?: string;
+  meta: Record<string, SettingMeta>;
+  edits: Record<string, string>;
+  feat: Record<string, boolean>;
+  ports?: PortCfg[];
+  aux?: AuxRange[];
+  osd?: OsdItem[];
+  map?: string;
+  msg?: { kind: 'ok' | 'stop'; text: string };
+  sd?: string;
+} = { meta: {}, edits: {}, feat: {} };
+
+async function cfgLoad(fresh = false) {
+  if (!cfg.layout) cfg.layout = await window.omni.cfgLayout();
+  if (fresh || !cfg.data || cfg.port !== state.port) {
+    cfg.data = await window.omni.cfgRead(fresh);
+    cfg.port = state.port;
+    cfg.edits = {};
+    cfg.feat = {};
+    cfg.ports = undefined;
+    cfg.aux = undefined;
+    cfg.osd = undefined;
+    cfg.map = undefined;
+  }
+}
+
+function notConnected(title: string): string {
+  return `<h2>${esc(title)}</h2><div class="card"><p>Connect in <b>Betaflight</b> mode to see and change these settings.</p></div>`;
+}
+
+function cfgInput(name: string): string {
+  const v = cfg.data!.values;
+  const m = cfg.meta[name];
+  const cur = v[name];
+  if (cur === undefined) return `<span class="muted" title="${esc(name)}">not on this firmware</span>`;
+  const val = cfg.edits[name] ?? cur;
+  const changed = cfg.edits[name] !== undefined && cfg.edits[name] !== cur ? ' changed' : '';
+  let dis = '';
+  if (m?.locked) dis = 'Locked by your rules';
+  else if (m?.array) dis = 'A list: change it in the CLI tab';
+  else if (m?.scope === 'profile' && cfg.data!.activeProfile !== 0) dis = `Only profile 0 (6S) may be changed; profile ${cfg.data!.activeProfile} is active`;
+  const title = esc(`${name}${m?.min !== undefined ? ` (${m.min}–${m.max})` : ''}${dis ? ` · ${dis}` : ''}`);
+  const lock = m?.locked ? ' 🔒' : '';
+  if (m?.options) return `<select class="tune${changed}" data-cfg="${esc(name)}" title="${title}" ${dis ? 'disabled' : ''}>${m.options.map((o) => `<option ${o.toUpperCase() === val.toUpperCase() ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>${lock}`;
+  if (m?.string) return `<input type="text" class="tune${changed}" data-cfg="${esc(name)}" value="${esc(val === '-' ? '' : val)}" maxlength="${m.string.max}" title="${title}" ${dis ? 'disabled' : ''}>${lock}`;
+  if (m?.array) return `<code title="${title}">${esc(val)}</code>${lock}`;
+  return `<input type="number" class="tune num${changed}" data-cfg="${esc(name)}" value="${esc(val)}" ${m?.min !== undefined ? `min="${m.min}" max="${m.max}"` : ''} title="${title}" ${dis ? 'disabled' : ''}>${lock}`;
+}
+
+function cfgMsg(): string {
+  return cfg.msg ? `<div class="${cfg.msg.kind === 'ok' ? 'ok' : 'problem stop'}">${esc(cfg.msg.text)}</div>` : '';
+}
+
+function saveBar(pending: number, applyId: string): string {
+  return `<div class="card savebar">${cfgMsg()}
+    <div class="row"><button id="${applyId}" class="primary" ${pending ? '' : 'disabled'}>Apply ${pending || ''} change${pending === 1 ? '' : 's'}</button>
+    <button id="cfg-discard" ${pending ? '' : 'disabled'}>Discard edits</button>
+    <button id="cfg-reload">Reload from FC</button>
+    <button id="cfg-save" ${state.unsaved ? '' : 'disabled'}>Save to FC</button>
+    <span class="muted small-text">${state.unsaved ? 'Applied but not saved: the FC forgets them on reboot until you Save.' : 'Apply sends changes to the FC; Save keeps them (and reboots it).'}</span></div></div>`;
+}
+
+async function settingsTab(id: string): Promise<string> {
+  if (!cfg.layout) cfg.layout = await window.omni.cfgLayout();
+  const spec = cfg.layout.tabs.find((t) => t.id === id)!;
+  if (state.mode !== 'betaflight') return notConnected(spec.title);
+  await cfgLoad();
+  const names = spec.sections.flatMap((s) => s.fields.map((f) => f.name));
+  const missing = names.filter((n) => !cfg.meta[n]);
+  if (missing.length) Object.assign(cfg.meta, await window.omni.cfgMeta(missing));
+  const sections = spec.sections
+    .map((sec) => `<div class="card"><h3>${esc(sec.title)}</h3>${sec.note ? `<p class="muted small-text">${esc(sec.note)}</p>` : ''}
+      <table class="kv tunekv">${sec.fields.map((f) => `<tr><td>${esc(f.label)}${f.help ? `<div class="muted small-text">${esc(f.help)}</div>` : ''}</td><td>${cfgInput(f.name)}</td><td class="muted small-text">${esc(f.name)}</td></tr>`).join('')}</table></div>`)
+    .join('');
+  let extra = '';
+  if (id === 'configuration') extra = featuresCard();
+  if (id === 'receiver') extra = mapCard();
+  if (id === 'power') extra = powerLive();
+  if (id === 'blackbox') extra = sdCard();
+  if (id === 'osdsettings') extra = osdCard();
+  const pending = Object.entries(cfg.edits).filter(([k, v]) => cfg.data!.values[k] !== v).length + Object.keys(cfg.feat).length + (cfg.map && cfg.map !== cfg.data!.map ? 1 : 0) + osdPending();
+  return `<h2>${esc(spec.title)}</h2>${spec.intro ? `<div class="problem info">${esc(spec.intro)}</div>` : ''}${id === 'power' || id === 'osdsettings' ? extra + sections : sections + extra}${saveBar(pending, 'cfg-apply')}`;
+}
+
+function featuresCard(): string {
+  const f = cfg.data!.features;
+  const all = [...new Set([...f.enabled, ...f.available])].filter((n) => cfg.layout!.featureLabels[n]);
+  if (!all.length) return '';
+  const on = (n: string) => (cfg.feat[n] ?? f.enabled.includes(n));
+  return `<div class="card"><h3>Features</h3><div class="features">${all
+    .map((n) => `<label class="${cfg.feat[n] !== undefined ? 'changed' : ''}"><input type="checkbox" data-feat="${esc(n)}" ${on(n) ? 'checked' : ''}> ${esc(cfg.layout!.featureLabels[n])} <span class="muted small-text">${esc(n)}</span></label>`)
+    .join('')}</div></div>`;
+}
+
+function mapCard(): string {
+  const cur = cfg.data!.map ?? 'AETR1234';
+  const val = cfg.map ?? cur;
+  const opts = [...new Set(['AETR1234', 'TAER1234', cur])];
+  return `<div class="card"><h3>Channel map</h3><p class="muted small-text">Order of Aileron (roll), Elevator (pitch), Throttle, Rudder (yaw). ExpressLRS / TX12 normally use AETR1234.</p>
+    <select id="cfg-map" class="tune${val !== cur ? ' changed' : ''}">${opts.map((o) => `<option ${o === val ? 'selected' : ''}>${o}</option>`).join('')}</select>
+    <p class="muted small-text">Live stick bars arrive with the live view update.</p></div>`;
+}
+
+function powerLive(): string {
+  const st = cfg.data!.status ?? state.identity?.status;
+  if (!st || st.voltage === undefined) return '';
+  return `<div class="card"><h3>Battery now</h3><p><b>${st.voltage.toFixed(2)} V</b>, ${st.cellCount}S (${esc(st.batteryState ?? '')})${st.cellCount ? `, ${(st.voltage / st.cellCount).toFixed(2)} V per cell` : ''}. Read when you connected.</p></div>`;
+}
+
+function sdCard(): string {
+  return `<div class="card"><h3>SD card</h3>${cfg.sd !== undefined ? `<pre class="cli-out small-pre">${esc(cfg.sd)}</pre>` : '<p class="muted">Press Check to read the SD card status.</p>'}
+    <div class="row"><button id="cfg-sd">Check SD card</button><button id="cfg-msc">Open SD card as a USB drive…</button></div>
+    <p class="muted small-text">The USB drive mode reboots the FC so Windows can read your logs. Unplug USB to go back.</p></div>`;
+}
+
+// ---- OSD elements ----
+const OSD_COLS = 30;
+function osdRows(): number {
+  return (cfg.edits.vcd_video_system ?? cfg.data!.values.vcd_video_system ?? 'PAL').toUpperCase() === 'NTSC' ? 13 : 16;
+}
+function osdPending(): number {
+  if (!cfg.osd) return 0;
+  return cfg.osd.filter((o) => {
+    const c = cfg.data!.osd.find((x) => x.name === o.name)!;
+    return c.x !== o.x || c.y !== o.y || c.visible !== o.visible;
+  }).length;
+}
+function osdLabel(name: string): string {
+  return name.replace(/^osd_/, '').replace(/_pos$/, '').replace(/_/g, ' ');
+}
+function osdCard(): string {
+  if (!cfg.osd) cfg.osd = cfg.data!.osd.map((o) => ({ ...o }));
+  const rows = osdRows();
+  const grid: string[][] = Array.from({ length: rows }, () => Array(OSD_COLS).fill(''));
+  for (const o of cfg.osd) if (o.visible && o.y < rows && o.x < OSD_COLS) {
+    const lbl = osdLabel(o.name).toUpperCase().slice(0, 8);
+    for (let i = 0; i < lbl.length && o.x + i < OSD_COLS; i++) grid[o.y][o.x + i] = lbl[i];
+  }
+  const preview = `<div class="osd-preview">${grid.map((r) => `<div>${r.map((c) => `<span>${c ? esc(c) : '&nbsp;'}</span>`).join('')}</div>`).join('')}</div>`;
+  const list = [...cfg.osd]
+    .sort((a, b) => Number(b.visible) - Number(a.visible) || a.name.localeCompare(b.name))
+    .map((o) => {
+      const c = cfg.data!.osd.find((x) => x.name === o.name)!;
+      const ch = c.x !== o.x || c.y !== o.y || c.visible !== o.visible ? ' class="changed"' : '';
+      return `<tr${ch}><td><label><input type="checkbox" data-osdvis="${esc(o.name)}" ${o.visible ? 'checked' : ''}> ${esc(osdLabel(o.name))}</label></td>
+        <td>x <input type="number" class="num tune" data-osdx="${esc(o.name)}" value="${o.x}" min="0" max="${OSD_COLS - 1}"></td>
+        <td>y <input type="number" class="num tune" data-osdy="${esc(o.name)}" value="${o.y}" min="0" max="${rows - 1}"></td></tr>`;
+    })
+    .join('');
+  return `<div class="card"><h3>Preview (${rows === 13 ? 'NTSC' : 'PAL'}, OSD profile 1)</h3>${preview}</div>
+    <div class="card"><h3>Elements</h3><p class="muted small-text">Tick to show an element, then set its column (x) and row (y).</p><table class="list osd-list">${list}</table></div>`;
+}
+
+// ---- Ports ----
+function portsTabHtml(): string {
+  const L = cfg.layout!;
+  if (!cfg.ports) cfg.ports = cfg.data!.ports.map((p) => ({ ...p }));
+  const baudSel = (key: string, id: number, val: number) => `<select class="tune" data-pbaud="${key}" data-pid="${id}">${L.bauds.map((b) => `<option value="${b}" ${b === val ? 'selected' : ''}>${b === 0 ? 'AUTO' : b}</option>`).join('')}</select>`;
+  const groupSel = (g: string, p: PortCfg) => {
+    const opts = L.portGroups[g].options;
+    const cur = Object.entries(opts).find(([, bit]) => bit && p.mask & bit)?.[1] ?? 0;
+    return `<select class="tune" data-pgroup="${g}" data-pid="${p.id}">${Object.entries(opts).map(([label, bit]) => `<option value="${bit}" ${bit === cur ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select>`;
+  };
+  const rows = cfg.ports
+    .map((p) => {
+      const orig = cfg.data!.ports.find((x) => x.id === p.id)!;
+      const ch = JSON.stringify(orig) !== JSON.stringify(p) ? ' class="changed"' : '';
+      return `<tr${ch}><td><b>${esc(p.name)}</b></td>
+      <td><input type="checkbox" data-pbit="1" data-pid="${p.id}" ${p.mask & 1 ? 'checked' : ''} ${p.id === 20 ? 'disabled title="USB must keep MSP"' : ''}> ${baudSel('mspBaud', p.id, p.mspBaud)}</td>
+      <td><input type="checkbox" data-pbit="64" data-pid="${p.id}" ${p.mask & 64 ? 'checked' : ''}></td>
+      <td>${groupSel('telemetry', p)} ${baudSel('telemetryBaud', p.id, p.telemetryBaud)}</td>
+      <td>${groupSel('sensors', p)} ${baudSel('gpsBaud', p.id, p.gpsBaud)}</td>
+      <td>${groupSel('peripherals', p)} ${baudSel('blackboxBaud', p.id, p.blackboxBaud)}</td></tr>`;
+    })
+    .join('');
+  const pending = cfg.ports.filter((p) => JSON.stringify(p) !== JSON.stringify(cfg.data!.ports.find((x) => x.id === p.id))).length;
+  return `<h2>Ports</h2>
+    <div class="problem info">A wrong port setting can cut off your receiver or VTX. Every change asks first, and nothing is kept until you Save.</div>
+    <div class="card ports"><table class="list"><tr class="muted"><td>Identifier</td><td>Configuration/MSP</td><td>Serial RX</td><td>Telemetry output</td><td>Sensor input</td><td>Peripherals</td></tr>${rows}</table></div>
+    ${saveBar(pending, 'ports-apply')}`;
+}
+async function portsTab(): Promise<string> {
+  if (state.mode !== 'betaflight') return notConnected('Ports');
+  await cfgLoad();
+  return portsTabHtml();
+}
+
+// ---- Modes ----
+async function modesTab(): Promise<string> {
+  if (state.mode !== 'betaflight') return notConnected('Modes');
+  await cfgLoad();
+  const L = cfg.layout!;
+  if (!cfg.aux) cfg.aux = cfg.data!.aux.map((a) => ({ ...a }));
+  const inUse = cfg.aux.filter((a) => a.end > a.start);
+  const chan = (a: AuxRange, locked: boolean) => `<select class="tune" data-aux="channel" data-slot="${a.slot}" ${locked ? 'disabled' : ''}>${Array.from({ length: 12 }, (_, i) => `<option value="${i}" ${i === a.channel ? 'selected' : ''} ${i === 2 && !locked ? 'disabled' : ''}>AUX${i + 1}${i === 2 ? ' (camera, locked)' : ''}</option>`).join('')}</select>`;
+  const modeSel = (a: AuxRange, locked: boolean) => `<select class="tune" data-aux="modeId" data-slot="${a.slot}" ${locked ? 'disabled' : ''}>${Object.entries(L.modeNames).map(([id, n]) => `<option value="${id}" ${Number(id) === a.modeId ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  const rows = inUse
+    .sort((a, b) => a.modeId - b.modeId || a.slot - b.slot)
+    .map((a) => {
+      const locked = a.channel === 2 && (cfg.data!.aux.find((x) => x.slot === a.slot)?.channel ?? -1) === 2;
+      const orig = cfg.data!.aux.find((x) => x.slot === a.slot)!;
+      const ch = JSON.stringify(orig) !== JSON.stringify(a) ? ' class="changed"' : '';
+      return `<tr${ch}><td>${modeSel(a, locked)}${locked ? ' 🔒' : ''}</td><td>${chan(a, locked)}</td>
+        <td class="nowrap"><input type="number" class="num tune" step="25" min="900" max="2100" data-aux="start" data-slot="${a.slot}" value="${a.start}" ${locked ? 'disabled' : ''}> –
+        <input type="number" class="num tune" step="25" min="900" max="2100" data-aux="end" data-slot="${a.slot}" value="${a.end}" ${locked ? 'disabled' : ''}></td>
+        <td><div class="rangebar"><span style="left:${((a.start - 900) / 1200) * 100}%;width:${((a.end - a.start) / 1200) * 100}%"></span></div></td>
+        <td>${locked ? '' : `<button class="small" data-auxdel="${a.slot}">Remove</button>`}</td></tr>`;
+    })
+    .join('');
+  const pending = cfg.aux.filter((a) => JSON.stringify(a) !== JSON.stringify(cfg.data!.aux.find((x) => x.slot === a.slot))).length;
+  return `<h2>Modes</h2>
+    <p class="muted">Same as Betaflight: each mode is on while its AUX channel is inside the range. Your AUX3 camera-control modes are locked.</p>
+    <div class="card"><table class="list"><tr class="muted"><td>Mode</td><td>Channel</td><td>Range (µs)</td><td></td><td></td></tr>${rows || '<tr><td class="muted">No modes set.</td></tr>'}</table>
+    <p><button id="aux-add">Add range</button></p><p class="muted small-text">Live switch positions arrive with the live view update.</p></div>
+    ${saveBar(pending, 'modes-apply')}`;
+}
+
+async function afterApply(r: ApplyResult) {
+  state = r.state;
+  if (r.errors.length) cfg.msg = { kind: 'stop', text: r.errors.join(' ') };
+  else {
+    cfg.msg = { kind: 'ok', text: r.applied.length ? `Applied: ${r.applied.join(', ')}. Not saved yet.` : 'Nothing to change.' };
+    cfg.data = undefined; // re-read from the FC
+    tune.values = undefined;
+  }
+  render();
+}
+
+function wireCfg() {
+  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-cfg]').forEach((el) =>
+    el.addEventListener('change', () => {
+      cfg.edits[el.dataset.cfg!] = el.value === '' && cfg.meta[el.dataset.cfg!]?.string ? '-' : el.value;
+      cfg.msg = undefined;
+      render();
+    }),
+  );
+  document.querySelectorAll<HTMLInputElement>('[data-feat]').forEach((el) =>
+    el.addEventListener('change', () => {
+      const n = el.dataset.feat!;
+      if (el.checked === cfg.data!.features.enabled.includes(n)) delete cfg.feat[n];
+      else cfg.feat[n] = el.checked;
+      render();
+    }),
+  );
+  document.getElementById('cfg-map')?.addEventListener('change', (e) => {
+    cfg.map = (e.target as HTMLSelectElement).value;
+    render();
+  });
+  const discard = document.getElementById('cfg-discard');
+  discard?.addEventListener('click', () => {
+    cfg.edits = {};
+    cfg.feat = {};
+    cfg.ports = undefined;
+    cfg.aux = undefined;
+    cfg.osd = undefined;
+    cfg.map = undefined;
+    cfg.msg = undefined;
+    render();
+  });
+  document.getElementById('cfg-reload')?.addEventListener('click', () => {
+    cfg.data = undefined;
+    cfg.msg = undefined;
+    render();
+  });
+  document.getElementById('cfg-save')?.addEventListener('click', async () => {
+    if (!confirm('Save writes your changes to the FC and reboots it. Go ahead?')) return;
+    const r = await window.omni.run('save', true);
+    state = r.state;
+    cfg.data = undefined;
+    tune.values = undefined;
+    activeTab = 'setup';
+    render();
+    alert('Saved. The FC rebooted: click Connect to continue (a new backup is made).');
+  });
+  document.getElementById('cfg-apply')?.addEventListener('click', async () => {
+    const edits = Object.fromEntries(Object.entries(cfg.edits).filter(([k, v]) => cfg.data!.values[k] !== v));
+    let r: ApplyResult | undefined;
+    if (Object.keys(edits).length) r = await window.omni.applySettings(edits);
+    if ((!r || !r.errors.length) && Object.keys(cfg.feat).length) {
+      if (!confirm(`Change features: ${Object.entries(cfg.feat).map(([n, on]) => `${on ? 'turn on' : 'turn off'} ${n}`).join(', ')}?`)) return;
+      const f = await window.omni.applyFeatures(cfg.feat);
+      r = r ? { ...f, applied: [...r.applied, ...f.applied] } : f;
+    }
+    if ((!r || !r.errors.length) && cfg.map && cfg.map !== cfg.data!.map) {
+      if (!confirm(`Change the channel map to ${cfg.map}? A wrong map mixes up your sticks.`)) return;
+      const m = await window.omni.applyMap(cfg.map);
+      r = r ? { ...m, applied: [...r.applied, ...m.applied] } : m;
+    }
+    if ((!r || !r.errors.length) && osdPending()) {
+      const o = await window.omni.applyOsd(cfg.osd!.map(({ name, x, y, visible }) => ({ name, x, y, visible })));
+      r = r ? { ...o, applied: [...r.applied, ...o.applied] } : o;
+    }
+    if (r) await afterApply(r);
+  });
+  // OSD
+  const osdItem = (n: string) => cfg.osd!.find((o) => o.name === n)!;
+  document.querySelectorAll<HTMLInputElement>('[data-osdvis]').forEach((el) => el.addEventListener('change', () => { osdItem(el.dataset.osdvis!).visible = el.checked; render(); }));
+  document.querySelectorAll<HTMLInputElement>('[data-osdx]').forEach((el) => el.addEventListener('change', () => { osdItem(el.dataset.osdx!).x = Number(el.value); render(); }));
+  document.querySelectorAll<HTMLInputElement>('[data-osdy]').forEach((el) => el.addEventListener('change', () => { osdItem(el.dataset.osdy!).y = Number(el.value); render(); }));
+  // SD card
+  document.getElementById('cfg-sd')?.addEventListener('click', async () => {
+    cfg.sd = await window.omni.sdInfo();
+    render();
+  });
+  document.getElementById('cfg-msc')?.addEventListener('click', async () => {
+    if (state.unsaved) return alert('Save or discard your changes first: USB drive mode reboots the FC.');
+    if (!confirm('Reboot the FC as a USB drive so Windows can read the SD card? Unplug USB afterwards to go back to normal.')) return;
+    const r = await window.omni.run('msc', true);
+    state = r.state;
+    render();
+  });
+  // Ports
+  const port = (id: string) => cfg.ports!.find((p) => p.id === Number(id))!;
+  document.querySelectorAll<HTMLInputElement>('[data-pbit]').forEach((el) =>
+    el.addEventListener('change', () => {
+      const p = port(el.dataset.pid!);
+      const bit = Number(el.dataset.pbit);
+      p.mask = el.checked ? p.mask | bit : p.mask & ~bit;
+      render();
+    }),
+  );
+  document.querySelectorAll<HTMLSelectElement>('[data-pgroup]').forEach((el) =>
+    el.addEventListener('change', () => {
+      const p = port(el.dataset.pid!);
+      for (const bit of Object.values(cfg.layout!.portGroups[el.dataset.pgroup!].options)) p.mask &= ~bit;
+      p.mask |= Number(el.value);
+      render();
+    }),
+  );
+  document.querySelectorAll<HTMLSelectElement>('[data-pbaud]').forEach((el) =>
+    el.addEventListener('change', () => {
+      (port(el.dataset.pid!) as unknown as Record<string, number>)[el.dataset.pbaud!] = Number(el.value);
+      render();
+    }),
+  );
+  document.getElementById('ports-apply')?.addEventListener('click', async () => {
+    const changed = cfg.ports!.filter((p) => JSON.stringify(p) !== JSON.stringify(cfg.data!.ports.find((x) => x.id === p.id)));
+    if (!confirm(`Change ${changed.map((p) => p.name).join(', ')}? A wrong setting can cut off your receiver or VTX until you fix it over USB.`)) return;
+    await afterApply(await window.omni.applyPorts(cfg.ports!));
+  });
+  // Modes
+  const aux = (slot: string) => cfg.aux!.find((a) => a.slot === Number(slot))!;
+  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-aux]').forEach((el) =>
+    el.addEventListener('change', () => {
+      (aux(el.dataset.slot!) as unknown as Record<string, number>)[el.dataset.aux!] = Number(el.value);
+      render();
+    }),
+  );
+  document.querySelectorAll<HTMLElement>('[data-auxdel]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const a = aux(el.dataset.auxdel!);
+      Object.assign(a, { modeId: 0, channel: 0, start: 900, end: 900, logic: 0, linkedTo: 0 });
+      render();
+    }),
+  );
+  document.getElementById('aux-add')?.addEventListener('click', () => {
+    const free = cfg.aux!.find((a) => a.end <= a.start && JSON.stringify(a) === JSON.stringify(cfg.data!.aux.find((x) => x.slot === a.slot)));
+    if (!free) return alert('All mode slots are in use.');
+    Object.assign(free, { modeId: 1, channel: 3, start: 1300, end: 1700 });
+    render();
+  });
+  document.getElementById('modes-apply')?.addEventListener('click', async () => {
+    if (!confirm('Change your modes? This affects arming and flight modes. Test with props off before flying.')) return;
+    await afterApply(await window.omni.applyModes(cfg.aux!));
   });
 }
 
