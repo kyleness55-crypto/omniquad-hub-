@@ -1,5 +1,5 @@
-:root {
 [hidden] { display: none !important; }
+:root {
   --bg: #1e1e1e; --panel: #2a2a2a; --panel2: #333; --line: #444; --text: #e8e8e8; --muted: #a0a0a0;
   --accent: #ffbb00; --good: #59aa29; --warn: #e2a300; --stop: #e2123f;
 }
@@ -44,3 +44,29 @@ table.kv td:first-child { color: var(--muted); }
 .cli-in input { flex: 1; font-family: Consolas, monospace; }
 .deny { color: var(--stop); }
 .confirm { color: var(--warn); }
+
+.problem.info { border-color: #4a7fb0; background: #20303d; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.grow { flex: 1; min-width: 200px; }
+table.list { border-collapse: collapse; width: 100%; }
+table.list td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.list tr:last-child td { border-bottom: none; }
+.nowrap { white-space: nowrap; }
+.tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 3px; background: var(--panel2); color: var(--muted); }
+.tag.good { background: #23331c; color: #9fd47c; }
+.j-problem .tag { background: #3d1d25; color: #ff8fa6; }
+.j-save .tag, .j-change .tag { background: #3a3320; color: var(--accent); }
+.cat { color: var(--muted); text-transform: uppercase; font-size: 11px; width: 80px; }
+.small-text { font-size: 12px; }
+.small-pre { height: auto; max-height: 320px; }
+ul.changes, ul.fits { padding-left: 18px; margin: 6px 0; }
+ul.changes li.added { color: #9fd47c; }
+ul.changes li.removed { color: #ff8fa6; }
+ul.changes li.changed { color: var(--text); }
+ul.fits { list-style: none; padding-left: 0; }
+ul.fits li.ok { color: #9fd47c; }
+ul.fits li.no { color: #ff8fa6; }
+ul.fits li.check { color: var(--accent); }
+h2.sub { font-size: 16px; margin-top: 20px; }
+button.link { background: #24405c; }
+details summary { cursor: pointer; color: var(--muted); margin: 6px 0; }

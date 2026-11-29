@@ -14,6 +14,17 @@ interface AppState { mode: 'betaflight' | 'esc' | 'disconnected'; port?: string;
 interface Policy { verdict: 'allow' | 'confirm' | 'deny'; reason?: string }
 type ConnectResult = { ok: boolean; mode?: string; reason?: string; message?: string; escCount?: number; battery?: { cellCount: number; voltage: number }; backupPath?: string; identity?: Identity };
 
+interface BackupInfo { name: string; at: string; size: number; automatic: boolean }
+interface Change { scope: string; key: string; kind: 'changed' | 'added' | 'removed'; from?: string; to?: string; text: string }
+interface JournalEntry { at: string; kind: string; text: string; file?: string }
+interface BuyLink { store: string; url: string; priceUsd?: [number, number]; checked?: string; note?: string }
+interface Part { id: string; category: string; brand: string; model: string; owned?: boolean; weightG?: number; specs: Record<string, unknown>; links?: BuyLink[]; notes?: string; source: string; verified: boolean }
+interface FitItem { level: 'ok' | 'no' | 'check'; message: string }
+interface Totals { knownWeightG: number; missingWeight: string[]; allUpWeightG?: number; maxThrustG?: number; thrustToWeight?: number }
+interface PartsView { lib: { updated: string; parts: Part[] }; totals: Totals; fits: Record<string, FitItem[]> }
+interface HomeView { lastBackup?: BackupInfo; backupCount: number; logCount: number; recent: JournalEntry[]; totals: Totals; attention: Array<{ level: string; text: string }> }
+interface ImportResult { file: string; kind: string; savedAs?: string }
+
 interface Window {
     omni: {
       state(): Promise<AppState>;
@@ -22,6 +33,16 @@ interface Window {
       disconnect(): Promise<AppState>;
       run(line: string, confirmed?: boolean): Promise<{ policy: Policy; output?: string; state: AppState }>;
       openBackups(): Promise<string>;
+      backups(): Promise<BackupInfo[]>;
+      readBackup(name: string): Promise<string>;
+      compare(older: string, newer: string): Promise<{ changes: Change[]; cli: string }>;
+      logs(): Promise<Array<{ name: string; size: number; at: string }>>;
+      journal(): Promise<JournalEntry[]>;
+      addNote(text: string): Promise<void>;
+      importFiles(): Promise<ImportResult[]>;
+      parts(): Promise<PartsView>;
+      openLink(url: string): Promise<void>;
+      home(): Promise<HomeView>;
       installUpdate(): Promise<{ ok: boolean; message?: string }>;
       onUpdateAvailable(cb: (info: { version: string }) => void): void;
     };
@@ -29,6 +50,8 @@ interface Window {
 
 // Same tab order as Betaflight Configurator, plus the OmniQuad extras.
 const TABS: Array<{ id: string; label: string; phase?: string; isNew?: boolean } | 'sep'> = [
+  { id: 'home', label: 'Home', isNew: true },
+  'sep',
   { id: 'setup', label: 'Setup' },
   { id: 'ports', label: 'Ports', phase: 'a later update' },
   { id: 'configuration', label: 'Configuration', phase: 'a later update' },
@@ -37,19 +60,21 @@ const TABS: Array<{ id: string; label: string; phase?: string; isNew?: boolean }
   { id: 'pid', label: 'PID Tuning', phase: 'phase 3' },
   { id: 'receiver', label: 'Receiver', phase: 'a later update' },
   { id: 'modes', label: 'Modes', phase: 'a later update' },
-  { id: 'motors', label: 'Motors', phase: 'phase 2' },
+  { id: 'motors', label: 'Motors', phase: 'a later update' },
   { id: 'osd', label: 'OSD', phase: 'a later update' },
   { id: 'blackbox', label: 'Blackbox', phase: 'phase 4' },
   { id: 'cli', label: 'CLI' },
   'sep',
-  { id: 'logs', label: 'Logs', phase: 'phase 4', isNew: true },
+  { id: 'logs', label: 'Logs', isNew: true },
   { id: 'esc', label: 'ESC', isNew: true },
-  { id: 'journal', label: 'Journal', phase: 'phase 2', isNew: true },
+  { id: 'backups', label: 'Backups', isNew: true },
+  { id: 'journal', label: 'Journal', isNew: true },
+  { id: 'build', label: 'Build & Parts', isNew: true },
 ];
 
 let state: AppState = { mode: 'disconnected', unsaved: false, version: '' };
 let lastResult: ConnectResult | undefined;
-let activeTab = 'setup';
+let activeTab = 'home';
 let busy = false;
 const cliLog: string[] = [];
 
@@ -147,6 +172,21 @@ function render() {
   renderTabs();
   renderTopbar();
   const tab = TABS.find((t) => t !== 'sep' && t.id === activeTab) as { id: string; label: string; phase?: string };
+  const asyncTabs: Record<string, () => Promise<string>> = { home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, logs: logsTab };
+  if (asyncTabs[tab.id]) {
+    const want = tab.id;
+    $('content').innerHTML = `<h2>${esc(tab.label)}</h2><p class="muted">Loading…</p>`;
+    asyncTabs[tab.id]()
+      .then((html) => {
+        if (activeTab !== want) return;
+        $('content').innerHTML = html;
+        wireLibrary();
+      })
+      .catch((err) => {
+        if (activeTab === want) $('content').innerHTML = `<h2>${esc(tab.label)}</h2><div class="problem stop">${esc(String(err?.message ?? err))}</div>`;
+      });
+    return;
+  }
   const html = tab.id === 'setup' ? setupTab() : tab.id === 'esc' ? escTab() : tab.id === 'cli' ? cliTab() : placeholder(tab.label, tab.phase);
   $('content').innerHTML = html;
   document.getElementById('open-backups')?.addEventListener('click', () => window.omni.openBackups());
@@ -160,6 +200,173 @@ function render() {
     const out = $('cli-out');
     out.scrollTop = out.scrollHeight;
   }
+}
+
+// ---------------- phase 2: home, backups, journal, build, logs ----------------
+
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const kb = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+let compareSel: { older?: string; newer?: string } = {};
+let compareResult: { changes: Change[]; cli: string } | undefined;
+let viewing: { name: string; text: string } | undefined;
+let lastImport: ImportResult[] | undefined;
+
+function importReport(): string {
+  if (!lastImport) return '';
+  if (!lastImport.length) return '';
+  const rows = lastImport.map((r) => `<li>${esc(r.file)}: ${r.savedAs ? (r.kind === 'backup' ? 'added to Backups' : 'added to Logs') : r.kind === 'unknown' ? 'not a Betaflight backup or blackbox log, skipped' : 'could not be read'}</li>`);
+  return `<div class="card"><h3>Import</h3><ul>${rows.join('')}</ul></div>`;
+}
+
+async function homeTab(): Promise<string> {
+  const h = await window.omni.home();
+  const conn = state.mode === 'disconnected' ? 'Not connected. Props off, battery first, then USB, then <b>Connect</b>.' : esc(state.identity?.summary ?? `Connected in ${state.mode} mode`);
+  const att = h.attention.length ? h.attention.map((a) => `<div class="problem ${a.level === 'warn' ? '' : 'info'}">${esc(a.text)}</div>`).join('') : '<div class="ok">Nothing needs your attention.</div>';
+  const t = h.totals;
+  const weight = t.allUpWeightG ? `${t.allUpWeightG} g all-up, thrust-to-weight ${t.thrustToWeight}:1` : `${t.knownWeightG} g known so far (${t.missingWeight.length} part${t.missingWeight.length === 1 ? '' : 's'} not weighed)`;
+  const recent = h.recent.length ? `<table class="list">${h.recent.map((e) => `<tr><td class="muted">${when(e.at)}</td><td>${esc(e.text)}</td></tr>`).join('')}</table>` : '<p class="muted">Nothing yet.</p>';
+  return `<h2>Home</h2>
+    <div class="card"><h3>Your quad</h3><p>${conn}</p>
+      <table class="kv"><tr><td>Build weight</td><td>${weight}</td></tr>
+      <tr><td>Last backup</td><td>${h.lastBackup ? `${when(h.lastBackup.at)} (${h.backupCount} saved)` : 'none yet'}</td></tr>
+      <tr><td>Blackbox logs</td><td>${h.logCount}</td></tr></table></div>
+    <div class="card"><h3>Worth a look</h3>${att}</div>
+    <div class="card"><h3>Recent activity</h3>${recent}<p><button data-go="journal">Open Journal</button></p></div>`;
+}
+
+async function backupsTab(): Promise<string> {
+  const list = await window.omni.backups();
+  if (!compareSel.newer && list[0]) compareSel.newer = list[0].name;
+  if (!compareSel.older && list[1]) compareSel.older = list[1].name;
+  const opts = (sel?: string) => list.map((b) => `<option value="${esc(b.name)}" ${b.name === sel ? 'selected' : ''}>${when(b.at)}${b.automatic ? '' : ' (imported)'}</option>`).join('');
+  let cmp = '';
+  if (compareResult) {
+    const c = compareResult.changes;
+    cmp = c.length
+      ? `<p>${c.length} change${c.length === 1 ? '' : 's'}:</p><ul class="changes">${c.map((x) => `<li class="${x.kind}">${esc(x.text)}</li>`).join('')}</ul>
+         <details><summary>Paste-ready CLI (older → newer)</summary><pre class="cli-out small-pre">${esc(compareResult.cli)}</pre></details>`
+      : '<div class="ok">No differences: these two backups have the same settings.</div>';
+  }
+  const rows = list.length
+    ? list.map((b) => `<tr><td>${when(b.at)}</td><td>${b.automatic ? 'On connect' : 'Imported'}</td><td class="muted">${kb(b.size)}</td><td><button class="small" data-view="${esc(b.name)}">View</button></td></tr>`).join('')
+    : '<tr><td class="muted">No backups yet. One is saved every time you connect.</td></tr>';
+  return `<h2>Backups</h2>
+    <p class="muted">Every connect saves a full <code>diff all</code>. Compare any two to see exactly what changed, in plain words.</p>
+    ${importReport()}
+    <div class="card"><h3>What changed?</h3>
+      ${list.length < 2 ? '<p class="muted">You need at least two backups to compare.</p>' : `
+      <div class="row">Older <select id="cmp-older">${opts(compareSel.older)}</select> Newer <select id="cmp-newer">${opts(compareSel.newer)}</select> <button id="cmp-go">Compare</button></div>`}
+      ${cmp}</div>
+    ${viewing ? `<div class="card"><h3>${esc(viewing.name)}</h3><pre class="cli-out small-pre">${esc(viewing.text)}</pre><button id="view-close">Close</button></div>` : ''}
+    <div class="card"><h3>Saved backups</h3><table class="list">${rows}</table>
+      <p><button id="import-btn">Import backups or logs…</button> <button id="open-backups">Open backups folder</button></p></div>`;
+}
+
+const KIND_LABEL: Record<string, string> = { connect: 'Connected', disconnect: 'Disconnected', backup: 'Backup', change: 'Change', save: 'Saved', esc: 'ESC', import: 'Import', note: 'Note', problem: 'Problem' };
+
+async function journalTab(): Promise<string> {
+  const entries = await window.omni.journal();
+  const rows = entries.length
+    ? entries.slice(0, 300).map((e) => `<tr class="j-${esc(e.kind)}"><td class="muted nowrap">${when(e.at)}</td><td><span class="tag">${esc(KIND_LABEL[e.kind] ?? e.kind)}</span></td><td>${esc(e.text)}${e.file ? ` <span class="muted">(${esc(e.file)})</span>` : ''}</td></tr>`).join('')
+    : '<tr><td class="muted">Nothing yet. Connecting, changes, saves and imports are noted here automatically.</td></tr>';
+  return `<h2>Journal</h2>
+    <div class="card"><h3>Add a note</h3><p class="muted">Flights, crashes, how it felt, new props… anything you want to remember next to your changes.</p>
+      <div class="row"><input id="note-text" class="grow" placeholder="e.g. Flew 3 packs, roll feels a bit soft on fast turns"><button id="note-add">Add</button></div></div>
+    <div class="card"><h3>History</h3><table class="list">${rows}</table></div>`;
+}
+
+function partRow(p: Part): string {
+  const w = p.weightG !== undefined ? `${p.weightG} g` : typeof p.specs.typicalWeightG === 'number' ? `about ${p.specs.typicalWeightG} g (not weighed)` : '<span class="muted">not known</span>';
+  const qty = p.category === 'motor' || p.category === 'prop' ? ' ×4' : '';
+  const badge = p.verified ? '<span class="tag good">checked</span>' : '<span class="tag">unconfirmed</span>';
+  return `<tr><td class="cat">${esc(p.category)}</td><td><b>${esc(p.brand)} ${esc(p.model)}</b>${qty}${p.notes ? `<div class="muted small-text">${esc(p.notes)}</div>` : ''}</td><td class="nowrap">${w}</td><td>${badge}</td></tr>`;
+}
+
+function linksHtml(p: Part): string {
+  if (!p.links?.length) return '';
+  return p.links
+    .map((l) => `<button class="small link" data-link="${esc(l.url)}">${esc(l.store)}${l.priceUsd ? ` $${l.priceUsd[0]}–${l.priceUsd[1]}` : ''}</button>${l.checked ? ` <span class="muted small-text">price checked ${esc(l.checked)}</span>` : ''}`)
+    .join(' ');
+}
+
+async function buildTab(): Promise<string> {
+  const v = await window.omni.parts();
+  const owned = v.lib.parts.filter((p) => p.owned);
+  const order = ['frame', 'motor', 'prop', 'fc', 'esc', 'stack', 'vtx', 'antenna', 'camera', 'receiver', 'battery', 'radio', 'hardware'];
+  owned.sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category));
+  const t = v.totals;
+  const totals = t.allUpWeightG
+    ? `<p><b>${t.allUpWeightG} g</b> all-up. Max thrust ${t.maxThrustG} g, thrust-to-weight <b>${t.thrustToWeight}:1</b>.</p>`
+    : `<p>${t.knownWeightG} g of known weight. Not weighed yet: ${esc(t.missingWeight.join(', '))}.</p>${t.maxThrustG ? `<p class="muted">Max thrust ${t.maxThrustG} g (4 motors).</p>` : ''}`;
+  const frames = v.lib.parts.filter((p) => p.category === 'frame' && !p.owned);
+  const fitIcon = (l: string) => (l === 'ok' ? '✔' : l === 'no' ? '✖' : '?');
+  const frameCards = frames
+    .map((f) => {
+      const fits = v.fits[f.id] ?? [];
+      const bad = fits.filter((x) => x.level === 'no').length;
+      return `<div class="card"><h3>${esc(f.brand)} ${esc(f.model)}</h3>
+        ${f.notes ? `<p class="muted">${esc(f.notes)}</p>` : ''}
+        <ul class="fits">${fits.map((x) => `<li class="${x.level}">${fitIcon(x.level)} ${esc(x.message)}</li>`).join('')}</ul>
+        <p>${bad ? `<b>${bad} part${bad > 1 ? 's' : ''} won't fit as-is.</b> ` : ''}${linksHtml(f)}</p></div>`;
+    })
+    .join('');
+  const hardware = v.lib.parts.filter((p) => p.category === 'hardware' && !p.owned);
+  return `<h2>Build & Parts</h2>
+    <p class="muted">Your quad's parts and how they'd fit other frames. Prices are typical, not live. The 3D build viewer comes in a later update.</p>
+    <div class="card"><h3>Your quad now</h3><table class="list parts">${owned.map(partRow).join('')}</table>${totals}</div>
+    <h2 class="sub">Frame upgrade candidates</h2>
+    ${frameCards}
+    ${hardware.length ? `<div class="card"><h3>Handy extras</h3><table class="list parts">${hardware.map((p) => partRow(p).replace('</td></tr>', `</td><td>${linksHtml(p)}</td></tr>`)).join('')}</table></div>` : ''}
+    <p class="muted small-text">Parts list updated ${esc(v.lib.updated)}.</p>`;
+}
+
+async function logsTab(): Promise<string> {
+  const logs = await window.omni.logs();
+  const rows = logs.length
+    ? logs.map((l) => `<tr><td>${esc(l.name)}</td><td class="muted">${kb(l.size)}</td><td class="muted">${when(l.at)}</td></tr>`).join('')
+    : '<tr><td class="muted">No logs yet. Import your .BFL / .BBL files from the SD card.</td></tr>';
+  return `<h2>Logs</h2>
+    <p class="muted">Blackbox logs live here. Charts and plain-words analysis (Ideal vs Recorded, step response) arrive in phase 4.</p>
+    ${importReport()}
+    <div class="card"><h3>Imported logs</h3><table class="list">${rows}</table><p><button id="import-btn">Import logs or backups…</button></p></div>`;
+}
+
+function wireLibrary() {
+  document.querySelectorAll<HTMLElement>('[data-go]').forEach((b) =>
+    b.addEventListener('click', () => {
+      activeTab = b.dataset.go!;
+      render();
+    }),
+  );
+  document.getElementById('open-backups')?.addEventListener('click', () => window.omni.openBackups());
+  document.getElementById('import-btn')?.addEventListener('click', async () => {
+    lastImport = await window.omni.importFiles();
+    render();
+  });
+  document.getElementById('cmp-go')?.addEventListener('click', async () => {
+    compareSel = { older: ($('cmp-older') as HTMLSelectElement).value, newer: ($('cmp-newer') as HTMLSelectElement).value };
+    compareResult = await window.omni.compare(compareSel.older!, compareSel.newer!);
+    render();
+  });
+  document.querySelectorAll<HTMLElement>('[data-view]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      viewing = { name: b.dataset.view!, text: await window.omni.readBackup(b.dataset.view!) };
+      render();
+    }),
+  );
+  document.getElementById('view-close')?.addEventListener('click', () => {
+    viewing = undefined;
+    render();
+  });
+  const note = document.getElementById('note-text') as HTMLInputElement | null;
+  const addNote = async () => {
+    if (!note?.value.trim()) return;
+    await window.omni.addNote(note.value);
+    render();
+  };
+  document.getElementById('note-add')?.addEventListener('click', addNote);
+  note?.addEventListener('keydown', (e) => e.key === 'Enter' && addNote());
+  document.querySelectorAll<HTMLElement>('[data-link]').forEach((b) => b.addEventListener('click', () => window.omni.openLink(b.dataset.link!)));
 }
 
 async function runCli(line: string) {

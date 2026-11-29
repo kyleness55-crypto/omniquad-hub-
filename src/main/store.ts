@@ -1,0 +1,130 @@
+/**
+ * The app's local database on disk, in Documents\OmniQuad Hub:
+ *   backups\   every diff all (automatic on connect, plus imported ones)
+ *   logs\      imported blackbox logs
+ *   journal.jsonl
+ * Parts come from the bundled data/parts.json.
+ */
+import { appendFile, copyFile, mkdir, open, readFile, readdir, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { compareDiffs, changesToCli, parseDiff, Change } from '../core/diff';
+import { JournalEntry, parseJournal, serializeEntry } from '../core/journal';
+import { BackupInfo, classifyImport, dateFromBackupName, safeFileName, uniqueName } from '../core/library';
+import { PartsLibrary } from '../core/parts';
+
+export class Store {
+  constructor(private root: string, private partsFile: string) {}
+
+  get backupsDir() {
+    return path.join(this.root, 'backups');
+  }
+  get logsDir() {
+    return path.join(this.root, 'logs');
+  }
+  private get journalFile() {
+    return path.join(this.root, 'journal.jsonl');
+  }
+
+  async ensure() {
+    await mkdir(this.backupsDir, { recursive: true });
+    await mkdir(this.logsDir, { recursive: true });
+  }
+
+  // ---- backups ----
+  async listBackups(): Promise<BackupInfo[]> {
+    await this.ensure();
+    const out: BackupInfo[] = [];
+    for (const name of await readdir(this.backupsDir)) {
+      if (!/\.(txt|diff|cli)$/i.test(name)) continue;
+      const s = await stat(path.join(this.backupsDir, name));
+      const d = dateFromBackupName(name) ?? s.mtime;
+      out.push({ name, at: d.toISOString(), size: s.size, automatic: name.startsWith('diff_') });
+    }
+    return out.sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  async readBackup(name: string): Promise<string> {
+    if (!safeFileName(name)) throw new Error('Bad file name');
+    return readFile(path.join(this.backupsDir, name), 'utf8');
+  }
+
+  async compareBackups(older: string, newer: string): Promise<{ changes: Change[]; cli: string }> {
+    const [a, b] = await Promise.all([this.readBackup(older), this.readBackup(newer)]);
+    const changes = compareDiffs(parseDiff(a), parseDiff(b));
+    return { changes, cli: changesToCli(changes) };
+  }
+
+  // ---- logs ----
+  async listLogs(): Promise<Array<{ name: string; size: number; at: string }>> {
+    await this.ensure();
+    const out = [];
+    for (const name of await readdir(this.logsDir)) {
+      const s = await stat(path.join(this.logsDir, name));
+      out.push({ name, size: s.size, at: s.mtime.toISOString() });
+    }
+    return out.sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  // ---- journal ----
+  async addJournal(e: Omit<JournalEntry, 'at'> & { at?: string }): Promise<void> {
+    await mkdir(this.root, { recursive: true });
+    await appendFile(this.journalFile, serializeEntry({ ...e, at: e.at ?? new Date().toISOString() }), 'utf8');
+  }
+
+  async journal(): Promise<JournalEntry[]> {
+    try {
+      return parseJournal(await readFile(this.journalFile, 'utf8'));
+    } catch {
+      return [];
+    }
+  }
+
+  // ---- import ----
+  async importFiles(paths: string[]): Promise<Array<{ file: string; kind: string; savedAs?: string }>> {
+    await this.ensure();
+    const takenB = new Set(await readdir(this.backupsDir));
+    const takenL = new Set(await readdir(this.logsDir));
+    const out = [];
+    for (const p of paths) {
+      const base = path.basename(p);
+      let head = '';
+      try {
+        const fh = await open(p, 'r');
+        const buf = Buffer.alloc(4096);
+        const { bytesRead } = await fh.read(buf, 0, 4096, 0);
+        await fh.close();
+        head = buf.subarray(0, bytesRead).toString('latin1');
+      } catch {
+        out.push({ file: base, kind: 'unreadable' });
+        continue;
+      }
+      const kind = classifyImport(base, head);
+      if (kind === 'unknown') {
+        out.push({ file: base, kind });
+        continue;
+      }
+      const clean = base.replace(/[^\w .()-]/g, '_');
+      const dir = kind === 'backup' ? this.backupsDir : this.logsDir;
+      const taken = kind === 'backup' ? takenB : takenL;
+      const name = uniqueName(kind === 'backup' ? `imported_${clean}` : clean, taken);
+      taken.add(name);
+      await copyFile(p, path.join(dir, name));
+      await this.addJournal({ kind: 'import', text: `Imported ${kind === 'backup' ? 'backup' : 'blackbox log'} ${base}`, file: name });
+      out.push({ file: base, kind, savedAs: name });
+    }
+    return out;
+  }
+
+  // ---- parts ----
+  private partsCache?: PartsLibrary;
+  async parts(): Promise<PartsLibrary> {
+    if (!this.partsCache) this.partsCache = JSON.parse(await readFile(this.partsFile, 'utf8')) as PartsLibrary;
+    return this.partsCache;
+  }
+
+  /** Buy links may only open URLs that are in the parts library. */
+  async isKnownLink(url: string): Promise<boolean> {
+    const lib = await this.parts();
+    return url.startsWith('https://') && lib.parts.some((p) => p.links?.some((l) => l.url === url));
+  }
+}
