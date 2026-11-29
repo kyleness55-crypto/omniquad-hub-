@@ -1,0 +1,195 @@
+{
+  "version": 1,
+  "updated": "2026-11-29",
+  "parts": [
+    {
+      "id": "readytosky-250-5in",
+      "category": "frame",
+      "brand": "Readytosky",
+      "model": "250 mm 5 inch frame",
+      "owned": true,
+      "specs": { "wheelbaseMm": 250, "maxPropIn": 5.1, "stackMountMm": [30.5], "motorMountMm": [16] },
+      "notes": "Budget carbon frame on the quad now. Thinner arms than the Mark5, so its motor screws are likely too short for 5 mm arms.",
+      "source": "Kyle's build notes (project memory)",
+      "verified": false
+    },
+    {
+      "id": "ae-2207-v2-1960kv",
+      "category": "motor",
+      "brand": "AE (likely Axisflying)",
+      "model": "2207 V2 1960KV",
+      "owned": true,
+      "weightG": 35.2,
+      "specs": {
+        "statorDiameterMm": 22, "statorHeightMm": 7, "kv": 1960, "cells": "6S", "configuration": "12N14P", "poles": 14,
+        "shaftMm": 5, "propNut": "M5", "mountPatternMm": 16, "mountScrew": "M3", "resistanceMohm": 64.5,
+        "maxCurrentA": 38.6, "maxThrustG": 1703
+      },
+      "notes": "Weight includes wires.",
+      "source": "Motor spec sheet as recorded in project memory",
+      "verified": true
+    },
+    {
+      "id": "gemfan-51499-tri",
+      "category": "prop",
+      "brand": "Gemfan",
+      "model": "51499 tri-blade",
+      "owned": true,
+      "specs": { "diameterIn": 5.1, "pitchIn": 4.99, "blades": 3, "hubFits": "M5" },
+      "notes": "High pitch, aggressive, draws more current.",
+      "source": "Name code + project memory",
+      "verified": false
+    },
+    {
+      "id": "speedybee-f405-v4-fc",
+      "category": "fc",
+      "brand": "SpeedyBee",
+      "model": "F405 V4 flight controller",
+      "owned": true,
+      "specs": {
+        "mcu": "STM32F405", "gyro": "ICM42688P", "baro": "DPS310", "osd": "MAX7456", "bluetooth": true, "sdCard": true,
+        "mountPatternMm": 30.5, "firmware": "Betaflight 4.5.5", "usbId": "0483:5740"
+      },
+      "source": "FC CLI status + project memory",
+      "verified": true
+    },
+    {
+      "id": "speedybee-60a-4in1",
+      "category": "esc",
+      "brand": "SpeedyBee",
+      "model": "60A 4-in-1 ESC (F405 V4 stack)",
+      "owned": true,
+      "specs": { "continuousA": 60, "mountPatternMm": 30.5, "protocol": "DSHOT300 bidirectional", "firmware": "unknown (read it in ESC mode)" },
+      "notes": "Exact ESC model and firmware still to confirm. Needs a low-ESR capacitor (35 V+, about 1000 uF) on 6S.",
+      "source": "Project memory and the frame shopping list",
+      "verified": false
+    },
+    {
+      "id": "analog-vtx-current",
+      "category": "vtx",
+      "brand": "Unknown",
+      "model": "Analog VTX (SmartAudio)",
+      "owned": true,
+      "specs": { "control": "SmartAudio on UART1", "powerSettingMw": 200, "channel": "R7 5880 MHz" },
+      "notes": "Brand and model still to confirm.",
+      "source": "FC diff (project memory)",
+      "verified": false
+    },
+    {
+      "id": "elrs-rx-current",
+      "category": "receiver",
+      "brand": "Unknown",
+      "model": "ExpressLRS receiver",
+      "owned": true,
+      "specs": { "protocol": "ExpressLRS", "packetRateHz": 250 },
+      "notes": "Brand, band and packet rate still to confirm.",
+      "source": "Project memory",
+      "verified": false
+    },
+    {
+      "id": "analog-camera-current",
+      "category": "camera",
+      "brand": "Unknown",
+      "model": "Analog FPV camera",
+      "owned": true,
+      "specs": { "video": "analog" },
+      "notes": "Measure the front width: about 19 mm (micro) fits the new frames, about 28 mm (full size) needs an adapter.",
+      "source": "Project memory",
+      "verified": false
+    },
+    {
+      "id": "battery-6s-current",
+      "category": "battery",
+      "brand": "Unknown",
+      "model": "6S LiPo",
+      "owned": true,
+      "specs": { "cells": 6, "connector": "XT60" },
+      "notes": "Capacity and weight still to confirm.",
+      "source": "Project memory",
+      "verified": false
+    },
+    {
+      "id": "geprc-mark5-standard",
+      "category": "frame",
+      "brand": "GEPRC",
+      "model": "Mark5 (GEP-MK5) Standard, analog",
+      "specs": { "maxPropIn": 5.1, "armThicknessMm": 5, "stackMountMm": [30.5], "motorMountMm": [16], "cameraWidthMm": [19] },
+      "links": [
+        { "store": "Amazon", "url": "https://www.amazon.com/GEPRC-GEP-MK5-Frame-Standard-Black/dp/B09XCL8JCP", "priceUsd": [55, 70], "checked": "2026-11-29", "note": "Typical range, not live. Check it is sold by GEPRC." }
+      ],
+      "notes": "Recommended upgrade. Separate replaceable arms, big spares supply. Use M3 x 8 mm motor screws.",
+      "source": "Frame shopping list (project files, 2026-11-29)",
+      "verified": false
+    },
+    {
+      "id": "geprc-mark5-pro",
+      "category": "frame",
+      "brand": "GEPRC",
+      "model": "Mark5 (GEP-MK5) Pro",
+      "specs": { "maxPropIn": 5.1, "stackMountMm": [30.5], "motorMountMm": [16], "cameraWidthMm": [19] },
+      "links": [
+        { "store": "Amazon", "url": "https://www.amazon.com/GEPRC-Mark5-GEP-MK5-Freestyle-Frame/dp/B0BDTR9VPF", "priceUsd": [70, 90], "checked": "2026-11-29", "note": "Typical range, not live." }
+      ],
+      "notes": "Only worth it for a later move to HD/digital.",
+      "source": "Frame shopping list (project files, 2026-11-29)",
+      "verified": false
+    },
+    {
+      "id": "iflight-nazgul-xl5-eco-v1-1",
+      "category": "frame",
+      "brand": "iFlight",
+      "model": "Nazgul XL5 ECO V1.1",
+      "specs": { "maxPropIn": 5.1, "stackMountMm": [30.5], "motorMountMm": [16], "cameraWidthMm": [19] },
+      "links": [
+        { "store": "Amazon", "url": "https://www.amazon.com/iFlight-Nazgul5-Nazgul-Frame-freestyle/dp/B0GWQ6Z74P", "priceUsd": [40, 55], "checked": "2026-11-29", "note": "Typical range, not live. Listing title is odd: confirm it is sold by iFlight." }
+      ],
+      "notes": "Cheaper, solid.",
+      "source": "Frame shopping list (project files, 2026-11-29)",
+      "verified": false
+    },
+    {
+      "id": "speedybee-mario-5",
+      "category": "frame",
+      "brand": "SpeedyBee",
+      "model": "Mario 5",
+      "specs": { "maxPropIn": 5.1, "stackMountMm": [30.5], "motorMountMm": [16], "cameraWidthMm": [19] },
+      "links": [
+        { "store": "Amazon (search)", "url": "https://www.amazon.com/s?k=SpeedyBee+Mario+5+frame", "priceUsd": [60, 80], "checked": "2026-11-29", "note": "Typical range, not live. Most listings are digital (O4) versions: buy one sold by SpeedyBee." }
+      ],
+      "notes": "Same brand as the FC.",
+      "source": "Frame shopping list (project files, 2026-11-29)",
+      "verified": false
+    },
+    {
+      "id": "m3x8-cap-screws",
+      "category": "hardware",
+      "brand": "Generic",
+      "model": "M3 x 8 mm 12.9 grade socket head cap screws",
+      "specs": { "thread": "M3", "lengthMm": 8, "use": "Motor screws for 5 mm arms" },
+      "links": [{ "store": "Amazon (search)", "url": "https://www.amazon.com/s?k=M3+x+8mm+12.9+socket+head+cap+screw" }],
+      "notes": "Never let a motor screw touch the windings.",
+      "source": "Frame shopping list (project files, 2026-11-29)",
+      "verified": false
+    },
+    {
+      "id": "battery-strap-20x250",
+      "category": "hardware",
+      "brand": "Generic",
+      "model": "20 x 250 mm Kevlar battery strap",
+      "specs": { "widthMm": 20, "lengthMm": 250 },
+      "links": [{ "store": "Amazon (search)", "url": "https://www.amazon.com/s?k=20x250mm+fpv+battery+strap+kevlar" }],
+      "source": "Frame shopping list (project files, 2026-11-29)",
+      "verified": false
+    },
+    {
+      "id": "xt60-12awg-pigtail",
+      "category": "hardware",
+      "brand": "Generic",
+      "model": "XT60 12 AWG pigtail",
+      "specs": { "connector": "XT60", "wireAwg": 12, "lengthMm": [80, 100] },
+      "links": [{ "store": "Amazon (search)", "url": "https://www.amazon.com/s?k=XT60+12AWG+pigtail+male" }],
+      "source": "Frame shopping list (project files, 2026-11-29)",
+      "verified": false
+    }
+  ]
+}
