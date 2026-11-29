@@ -121,3 +121,37 @@ describe('ESC mode and switching', () => {
     expect(!r.ok && r.reason).toBe('replug');
   });
 });
+
+describe('PID Tuning tab', () => {
+  it('reads the tab values from dumps', async () => {
+    const { mgr } = setup();
+    await mgr.connect('betaflight');
+    const t = await mgr.readTuning();
+    expect(t.activeProfile).toBe(0);
+    expect(t.values).toMatchObject({ p_roll: '45', simplified_d_gain: '100', rates_type: 'ACTUAL', roll_srate: '67', gyro_lpf1_static_hz: '250', motor_output_limit: '92' });
+  });
+  it('applies slider edits with simplified_tuning apply, unsaved', async () => {
+    const { mgr, fc } = setup();
+    await mgr.connect('betaflight');
+    const { values } = await mgr.readTuning();
+    const r = await mgr.applyTuning(values, { ...values, simplified_d_gain: '115' });
+    expect(r).toEqual({ applied: ['set simplified_d_gain = 115', 'simplified_tuning apply'], errors: [] });
+    expect(fc.settings.simplified_d_gain.value).toBe('115');
+    expect(fc.sliderApplies).toBe(1);
+    expect(mgr.unsaved).toBe(true);
+  });
+  it('refuses locked settings, bad ranges and other profiles, sending nothing', async () => {
+    const { mgr, fc } = setup();
+    await mgr.connect('betaflight');
+    const { values } = await mgr.readTuning();
+    expect((await mgr.applyTuning(values, { ...values, motor_output_limit: '100' })).errors[0]).toMatch(/locked/);
+    expect((await mgr.applyTuning(values, { ...values, p_roll: '300' })).errors[0]).toMatch(/higher than 250/);
+    expect((await mgr.applyTuning(values, { ...values, rates_type: 'FAST' })).errors[0]).toMatch(/one of/);
+    expect(fc.settings.motor_output_limit.value).toBe('92');
+    const other = setup({ profile: 1 });
+    await other.mgr.connect('betaflight');
+    const v1 = (await other.mgr.readTuning()).values;
+    expect((await other.mgr.applyTuning(v1, { ...v1, p_roll: '50' })).errors[0]).toMatch(/only profile 0/);
+    expect((await other.mgr.applyTuning(v1, { ...v1, roll_srate: '70' })).errors).toEqual([]);
+  });
+});

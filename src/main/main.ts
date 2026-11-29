@@ -6,7 +6,8 @@ import { ConnectionManager, Mode } from '../core/connection';
 import { noteForCommand } from '../core/journal';
 import { attentionItems } from '../core/library';
 import { buildTotals, checkFit } from '../core/parts';
-import { PROFILE_SETTINGS } from '../core/settings';
+import { PROFILE_SETTINGS, SETTINGS } from '../core/settings';
+import { PID_COLUMNS, PID_TABLE, SECTIONS, TUNING_SETTINGS, isLocked, optionsFor } from '../core/tuning';
 import { listPorts, openPort } from './serial';
 import { Store } from './store';
 
@@ -86,6 +87,27 @@ ipcMain.handle('conn:run', async (_e, line: string, confirmed: boolean) => {
   if (r.policy.verdict !== 'deny' && r.output !== undefined) {
     const note = noteForCommand(line, profile);
     if (note) await journal(/^save\b/.test(line.trim()) ? 'save' : 'change', note);
+  }
+  return { ...r, state: state() };
+});
+
+// ---- PID Tuning tab ----
+ipcMain.handle('tune:layout', () => ({
+  columns: PID_COLUMNS,
+  table: PID_TABLE,
+  sections: SECTIONS,
+  meta: Object.fromEntries(
+    TUNING_SETTINGS.map((n) => [n, { min: SETTINGS[n]?.min, max: SETTINGS[n]?.max, options: optionsFor(n), locked: isLocked(n), scope: SETTINGS[n]?.scope }]),
+  ),
+}));
+ipcMain.handle('tune:read', () => conn.readTuning());
+ipcMain.handle('tune:apply', async (_e, current: Record<string, string>, edited: Record<string, string>) => {
+  const profile = conn.identity?.profile;
+  const r = await conn.applyTuning(current, edited);
+  for (const line of r.applied) {
+    const note = noteForCommand(line, profile);
+    if (note) await journal('change', note);
+    else if (line === 'simplified_tuning apply') await journal('change', 'Recalculated PIDs and filters from the sliders, not saved yet');
   }
   return { ...r, state: state() };
 });

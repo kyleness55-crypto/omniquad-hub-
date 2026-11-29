@@ -6,6 +6,7 @@ import { pickFcPort, PortInfo } from './ports';
 import { checkCommand, PolicyContext, PolicyResult } from './policy';
 import { Receiver, Transport } from './transport';
 import { backupFileName, backupHeader } from './backup';
+import { editsToLines, valuesFromDumps } from './tuning';
 
 /** How long to wait for the battery reading to settle after a reboot: up to SETTLE_TRIES x SETTLE_STEP_MS. */
 const SETTLE_TRIES = 12;
@@ -111,6 +112,36 @@ export class ConnectionManager {
       if (m && this.identity) this.identity.profile = Number(m[1]);
     }
     return { policy, output };
+  }
+
+  /** Read every setting the PID Tuning tab shows (current PID profile and rate profile). */
+  async readTuning(): Promise<{ values: Record<string, string>; activeProfile: number }> {
+    if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
+    const master = await this.cli.run('dump master', 15000);
+    const profile = await this.cli.run('dump profile', 10000);
+    const rates = await this.cli.run('dump rates', 10000);
+    return { values: valuesFromDumps(master, profile, rates), activeProfile: this.identity?.profile ?? -1 };
+  }
+
+  /**
+   * Apply edits from the PID Tuning tab (not saved). Every line still goes through the policy check.
+   * Stops at the first line the FC rejects.
+   */
+  async applyTuning(current: Record<string, string>, edited: Record<string, string>): Promise<{ applied: string[]; errors: string[] }> {
+    if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
+    const check = editsToLines(current, edited, this.identity?.profile ?? -1);
+    if (check.errors.length) return { applied: [], errors: check.errors };
+    const applied: string[] = [];
+    const lines = check.needsSliderApply ? [...check.lines, 'simplified_tuning apply'] : check.lines;
+    for (const line of lines) {
+      const r = await this.runCommand(line, { confirmed: line === 'simplified_tuning apply' });
+      if (r.policy.verdict === 'deny') return { applied, errors: [r.policy.reason] };
+      if (r.output === undefined) return { applied, errors: [`"${line}" needs a confirm.`] };
+      if (r.output && /(###ERROR|Invalid|not found|out of range)/i.test(r.output)) return { applied, errors: [`The FC rejected "${line}": ${r.output.trim()}`] };
+      applied.push(line);
+    }
+    if (check.needsSliderApply) this.unsaved = true;
+    return { applied, errors: [] };
   }
 
   async disconnect(): Promise<void> {

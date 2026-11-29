@@ -28,6 +28,30 @@ export class FakeFc {
   private open = false;
 
   private initReadsLeft: number;
+  sliderApplies = 0;
+  /** A few real 4.5.5 defaults (Kyle's quad), enough for the PID Tuning tab. */
+  settings: Record<string, { scope: 'master' | 'profile' | 'rateprofile'; value: string }> = {
+    gyro_lpf1_static_hz: { scope: 'master', value: '250' },
+    dyn_notch_count: { scope: 'master', value: '3' },
+    rpm_filter_min_hz: { scope: 'master', value: '80' },
+    dshot_bidir: { scope: 'master', value: 'ON' },
+    p_roll: { scope: 'profile', value: '45' },
+    d_roll: { scope: 'profile', value: '40' },
+    simplified_pids_mode: { scope: 'profile', value: 'RPY' },
+    simplified_d_gain: { scope: 'profile', value: '100' },
+    motor_output_limit: { scope: 'profile', value: '92' },
+    rates_type: { scope: 'rateprofile', value: 'ACTUAL' },
+    roll_rc_rate: { scope: 'rateprofile', value: '20' },
+    roll_srate: { scope: 'rateprofile', value: '67' },
+    roll_expo: { scope: 'rateprofile', value: '54' },
+  };
+
+  private dumpScope(scope: string): string {
+    return Object.entries(this.settings)
+      .filter(([, v]) => v.scope === scope)
+      .map(([k, v]) => `set ${k} = ${v.value}`)
+      .join('\n');
+  }
 
   constructor(public opts: FakeFcOptions = {}) {
     this.initReadsLeft = opts.bootReads ?? 0;
@@ -148,6 +172,19 @@ export class FakeFc {
     }
     if (cmd === 'profile') return out(`profile ${o.profile}`);
     if (cmd === 'diff all') return out(o.diff);
+    if (cmd === 'dump master') return out('# master\n' + this.dumpScope('master'));
+    if (cmd === 'dump profile') return out(`# profile\nprofile ${o.profile}\n\n` + this.dumpScope('profile'));
+    if (cmd === 'dump rates') return out('# rateprofile\nrateprofile 0\n\n' + this.dumpScope('rateprofile'));
+    const set = cmd.match(/^set\s+(\S+)\s*=\s*(.*)$/);
+    if (set) {
+      if (!(set[1] in this.settings)) return out(`###ERROR IN set: INVALID NAME: ${set[1]}###`);
+      this.settings[set[1]].value = set[2];
+      return out(`${set[1]} set to ${set[2]}`);
+    }
+    if (cmd === 'simplified_tuning apply') {
+      this.sliderApplies++;
+      return out('Applied simplified tuning.');
+    }
     if (cmd === 'exit' || cmd === 'save') {
       this.send(`${cmd}\r\n\r\nRebooting`);
       this.state = 'rebooting';

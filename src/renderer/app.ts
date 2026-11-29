@@ -23,6 +23,9 @@ interface FitItem { level: 'ok' | 'no' | 'check'; message: string }
 interface Totals { knownWeightG: number; missingWeight: string[]; allUpWeightG?: number; maxThrustG?: number; thrustToWeight?: number }
 interface PartsView { lib: { updated: string; parts: Part[] }; totals: Totals; fits: Record<string, FitItem[]> }
 interface HomeView { lastBackup?: BackupInfo; backupCount: number; logCount: number; recent: JournalEntry[]; totals: Totals; attention: Array<{ level: string; text: string }> }
+interface TuneMeta { min?: number; max?: number; options?: string[]; locked: boolean; scope?: string }
+interface TuneSection { id: string; title: string; tab: 'pid' | 'rates' | 'filters'; fields: Array<{ name: string; label: string; help?: string }>; note?: string }
+interface TuneLayout { columns: Array<{ key: string; label: string }>; table: string[][]; sections: TuneSection[]; meta: Record<string, TuneMeta> }
 interface ImportResult { file: string; kind: string; savedAs?: string }
 
 interface Window {
@@ -33,6 +36,9 @@ interface Window {
       disconnect(): Promise<AppState>;
       run(line: string, confirmed?: boolean): Promise<{ policy: Policy; output?: string; state: AppState }>;
       openBackups(): Promise<string>;
+      tuneLayout(): Promise<TuneLayout>;
+      tuneRead(): Promise<{ values: Record<string, string>; activeProfile: number }>;
+      tuneApply(current: Record<string, string>, edited: Record<string, string>): Promise<{ applied: string[]; errors: string[]; state: AppState }>;
       backups(): Promise<BackupInfo[]>;
       readBackup(name: string): Promise<string>;
       compare(older: string, newer: string): Promise<{ changes: Change[]; cli: string }>;
@@ -57,7 +63,7 @@ const TABS: Array<{ id: string; label: string; phase?: string; isNew?: boolean }
   { id: 'configuration', label: 'Configuration', phase: 'a later update' },
   { id: 'power', label: 'Power & Battery', phase: 'a later update' },
   { id: 'failsafe', label: 'Failsafe', phase: 'a later update' },
-  { id: 'pid', label: 'PID Tuning', phase: 'phase 3' },
+  { id: 'pid', label: 'PID Tuning' },
   { id: 'receiver', label: 'Receiver', phase: 'a later update' },
   { id: 'modes', label: 'Modes', phase: 'a later update' },
   { id: 'motors', label: 'Motors', phase: 'a later update' },
@@ -172,7 +178,7 @@ function render() {
   renderTabs();
   renderTopbar();
   const tab = TABS.find((t) => t !== 'sep' && t.id === activeTab) as { id: string; label: string; phase?: string };
-  const asyncTabs: Record<string, () => Promise<string>> = { home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, logs: logsTab };
+  const asyncTabs: Record<string, () => Promise<string>> = { pid: pidTab, home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, logs: logsTab };
   if (asyncTabs[tab.id]) {
     const want = tab.id;
     $('content').innerHTML = `<h2>${esc(tab.label)}</h2><p class="muted">Loading…</p>`;
@@ -181,6 +187,7 @@ function render() {
         if (activeTab !== want) return;
         $('content').innerHTML = html;
         wireLibrary();
+        wireTune();
       })
       .catch((err) => {
         if (activeTab === want) $('content').innerHTML = `<h2>${esc(tab.label)}</h2><div class="problem stop">${esc(String(err?.message ?? err))}</div>`;
@@ -200,6 +207,124 @@ function render() {
     const out = $('cli-out');
     out.scrollTop = out.scrollHeight;
   }
+}
+
+// ---------------- PID Tuning (mirrors Configurator: PID / Rateprofile / Filter settings) ----------------
+
+const tune: { layout?: TuneLayout; values?: Record<string, string>; activeProfile?: number; edits: Record<string, string>; sub: 'pid' | 'rates' | 'filters'; msg?: { kind: 'ok' | 'stop'; text: string }; port?: string } = { edits: {}, sub: 'pid' };
+
+function tuneDisabled(name: string): string | undefined {
+  const m = tune.layout!.meta[name];
+  if (m?.locked) return 'Locked by your rules';
+  if (m?.scope === 'profile' && tune.activeProfile !== 0) return `Only profile 0 (6S) may be tuned; profile ${tune.activeProfile} is active`;
+  const mode = (tune.edits.simplified_pids_mode ?? tune.values?.simplified_pids_mode ?? 'OFF').toUpperCase();
+  const pidCell = /^(p|i|d|d_min|f)_(roll|pitch|yaw)$/.exec(name);
+  if (pidCell && mode !== 'OFF' && (pidCell[2] !== 'yaw' || mode === 'RPY')) return 'Set by the sliders (slider mode is on)';
+  return undefined;
+}
+
+function tuneInput(name: string): string {
+  const m = tune.layout!.meta[name] ?? { locked: false };
+  const cur = tune.values?.[name];
+  const val = tune.edits[name] ?? cur ?? '';
+  const dis = tuneDisabled(name);
+  const changed = tune.edits[name] !== undefined && tune.edits[name] !== cur ? ' changed' : '';
+  const title = esc(`${name}${m.min !== undefined ? ` (${m.min}–${m.max})` : ''}${dis ? ` · ${dis}` : ''}`);
+  if (cur === undefined) return `<span class="muted" title="${title}">–</span>`;
+  const lock = m.locked ? ' 🔒' : '';
+  if (m.options) {
+    return `<select class="tune${changed}" data-tune="${esc(name)}" title="${title}" ${dis ? 'disabled' : ''}>${m.options.map((o) => `<option ${o === val.toUpperCase() ? 'selected' : ''}>${o}</option>`).join('')}</select>${lock}`;
+  }
+  return `<input type="number" class="tune num${changed}" data-tune="${esc(name)}" value="${esc(val)}" ${m.min !== undefined ? `min="${m.min}" max="${m.max}"` : ''} title="${title}" ${dis ? 'disabled' : ''}>${lock}`;
+}
+
+function rateSummary(): string {
+  const v = { ...tune.values, ...tune.edits };
+  if ((v.rates_type ?? '').toUpperCase() !== 'ACTUAL') return '';
+  const row = (a: string) => `<tr><td>${a[0].toUpperCase() + a.slice(1)}</td><td>${Number(v[`${a}_rc_rate`]) * 10}°/s</td><td>${Number(v[`${a}_srate`]) * 10}°/s</td><td>${(Number(v[`${a}_expo`]) / 100).toFixed(2)}</td></tr>`;
+  return `<table class="list"><tr class="muted"><td></td><td>Center sensitivity</td><td>Max rate</td><td>Expo</td></tr>${['roll', 'pitch', 'yaw'].map(row).join('')}</table>`;
+}
+
+async function pidTab(): Promise<string> {
+  if (!tune.layout) tune.layout = await window.omni.tuneLayout();
+  if (state.mode !== 'betaflight') {
+    tune.values = undefined;
+    return `<h2>PID Tuning</h2><div class="card"><p>Connect in <b>Betaflight</b> mode to see and change your PIDs, rates and filters.</p></div>`;
+  }
+  if (!tune.values || tune.port !== state.port) {
+    const r = await window.omni.tuneRead();
+    tune.values = r.values;
+    tune.activeProfile = r.activeProfile;
+    tune.port = state.port;
+    tune.edits = {};
+  }
+  const L = tune.layout;
+  const subs: Array<[typeof tune.sub, string]> = [['pid', 'PID Settings'], ['rates', 'Rateprofile Settings'], ['filters', 'Filter Settings']];
+  const nav = `<div class="subtabs">${subs.map(([id, label]) => `<button data-sub="${id}" class="${tune.sub === id ? 'active' : ''}">${label}</button>`).join('')}</div>`;
+  const pidTable = `<div class="card"><h3>PID profile ${tune.activeProfile}${tune.activeProfile === 0 ? ' (6S)' : ''}</h3>
+    <table class="pidtable"><tr><th></th>${L.columns.map((c) => `<th>${esc(c.label)}</th>`).join('')}</tr>
+    ${L.table.map((row, i) => `<tr><td>${['Roll', 'Pitch', 'Yaw'][i]}</td>${row.map((n) => `<td>${tuneInput(n)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+  const sections = L.sections
+    .filter((sec) => sec.tab === tune.sub)
+    .map((sec) => `<div class="card"><h3>${esc(sec.title)}</h3>${sec.note ? `<p class="muted small-text">${esc(sec.note)}</p>` : ''}
+      <table class="kv tunekv">${sec.fields.map((f) => `<tr><td>${esc(f.label)}${f.help ? `<div class="muted small-text">${esc(f.help)}</div>` : ''}</td><td>${tuneInput(f.name)}</td><td class="muted small-text">${esc(f.name)}</td></tr>`).join('')}</table>
+      ${sec.id === 'rates' ? rateSummary() : ''}</div>`)
+    .join('');
+  const nEdits = Object.entries(tune.edits).filter(([k, v]) => tune.values![k] !== v).length;
+  const msg = tune.msg ? `<div class="${tune.msg.kind === 'ok' ? 'ok' : 'problem stop'}">${esc(tune.msg.text)}</div>` : '';
+  const bar = `<div class="card savebar">${msg}
+    <div class="row"><button id="tune-apply" class="primary" ${nEdits ? '' : 'disabled'}>Apply ${nEdits || ''} change${nEdits === 1 ? '' : 's'}</button>
+    <button id="tune-discard" ${nEdits ? '' : 'disabled'}>Discard edits</button>
+    <button id="tune-reload">Reload from FC</button>
+    <button id="tune-save" ${state.unsaved ? '' : 'disabled'}>Save to FC</button>
+    <span class="muted small-text">${state.unsaved ? 'Applied but not saved: the FC forgets them on reboot until you Save.' : 'Apply sends changes to the FC; Save keeps them (and reboots it).'}</span></div></div>`;
+  return `<h2>PID Tuning</h2>${nav}${tune.sub === 'pid' ? pidTable : ''}${sections}${bar}`;
+}
+
+function wireTune() {
+  document.querySelectorAll<HTMLElement>('[data-sub]').forEach((b) =>
+    b.addEventListener('click', () => {
+      tune.sub = b.dataset.sub as typeof tune.sub;
+      render();
+    }),
+  );
+  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-tune]').forEach((el) =>
+    el.addEventListener('change', () => {
+      tune.edits[el.dataset.tune!] = el.value;
+      tune.msg = undefined;
+      render();
+    }),
+  );
+  document.getElementById('tune-discard')?.addEventListener('click', () => {
+    tune.edits = {};
+    tune.msg = undefined;
+    render();
+  });
+  document.getElementById('tune-reload')?.addEventListener('click', () => {
+    tune.values = undefined;
+    tune.msg = undefined;
+    render();
+  });
+  document.getElementById('tune-apply')?.addEventListener('click', async () => {
+    const r = await window.omni.tuneApply(tune.values!, { ...tune.values!, ...tune.edits });
+    state = r.state;
+    if (r.errors.length) tune.msg = { kind: 'stop', text: r.errors.join(' ') };
+    else {
+      tune.msg = { kind: 'ok', text: `Applied: ${r.applied.join(', ')}. Not saved yet.` };
+      tune.values = undefined; // re-read so slider-driven numbers show their new values
+    }
+    render();
+  });
+  document.getElementById('tune-save')?.addEventListener('click', async () => {
+    if (!confirm('Save writes your changes to the FC and reboots it. Go ahead?')) return;
+    const r = await window.omni.run('save', true);
+    state = r.state;
+    tune.values = undefined;
+    tune.msg = undefined;
+    activeTab = 'setup';
+    render();
+    alert('Saved. The FC rebooted: click Connect to continue (a new backup is made).');
+  });
 }
 
 // ---------------- phase 2: home, backups, journal, build, logs ----------------

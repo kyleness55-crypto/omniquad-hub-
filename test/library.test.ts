@@ -94,3 +94,20 @@ describe('library', () => {
     expect(items.some((i) => i.text.includes('ES24TX'))).toBe(false);
   });
 });
+
+import { TUNING_SETTINGS, optionsFor, actualRates, editsToLines } from '../src/core/tuning';
+import { SETTINGS } from '../src/core/settings';
+describe('tuning table', () => {
+  it('only uses real Betaflight 4.5.5 settings', () => {
+    expect(TUNING_SETTINGS.filter((n) => !SETTINGS[n])).toEqual([]);
+  });
+  it('has options for every lookup it shows', () => {
+    expect(TUNING_SETTINGS.filter((n) => SETTINGS[n]?.lookup && !optionsFor(n))).toEqual([]);
+  });
+  it('works out ACTUAL rates in deg/s', () => {
+    expect(actualRates({ rates_type: 'ACTUAL', roll_rc_rate: '20', roll_srate: '67', roll_expo: '54' }, 'roll')).toEqual({ centerDps: 200, maxDps: 670, expo: 0.54 });
+  });
+  it('skips unchanged values', () => {
+    expect(editsToLines({ p_roll: '45' }, { p_roll: '45' }, 0).lines).toEqual([]);
+  });
+});

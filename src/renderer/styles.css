@@ -70,3 +70,15 @@ ul.fits li.check { color: var(--accent); }
 h2.sub { font-size: 16px; margin-top: 20px; }
 button.link { background: #24405c; }
 details summary { cursor: pointer; color: var(--muted); margin: 6px 0; }
+
+.subtabs { display: flex; gap: 4px; margin-bottom: 12px; }
+.subtabs button.active { background: var(--accent); color: #111; font-weight: 600; border-color: var(--accent); }
+table.pidtable { border-collapse: collapse; }
+table.pidtable th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 10px 4px 0; }
+table.pidtable td { padding: 4px 10px 4px 0; }
+input.num { width: 80px; }
+.tune.changed { border-color: var(--accent); background: #3a3320; }
+.tune:disabled { opacity: .55; }
+table.tunekv td { vertical-align: middle; padding: 4px 16px 4px 0; }
+.savebar { position: sticky; bottom: 0; }
+button.primary { background: var(--accent); color: #111; font-weight: 700; border: none; }
