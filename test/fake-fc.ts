@@ -14,6 +14,8 @@ export interface FakeFcOptions {
   silent?: boolean;
   /** Simulate a FC that doesn't come back from 4-way without a replug. */
   stuckAfterEscExit?: boolean;
+  /** After each boot, this many battery reads report INIT (0S, half voltage) like a real FC does. */
+  bootReads?: number;
 }
 
 /** Simulates enough of a Betaflight 4.5 FC to test connect / identity / mode switching. */
@@ -25,7 +27,20 @@ export class FakeFc {
   private line = '';
   private open = false;
 
-  constructor(public opts: FakeFcOptions = {}) {}
+  private initReadsLeft: number;
+
+  constructor(public opts: FakeFcOptions = {}) {
+    this.initReadsLeft = opts.bootReads ?? 0;
+  }
+
+  /** Returns [centivolts, cells, stateName, stateCode] for the next battery read. */
+  private batteryRead(): [number, number, string, number] {
+    if (this.initReadsLeft > 0) {
+      this.initReadsLeft--;
+      return [Math.round(this.o.voltageCenti / 2), 0, 'INIT', 4];
+    }
+    return [this.o.voltageCenti, this.o.cells, 'OK', 0];
+  }
 
   get o() {
     return {
@@ -51,7 +66,10 @@ export class FakeFc {
 
   /** Called by the fake sleep: finishes a pending reboot. */
   tick() {
-    if (this.state === 'rebooting') this.state = 'msp';
+    if (this.state === 'rebooting') {
+      this.state = 'msp';
+      this.initReadsLeft = this.opts.bootReads ?? 0;
+    }
   }
 
   transport(): Transport {
@@ -96,8 +114,8 @@ export class FakeFc {
     if (bytes[0] === 0x24 && bytes[1] === 0x4d && bytes[2] === 0x3c) {
       const cmd = bytes[4];
       if (cmd === MSP.BATTERY_STATE) {
-        const v = this.o.voltageCenti;
-        const p = new Uint8Array([this.o.cells, 0, 0, Math.round(v / 10), 0, 0, 0, 0, 0, v & 0xff, v >> 8]);
+        const [v, cells, , code] = this.batteryRead();
+        const p = new Uint8Array([cells, 0, 0, Math.round(v / 10), 0, 0, 0, 0, code, v & 0xff, v >> 8]);
         this.send(reply(cmd, p));
       } else if (cmd === MSP.SET_PASSTHROUGH) {
         this.state = 'fourway';
@@ -121,11 +139,13 @@ export class FakeFc {
     const o = this.o;
     const out = (body: string) => this.send(`${cmd}\r\n${body.replace(/\n/g, '\r\n')}\r\n\r\n# `);
     if (cmd === 'version') return out(`${o.versionLine}\n# config rev: 1234567\n# board: manufacturer_id: SPBE, board_name: ${o.boardName}`);
-    if (cmd === 'status')
+    if (cmd === 'status') {
+      const [v, cells, st] = this.batteryRead();
       return out(
         `MCU F405 Clock=168MHz (PLLP-HSE), Vref=3.31V, Core temp=38degC\nCPU:12%, cycle time: 125, GYRO rate: 8000, RX rate: 0, System rate: 9\n` +
-          `Voltage: ${o.voltageCenti} * 0.01V (${o.cells}S battery - OK)\nI2C Errors: 0\nArming disable flags: RXLOSS CLI MSP`,
+          `Voltage: ${v} * 0.01V (${cells}S battery - ${st})\nI2C Errors: 0\nArming disable flags: RXLOSS CLI MSP`,
       );
+    }
     if (cmd === 'profile') return out(`profile ${o.profile}`);
     if (cmd === 'diff all') return out(o.diff);
     if (cmd === 'exit' || cmd === 'save') {

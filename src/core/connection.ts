@@ -1,11 +1,21 @@
 import { CliSession } from './cli';
-import { checkIdentity, IdentityReport, USB_ONLY_VOLTS } from './identity';
-import { MSP, decodeMspV1, encodeMspV1, MspFrame, parseBatteryState, BatteryState } from './msp';
+import { checkIdentity, IdentityReport, USB_ONLY_VOLTS, parseStatus } from './identity';
+import { MSP, decodeMspV1, encodeMspV1, MspFrame, parseBatteryState, BatteryState, batteryStillSettling } from './msp';
 import { FOURWAY, encodeFourWay } from './fourway';
 import { pickFcPort, PortInfo } from './ports';
 import { checkCommand, PolicyContext, PolicyResult } from './policy';
 import { Receiver, Transport } from './transport';
 import { backupFileName, backupHeader } from './backup';
+
+/** How long to wait for the battery reading to settle after a reboot: up to SETTLE_TRIES x SETTLE_STEP_MS. */
+const SETTLE_TRIES = 12;
+const SETTLE_STEP_MS = 500;
+
+function statusStillSettling(statusText: string): boolean {
+  const s = parseStatus(statusText);
+  if (s.batteryState === undefined) return false;
+  return /^INIT/i.test(s.batteryState) || (s.cellCount === 0 && (s.voltage ?? 0) >= USB_ONLY_VOLTS);
+}
 
 export type Mode = 'betaflight' | 'esc';
 
@@ -151,7 +161,12 @@ export class ConnectionManager {
       return { ok: false, reason: 'no-answer', message: "The FC didn't answer. Unplug USB and plug it back in, then connect again." };
     }
     const version = await this.cli.run('version');
-    const status = await this.cli.run('status');
+    // Right after a reboot the FC reports the battery as INIT (0S, voltage still climbing) for a second or two.
+    let status = await this.cli.run('status');
+    for (let i = 0; i < SETTLE_TRIES && statusStillSettling(status); i++) {
+      await this.deps.sleep(SETTLE_STEP_MS);
+      status = await this.cli.run('status');
+    }
     const profile = await this.cli.run('profile');
     const identity = checkIdentity(version, status, profile);
     this.identity = identity;
@@ -175,7 +190,12 @@ export class ConnectionManager {
     const t = this.transport!;
     const rx = new Receiver(t);
     try {
-      const battery = parseBatteryState((await this.msp(rx, MSP.BATTERY_STATE)).payload);
+      // Right after a reboot the battery reads INIT with a low, still-climbing voltage: wait for it to settle.
+      let battery = parseBatteryState((await this.msp(rx, MSP.BATTERY_STATE)).payload);
+      for (let i = 0; i < SETTLE_TRIES && batteryStillSettling(battery, USB_ONLY_VOLTS); i++) {
+        await this.deps.sleep(SETTLE_STEP_MS);
+        battery = parseBatteryState((await this.msp(rx, MSP.BATTERY_STATE)).payload);
+      }
       if (battery.voltage < USB_ONLY_VOLTS) {
         await this.closeTransport();
         return { ok: false, reason: 'no-battery', message: 'ESC mode needs the battery plugged in (the ESCs need power). Take the props off, plug the battery in, then try again.' };

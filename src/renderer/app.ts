@@ -111,7 +111,7 @@ function setupTab(): string {
       <tr><td>Board</td><td>${esc(v?.boardName ?? '?')}</td></tr>
       <tr><td>Firmware</td><td>${esc(v ? `${v.firmware} ${v.version} (${v.target})` : '?')}</td></tr>
       <tr><td>Battery</td><td>${s.voltage !== undefined ? `${s.voltage.toFixed(2)} V, ${s.cellCount}S, ${esc(s.batteryState ?? '')}` : '?'}</td></tr>
-      <tr><td>Active profile</td><td>${id.profile ?? '?'}${id.profile === 0 ? ' (6S)' : ''}</td></tr>
+      <tr><td>Active profile</td><td>${id.profile ?? '?'}${id.profile === 0 ? ' (your 6S profile)' : ''}</td></tr>
       <tr><td>CPU load</td><td>${s.cpuLoadPercent ?? '?'}%</td></tr>
       <tr><td>Arming blocked by</td><td>${esc(s.armingDisableFlags.join(', ') || 'nothing')}</td></tr>
       <tr><td>Access</td><td>${id.readOnly ? 'Read only' : 'Read and write (with your confirm for save)'}</td></tr>

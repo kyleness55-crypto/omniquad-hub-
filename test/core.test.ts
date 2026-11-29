@@ -121,7 +121,7 @@ describe('MSP and 4-way framing', () => {
     expect(frame!.payload[0]).toBe(4);
   });
   it('reads battery state', () => {
-    expect(parseBatteryState(new Uint8Array([6, 0, 0, 248, 0, 0, 0, 0, 0, 0xb4, 0x09]))).toEqual({ cellCount: 6, voltage: 24.84 });
+    expect(parseBatteryState(new Uint8Array([6, 0, 0, 248, 0, 0, 0, 0, 0, 0xb4, 0x09]))).toEqual({ cellCount: 6, voltage: 24.84, state: 0 });
   });
   it('computes CRC16-XMODEM', () => {
     expect(crc16Xmodem(Buffer.from('123456789'))).toBe(0x31c3);

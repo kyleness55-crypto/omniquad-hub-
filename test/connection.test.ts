@@ -93,6 +93,18 @@ describe('ESC mode and switching', () => {
     expect(fc.opens).toBe(3);
   });
 
+  it('waits for the battery reading to settle after a reboot (no false 0S stop, no half voltage)', async () => {
+    const { mgr } = setup({ bootReads: 3 });
+    const first = await mgr.connect('betaflight');
+    expect(first.ok).toBe(true);
+    const toEsc = await mgr.switchMode('esc');
+    expect(toEsc).toMatchObject({ ok: true, mode: 'esc', battery: { cellCount: 6, voltage: 24.84 } });
+    const back = await mgr.switchMode('betaflight');
+    expect(back.ok).toBe(true);
+    if (!back.ok || back.mode !== 'betaflight') throw new Error();
+    expect(back.identity.summary).toContain('6S battery at 24.84 V');
+  });
+
   it('refuses to switch with unsaved changes', async () => {
     const { mgr } = setup();
     await mgr.connect('betaflight');

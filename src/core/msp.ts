@@ -49,11 +49,21 @@ export function decodeMspV1(buf: Uint8Array): { frame?: MspFrame; used: number }
 export interface BatteryState {
   cellCount: number;
   voltage: number; // volts
+  /** Betaflight battery state: 0 OK, 1 warning, 2 critical, 3 not present, 4 init (still measuring after boot). */
+  state?: number;
 }
 
 /** MSP_BATTERY_STATE: u8 cells, u16 capacity, u8 legacy volts*10, u16 mAh, u16 amps*100, u8 state, u16 volts*100 */
 export function parseBatteryState(p: Uint8Array): BatteryState {
   const cellCount = p[0] ?? 0;
   const voltage = p.length >= 11 ? (p[9] | (p[10] << 8)) / 100 : (p[3] ?? 0) / 10;
-  return { cellCount, voltage };
+  const state = p.length >= 11 ? p[8] : undefined;
+  return { cellCount, voltage, state };
+}
+
+export const BATTERY_STATE_INIT = 4;
+
+/** True while the FC is still measuring the battery after a reboot (cell count and voltage not settled yet). */
+export function batteryStillSettling(b: BatteryState, usbOnlyVolts: number): boolean {
+  return b.state === BATTERY_STATE_INIT || (b.cellCount === 0 && b.voltage >= usbOnlyVolts);
 }
