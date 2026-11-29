@@ -4,7 +4,7 @@
  * whether the numbers were checked against the maker's spec sheet.
  */
 
-export type Category = 'frame' | 'motor' | 'prop' | 'fc' | 'esc' | 'stack' | 'camera' | 'vtx' | 'receiver' | 'antenna' | 'battery' | 'hardware';
+export type Category = 'frame' | 'motor' | 'prop' | 'fc' | 'esc' | 'stack' | 'camera' | 'vtx' | 'receiver' | 'antenna' | 'battery' | 'hardware' | 'radio';
 
 export interface BuyLink {
   store: string; // "Amazon", "GEPRC store"
@@ -38,7 +38,7 @@ export interface PartsLibrary {
   parts: Part[];
 }
 
-const CATEGORIES: Category[] = ['frame', 'motor', 'prop', 'fc', 'esc', 'stack', 'camera', 'vtx', 'receiver', 'antenna', 'battery', 'hardware'];
+const CATEGORIES: Category[] = ['frame', 'motor', 'prop', 'fc', 'esc', 'stack', 'camera', 'vtx', 'receiver', 'antenna', 'battery', 'hardware', 'radio'];
 
 /** Returns a list of problems; empty means the library is valid. */
 export function validateLibrary(lib: PartsLibrary): string[] {
@@ -150,6 +150,7 @@ export function buildTotals(parts: Part[]): BuildTotals {
   const missing: string[] = [];
   let thrust: number | undefined;
   for (const p of parts) {
+    if (p.category === 'radio') continue; // ground gear, not on the quad
     const qty = p.category === 'motor' || p.category === 'prop' ? 4 : 1;
     if (p.weightG === undefined) missing.push(`${p.brand} ${p.model}`);
     else known += p.weightG * qty;

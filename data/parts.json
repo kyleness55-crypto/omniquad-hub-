@@ -142,17 +142,37 @@
       "verified": false
     },
     {
-      "id": "elrs-rx-current",
+      "id": "happymodel-ep1",
       "category": "receiver",
-      "brand": "Unknown",
-      "model": "ExpressLRS receiver",
+      "brand": "HappyModel",
+      "model": "EP1 ExpressLRS 2.4 GHz nano receiver",
+      "owned": true,
+      "specs": {
+        "protocol": "ExpressLRS (CRSF)",
+        "band": "2.4 GHz",
+        "chip": "SX1280",
+        "size": "nano",
+        "packetRateHz": 250
+      },
+      "notes": "Weight not confirmed (nano ELRS receivers are typically under 1 g).",
+      "source": "Kyle, 2026-11-29 (Amazon listing title)",
+      "verified": false
+    },
+    {
+      "id": "happymodel-es24tx-pro",
+      "category": "radio",
+      "brand": "HappyModel",
+      "model": "ES24TX Pro 1000 mW ELRS micro TX module",
       "owned": true,
       "specs": {
         "protocol": "ExpressLRS",
-        "packetRateHz": 250
+        "band": "2.4 GHz",
+        "maxPowerMw": 1000,
+        "moduleBay": "micro (JR lite)",
+        "usedWith": "TX12 radio"
       },
-      "notes": "Brand, band and packet rate still to confirm.",
-      "source": "Project memory",
+      "notes": "Ground gear: in the radio, not on the quad, so it isn't counted in the build weight.",
+      "source": "Kyle, 2026-11-29 (Amazon listing title)",
       "verified": false
     },
     {

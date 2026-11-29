@@ -10,7 +10,7 @@ describe('parts library', () => {
     expect(validateLibrary(L)).toEqual([]);
   });
   it('holds Kyle\'s current quad and the frame candidates', () => {
-    expect(L.parts.filter((p) => p.owned).map((p) => p.category).sort()).toEqual(['antenna', 'battery', 'camera', 'esc', 'fc', 'frame', 'motor', 'prop', 'receiver', 'vtx']);
+    expect(L.parts.filter((p) => p.owned).map((p) => p.category).sort()).toEqual(['antenna', 'battery', 'camera', 'esc', 'fc', 'frame', 'motor', 'prop', 'radio', 'receiver', 'vtx']);
     expect(L.parts.filter((p) => p.category === 'frame' && !p.owned)).toHaveLength(4);
   });
   it('catches bad entries', () => {
