@@ -41,12 +41,29 @@ export class FakeFc {
     simplified_d_gain: { scope: 'profile', value: '100' },
     motor_output_limit: { scope: 'profile', value: '92' },
     rates_type: { scope: 'rateprofile', value: 'ACTUAL' },
+    serialrx_provider: { scope: 'master', value: 'CRSF' },
+    craft_name: { scope: 'master', value: '-' },
     roll_rc_rate: { scope: 'rateprofile', value: '20' },
     roll_srate: { scope: 'rateprofile', value: '67' },
     roll_expo: { scope: 'rateprofile', value: '54' },
   };
 
+  features = new Set(['RX_SERIAL', 'OSD', 'TELEMETRY', 'ANTI_GRAVITY', 'DYNAMIC_FILTER']);
+  serial: Record<string, string> = { '20': 'serial 20 1 115200 57600 0 115200', '0': 'serial 0 2048 115200 57600 0 115200', '1': 'serial 1 64 115200 57600 0 115200' };
+  aux: Record<string, string> = { '0': 'aux 0 0 0 1700 2100 0 0', '1': 'aux 1 1 3 900 1300 0 0', '2': 'aux 2 32 2 1900 2100 0 0', '3': 'aux 3 0 0 900 900 0 0' };
+  allowed: Record<string, string> = {
+    simplified_pids_mode: 'Allowed values: OFF, RP, RPY',
+    rates_type: 'Allowed values: BETAFLIGHT, RACEFLIGHT, KISS, ACTUAL, QUICK',
+    dshot_bidir: 'Allowed values: OFF, ON',
+    serialrx_provider: 'Allowed values: NONE, SPEK1024, SPEK2048, SBUS, SUMD, SUMH, XB-B, XB-B-RJ01, IBUS, JETIEXBUS, CRSF, SRXL, CUSTOM, FPORT, SRXL2, GHST',
+    craft_name: 'String length: 1 - 16',
+  };
+
   private dumpScope(scope: string): string {
+    if (scope === 'master') {
+      const extra = [...[...this.features].map((x) => `feature ${x}`), ...Object.values(this.serial), ...Object.values(this.aux)];
+      return [...extra, ...Object.entries(this.settings).filter(([, v]) => v.scope === scope).map(([k, v]) => `set ${k} = ${v.value}`)].join('\n');
+    }
     return Object.entries(this.settings)
       .filter(([, v]) => v.scope === scope)
       .map(([k, v]) => `set ${k} = ${v.value}`)
@@ -180,6 +197,29 @@ export class FakeFc {
       if (!(set[1] in this.settings)) return out(`###ERROR IN set: INVALID NAME: ${set[1]}###`);
       this.settings[set[1]].value = set[2];
       return out(`${set[1]} set to ${set[2]}`);
+    }
+    const get = cmd.match(/^get\s+(\S+)$/);
+    if (get) {
+      const hits = Object.entries(this.settings).filter(([k]) => k.includes(get[1]));
+      if (!hits.length) return out(`###ERROR IN get: INVALID NAME: ${get[1]}###`);
+      return out(hits.map(([k, v]) => `${k} = ${v.value}\n${this.allowed[k] ?? 'Allowed range: 0 - 250'}\nDefault value: x`).join('\n\n'));
+    }
+    if (cmd === 'feature') return out(`Enabled: ${[...this.features].join(' ')}\nAvailable: RX_SERIAL OSD TELEMETRY AIRMODE ANTI_GRAVITY DYNAMIC_FILTER LED_STRIP`);
+    const feat = cmd.match(/^feature\s+(-?)(\S+)$/);
+    if (feat) {
+      if (feat[1]) this.features.delete(feat[2]);
+      else this.features.add(feat[2]);
+      return out(`Feature ${feat[2]} ${feat[1] ? 'disabled' : 'enabled'}`);
+    }
+    const ser = cmd.match(/^serial\s+(\d+)\s/);
+    if (ser) {
+      this.serial[ser[1]] = cmd;
+      return out('');
+    }
+    const aux = cmd.match(/^aux\s+(\d+)\s/);
+    if (aux) {
+      this.aux[aux[1]] = cmd;
+      return out('');
     }
     if (cmd === 'simplified_tuning apply') {
       this.sliderApplies++;

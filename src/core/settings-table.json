@@ -968,7 +968,7 @@
  },
  "rateprofile_name": {
   "scope": "rateprofile",
-  "type": "UINT8"
+  "type": "STRING"
  },
  "thr_mid": {
   "scope": "rateprofile",
@@ -1191,7 +1191,7 @@
  },
  "gps_nmea_custom_commands": {
   "scope": "master",
-  "type": "UINT8"
+  "type": "STRING"
  },
  "gps_rescue_min_start_dist": {
   "scope": "master",
@@ -1402,7 +1402,7 @@
  },
  "profile_name": {
   "scope": "profile",
-  "type": "UINT8"
+  "type": "STRING"
  },
  "dterm_lpf1_dyn_min_hz": {
   "scope": "profile",
@@ -2860,15 +2860,15 @@
  },
  "osd_profile_1_name": {
   "scope": "master",
-  "type": "UINT8"
+  "type": "STRING"
  },
  "osd_profile_2_name": {
   "scope": "master",
-  "type": "UINT8"
+  "type": "STRING"
  },
  "osd_profile_3_name": {
   "scope": "master",
-  "type": "UINT8"
+  "type": "STRING"
  },
  "osd_gps_sats_show_pdop": {
   "scope": "master",
@@ -3531,11 +3531,11 @@
  },
  "craft_name": {
   "scope": "master",
-  "type": "UINT8"
+  "type": "STRING"
  },
  "pilot_name": {
   "scope": "master",
-  "type": "UINT8"
+  "type": "STRING"
  },
  "altitude_source": {
   "scope": "master",
@@ -3562,18 +3562,18 @@
  },
  "box_user_1_name": {
   "scope": "master",
-  "type": "UINT8"
+  "type": "STRING"
  },
  "box_user_2_name": {
   "scope": "master",
-  "type": "UINT8"
+  "type": "STRING"
  },
  "box_user_3_name": {
   "scope": "master",
-  "type": "UINT8"
+  "type": "STRING"
  },
  "box_user_4_name": {
   "scope": "master",
-  "type": "UINT8"
+  "type": "STRING"
  }
 }

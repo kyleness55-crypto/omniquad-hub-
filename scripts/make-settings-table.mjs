@@ -22,7 +22,7 @@ for (const line of readFileSync(src, 'utf8').split('\n')) {
   if (!line || line.startsWith('#')) continue;
   const [name, flags, range] = line.split('\t');
   const scope = flags.includes('PROFILE_RATE_VALUE') ? 'rateprofile' : flags.includes('PROFILE_VALUE') ? 'profile' : 'master';
-  const entry = { scope, type: flags.split('|')[0] };
+  const entry = { scope, type: flags.includes('MODE_STRING') ? 'STRING' : flags.split('|')[0] };
   const mm = range?.match(/^\[(.*),(.*)\]$/);
   if (mm) {
     const min = val(mm[1]);

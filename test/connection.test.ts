@@ -155,3 +155,36 @@ describe('PID Tuning tab', () => {
     expect((await other.mgr.applyTuning(v1, { ...v1, roll_srate: '70' })).errors).toEqual([]);
   });
 });
+
+describe('settings tabs, ports and modes', () => {
+  it('reads config, features and allowed values from the FC', async () => {
+    const { mgr } = setup();
+    await mgr.connect('betaflight');
+    const c = await mgr.readConfig();
+    expect(c.values.serialrx_provider).toBe('CRSF');
+    expect(c.features.enabled).toContain('RX_SERIAL');
+    expect(c.entries.some((e) => e.key === 'serial 0')).toBe(true);
+    const m = await mgr.settingMeta(['serialrx_provider', 'craft_name']);
+    expect(m.serialrx_provider.options).toContain('CRSF');
+    expect(m.craft_name.string).toEqual({ min: 1, max: 16 });
+  });
+  it('applies checked settings and refuses bad ones', async () => {
+    const { mgr, fc } = setup();
+    await mgr.connect('betaflight');
+    expect(await mgr.applySettings({ serialrx_provider: 'sbus' })).toEqual({ applied: ['set serialrx_provider = SBUS'], errors: [] });
+    expect(fc.settings.serialrx_provider.value).toBe('SBUS');
+    expect((await mgr.applySettings({ serialrx_provider: 'WIFI' })).errors[0]).toMatch(/one of/);
+    expect((await mgr.applySettings({ craft_name: 'x'.repeat(20) })).errors[0]).toMatch(/at most 16/);
+    expect((await mgr.applySettings({ motor_output_limit: '100' })).errors[0]).toMatch(/locked/);
+  });
+  it('applies ports and modes lines but never touches AUX3 slots', async () => {
+    const { mgr, fc } = setup();
+    await mgr.connect('betaflight');
+    expect((await mgr.applyConfigLines(['aux 3 13 1 1800 2100 0 0'])).errors).toEqual([]);
+    expect(fc.aux['3']).toBe('aux 3 13 1 1800 2100 0 0');
+    expect((await mgr.applyConfigLines(['aux 2 0 0 900 900 0 0'])).errors[0]).toMatch(/camera-control/);
+    expect((await mgr.applyConfigLines(['aux 4 13 2 1800 2100 0 0'])).errors[0]).toMatch(/AUX3/);
+    expect((await mgr.applyConfigLines(['defaults'])).errors[0]).toMatch(/isn't a ports/);
+    expect(fc.aux['2']).toBe('aux 2 32 2 1900 2100 0 0');
+  });
+});

@@ -111,3 +111,62 @@ describe('tuning table', () => {
     expect(editsToLines({ p_roll: '45' }, { p_roll: '45' }, 0).lines).toEqual([]);
   });
 });
+
+import { parseGet, checkEdit, parseFeatures, ALL_TAB_SETTINGS } from '../src/core/tabs';
+import { parseSerial, serialLine, checkPorts, describeMask, parseAux, checkAuxEdits, decodeOsdPos, encodeOsdPos, FN } from '../src/core/portsmodes';
+describe('settings tabs helpers', () => {
+  it('only uses real 4.5.5 settings', () => {
+    expect(ALL_TAB_SETTINGS.filter((n) => !SETTINGS[n])).toEqual([]);
+  });
+  it('parses get output with several matches', () => {
+    const g = parseGet('failsafe_delay = 15\nAllowed range: 1 - 200\nDefault value: 15\n\nfailsafe_procedure = DROP\nAllowed values: AUTO-LAND, DROP, GPS-RESCUE\n');
+    expect(g.failsafe_delay).toMatchObject({ value: '15', min: 1, max: 200 });
+    expect(g.failsafe_procedure.options).toEqual(['AUTO-LAND', 'DROP', 'GPS-RESCUE']);
+  });
+  it('checks edits', () => {
+    expect(checkEdit('failsafe_delay', '300', { locked: false, min: 1, max: 200 }, 0).error).toMatch(/higher than 200/);
+    expect(checkEdit('failsafe_procedure', 'drop', { locked: false, options: ['AUTO-LAND', 'DROP'] }, 0).line).toBe('set failsafe_procedure = DROP');
+    expect(checkEdit('auto_profile_cell_count', '0', undefined, 0).error).toMatch(/locked/);
+    expect(checkEdit('anti_gravity_gain', '80', undefined, 1).error).toMatch(/only profile 0/);
+  });
+  it('parses features', () => {
+    expect(parseFeatures('Enabled: RX_SERIAL OSD\nAvailable: GPS LED_STRIP').enabled).toEqual(['RX_SERIAL', 'OSD']);
+  });
+});
+describe('ports', () => {
+  it('round-trips and describes serial lines', () => {
+    const p = parseSerial('serial 0 2048 115200 57600 0 115200')!;
+    expect(p.name).toBe('UART1');
+    expect(describeMask(p.mask)).toEqual(['VTX (SmartAudio)']);
+    expect(serialLine(p)).toBe('serial 0 2048 115200 57600 0 115200');
+  });
+  it('protects USB MSP and a single serial RX', () => {
+    const vcp = parseSerial('serial 20 1 115200 57600 0 115200')!;
+    const u1 = parseSerial('serial 0 64 115200 57600 0 115200')!;
+    const u2 = parseSerial('serial 1 64 115200 57600 0 115200')!;
+    expect(checkPorts([{ ...vcp, mask: 0 }])[0]).toMatch(/USB VCP must keep MSP/);
+    expect(checkPorts([vcp, u1, u2])[0]).toMatch(/Only one port/);
+    expect(checkPorts([vcp, { ...u1, mask: FN.BLACKBOX | FN.VTX_SMARTAUDIO }])[0]).toMatch(/only one peripherals/);
+  });
+});
+describe('modes', () => {
+  it('locks AUX3 and checks ranges', () => {
+    const cur = ['aux 0 0 0 1700 2100 0 0', 'aux 2 32 2 1900 2100 0 0', 'aux 3 0 0 900 900 0 0'].map((l) => parseAux(l)!);
+    const r = checkAuxEdits(cur, [
+      { ...cur[0], start: 1800 },
+      { ...cur[1], start: 1500 },
+      { ...cur[2], modeId: 13, channel: 2, start: 1800, end: 2100 },
+    ]);
+    expect(r.lines).toEqual(['aux 0 0 0 1800 2100 0 0']);
+    expect(r.errors).toHaveLength(2);
+    expect(checkAuxEdits(cur, [{ ...cur[0], start: 1710 }]).errors[0]).toMatch(/steps of 25/);
+  });
+});
+describe('osd positions', () => {
+  it('decodes and encodes 4.5 positions', () => {
+    const v = encodeOsdPos(12, 10, true);
+    expect(decodeOsdPos(v)).toEqual({ x: 12, y: 10, visible: true });
+    expect(decodeOsdPos(encodeOsdPos(40, 3, false))).toEqual({ x: 40, y: 3, visible: false });
+    expect(encodeOsdPos(1, 1, true, 0x1000) & 0x1000).toBe(0x1000);
+  });
+});

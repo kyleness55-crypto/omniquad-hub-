@@ -3,10 +3,13 @@ import { checkIdentity, IdentityReport, USB_ONLY_VOLTS, parseStatus } from './id
 import { MSP, decodeMspV1, encodeMspV1, MspFrame, parseBatteryState, BatteryState, batteryStillSettling } from './msp';
 import { FOURWAY, encodeFourWay } from './fourway';
 import { pickFcPort, PortInfo } from './ports';
-import { checkCommand, PolicyContext, PolicyResult } from './policy';
+import { checkAuxAgainstCurrent, checkCommand, PolicyContext, PolicyResult, PROTECTED_AUX_CHANNEL } from './policy';
 import { Receiver, Transport } from './transport';
 import { backupFileName, backupHeader } from './backup';
 import { editsToLines, valuesFromDumps } from './tuning';
+import { DiffEntry, parseDiff } from './diff';
+import { SettingMeta, checkEdit, parseFeatures, parseGet, settingValues } from './tabs';
+import { parseAux } from './portsmodes';
 
 /** How long to wait for the battery reading to settle after a reboot: up to SETTLE_TRIES x SETTLE_STEP_MS. */
 const SETTLE_TRIES = 12;
@@ -46,6 +49,9 @@ export class UnsavedChangesError extends Error {}
 export class ConnectionManager {
   mode: Mode | 'disconnected' = 'disconnected';
   identity?: IdentityReport;
+  /** What `get` told us about each setting (allowed values, ranges), per connection. */
+  private metaCache: Record<string, SettingMeta> = {};
+  private configCache?: { entries: DiffEntry[]; features: { enabled: string[]; available: string[] } };
   /** Set when a `set` (or other change) has been sent but not saved. */
   unsaved = false;
   private transport?: Transport;
@@ -107,6 +113,7 @@ export class ConnectionManager {
     }
     const output = await this.cli.run(line);
     if (cmd === 'set' && /=/.test(line)) this.unsaved = true;
+    if (!['get', 'dump', 'diff', 'status', 'version', 'help', 'tasks', 'sd_info', 'feature'].includes(cmd) || (cmd === 'feature' && line.trim().split(/\s+/).length > 1)) this.configCache = undefined;
     if (cmd === 'profile') {
       const m = line.match(/^profile\s+(\d+)/i);
       if (m && this.identity) this.identity.profile = Number(m[1]);
@@ -141,6 +148,74 @@ export class ConnectionManager {
       applied.push(line);
     }
     if (check.needsSliderApply) this.unsaved = true;
+    return { applied, errors: [] };
+  }
+
+  /** Full current config (master + active PID profile + rate profile) and features. Cached until something changes. */
+  async readConfig(fresh = false): Promise<{ entries: DiffEntry[]; values: Record<string, string>; features: { enabled: string[]; available: string[] }; activeProfile: number }> {
+    if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
+    if (fresh || !this.configCache) {
+      const master = await this.cli.run('dump master', 15000);
+      const profile = await this.cli.run('dump profile', 10000);
+      const rates = await this.cli.run('dump rates', 10000);
+      const features = parseFeatures(await this.cli.run('feature'));
+      const entries = [master, profile, rates].flatMap((d) => parseDiff(d).entries);
+      this.configCache = { entries, features };
+    }
+    const { entries, features } = this.configCache;
+    return { entries, values: settingValues(entries), features, activeProfile: this.identity?.profile ?? -1 };
+  }
+
+  /** Allowed values / ranges for settings, straight from the FC (`get`). */
+  async settingMeta(names: string[]): Promise<Record<string, SettingMeta>> {
+    if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
+    for (const n of names) {
+      if (this.metaCache[n]) continue;
+      Object.assign(this.metaCache, parseGet(await this.cli.run(`get ${n}`)));
+      if (!this.metaCache[n]) this.metaCache[n] = { locked: false, value: undefined };
+    }
+    return Object.fromEntries(names.map((n) => [n, this.metaCache[n]]));
+  }
+
+  /** Apply edited settings from a settings tab (not saved). All checks happen before anything is sent. */
+  async applySettings(edits: Record<string, string>): Promise<{ applied: string[]; errors: string[] }> {
+    const cfg = await this.readConfig();
+    const meta = await this.settingMeta(Object.keys(edits));
+    const lines: string[] = [];
+    const errors: string[] = [];
+    for (const [name, value] of Object.entries(edits)) {
+      if (cfg.values[name] === String(value).trim()) continue;
+      const r = checkEdit(name, String(value), meta[name], this.identity?.profile ?? -1);
+      if (r.error) errors.push(r.error);
+      else if (r.line) lines.push(r.line);
+    }
+    if (errors.length) return { applied: [], errors };
+    return this.sendLines(lines, false);
+  }
+
+  /** Apply serial / aux / feature lines the user confirmed in the app. */
+  async applyConfigLines(lines: string[]): Promise<{ applied: string[]; errors: string[] }> {
+    const cfg = await this.readConfig();
+    const aux3 = new Set(cfg.entries.map((e) => parseAux(e.line)).filter((a): a is NonNullable<typeof a> => !!a && a.end > a.start && a.channel === PROTECTED_AUX_CHANNEL).map((a) => a.slot));
+    for (const l of lines) {
+      if (!/^(serial|aux|feature)\s/.test(l)) return { applied: [], errors: [`"${l}" isn't a ports, modes or features change.`] };
+      const a = checkAuxAgainstCurrent(l, aux3);
+      if (a.verdict === 'deny') return { applied: [], errors: [a.reason] };
+    }
+    return this.sendLines(lines, true);
+  }
+
+  private async sendLines(lines: string[], confirmed: boolean): Promise<{ applied: string[]; errors: string[] }> {
+    const applied: string[] = [];
+    for (const line of lines) {
+      const r = await this.runCommand(line, { confirmed });
+      if (r.policy.verdict === 'deny') return { applied, errors: [r.policy.reason] };
+      if (r.output === undefined) return { applied, errors: [`"${line}" needs a confirm.`] };
+      if (/(###ERROR|Invalid|not found|out of range|Parse error)/i.test(r.output)) return { applied, errors: [`The FC rejected "${line}": ${r.output.trim()}`] };
+      applied.push(line);
+      this.unsaved = true;
+    }
+    if (applied.length) this.configCache = undefined;
     return { applied, errors: [] };
   }
 
@@ -183,6 +258,8 @@ export class ConnectionManager {
   }
 
   private async startBetaflight(): Promise<ConnectResult> {
+    this.metaCache = {};
+    this.configCache = undefined;
     const t = this.transport!;
     this.cli = new CliSession(t);
     try {
