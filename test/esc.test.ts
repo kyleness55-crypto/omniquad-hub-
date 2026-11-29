@@ -22,15 +22,17 @@ function setup(escCount = 4) {
 describe('ESC settings (Bluejay)', () => {
   it('parses a Bluejay settings block like ESC Configurator', () => {
     const e = parseEscSettings(0, Uint8Array.from(bluejayBlock()));
-    expect(e).toMatchObject({ firmware: 'Bluejay', version: '0.21', layout: 'J-H-70', mcu: 'EFM8B21', layoutRevision: 209 });
+    expect(e).toMatchObject({ firmware: 'Bluejay', version: '0.21', layout: 'J-H-70', mcu: 'EFM8B21', layoutRevision: 208, known: true });
     const get = (n: string) => e.settings.find((s) => s.name === n)?.text;
     expect(get('COMMUTATION_TIMING')).toBe('22.5° (MediumHigh)');
     expect(get('DEMAG_COMPENSATION')).toBe('High');
-    expect(get('PWM_FREQUENCY')).toBe('24kHz');
-    expect(get('TEMPERATURE_PROTECTION')).toBe('140 °C');
+    expect(get('TEMPERATURE_PROTECTION')).toBe('140 C');
     expect(get('MOTOR_DIRECTION')).toBe('Normal');
     expect(get('STARTUP_POWER_MAX')).toBe('1048');
-    expect(e.settings.some((s) => s.name === 'DITHERING')).toBe(false);
+    expect(get('RPM_POWER_SLOPE')).toBe('9x');
+    // Bluejay 0.21 (layout 208): same list as ESC Configurator, no PWM, dithering or startup beep settings
+    expect(e.settings.map((s) => s.name)).toEqual(['STARTUP_POWER_MIN', 'STARTUP_POWER_MAX', 'TEMPERATURE_PROTECTION', 'COMMUTATION_TIMING', 'DEMAG_COMPENSATION', 'RPM_POWER_SLOPE', 'BEEP_STRENGTH', 'BEACON_STRENGTH', 'BEACON_DELAY', 'BRAKE_ON_STOP', 'BRAKING_STRENGTH', 'POWER_RATING', 'FORCE_EDT_ARM', 'MOTOR_DIRECTION', 'LED_CONTROL']);
+    expect(e.settings.find((s) => s.name === 'MOTOR_DIRECTION')!.editable).toBe(false);
   });
 
   it('reads the init reply', () => {
@@ -51,7 +53,7 @@ describe('ESC settings (Bluejay)', () => {
     expect(mismatchedSettings([a, b])).toEqual([]);
     const c = bluejayBlock();
     c[0x15] = 3;
-    expect(mismatchedSettings([a, parseEscSettings(2, Uint8Array.from(c))])).toEqual(['Motor timing']);
+    expect(mismatchedSettings([a, parseEscSettings(2, Uint8Array.from(c))])).toEqual(['Motor Timing']);
   });
 
   it('reads all 4 ESCs over 4-way without writing anything', async () => {
@@ -114,5 +116,59 @@ describe('song editor', () => {
     expect(rtttlToMelody('no colons').errors[0]).toMatch(/3 parts/);
     expect(rtttlToMelody('T:b=100,o=5,d=8:c,zz').errors[0]).toMatch(/isn't a note/);
     expect(rtttlToMelody('T:b=25,o=5,d=1:' + Array(40).fill('c').join(',')).errors.join(' ')).toMatch(/too long/);
+  });
+});
+
+describe('writing ESC settings', () => {
+  it('plans only the edited bytes and refuses locked or bad values', async () => {
+    const { planEscWrite } = await import('../src/core/esc');
+    const info = parseEscSettings(0, Uint8Array.from(bluejayBlock()));
+    const p = planEscWrite(info, { COMMUTATION_TIMING: 3, STARTUP_POWER_MAX: 1100, MOTOR_DIRECTION: 2, POWER_RATING: 1, BEACON_DELAY: 9 });
+    expect(p.changes).toEqual(['ESC 1: Motor Timing 22.5° (MediumHigh) → 15° (Medium)', 'ESC 1: Maximum Startup Power (Protection) 1048 → 1100']);
+    expect(p.errors.join(' ')).toMatch(/Motor Direction is locked/);
+    expect(p.errors.join(' ')).toMatch(/keep 2S\+/);
+    expect(p.errors.join(' ')).toMatch(/Beacon Delay can't be 9/);
+    const diff = p.newBytes.map((b, i) => (b !== p.oldBytes[i] ? i : -1)).filter((i) => i >= 0);
+    expect(diff).toEqual([0x07, 0x15]);
+    expect(p.newBytes[0x07]).toBe(25);
+  });
+
+  it('writes, reads back and only touches the settings page', async () => {
+    const { planEscWrite } = await import('../src/core/esc');
+    const { fc, mgr } = setup();
+    await mgr.connect('esc');
+    const escs = await mgr.readEscs();
+    const plans = escs.map((e) => planEscWrite(e.info!, { TEMPERATURE_PROTECTION: 6 }, 'Rise:b=160,o=5,d=8:c,e,g,4c6'));
+    const r = await mgr.writeEscs(plans);
+    expect(r.every((x) => x.ok)).toBe(true);
+    expect(r[0].info!.settings.find((s) => s.name === 'TEMPERATURE_PROTECTION')!.text).toBe('130 C');
+    expect(r[2].info!.melody!.rtttl).toBe('ESC3:b=160,o=5,d=8:c,e,g,4c6');
+    expect(fc.escEeprom[1][0x0b]).toBe(2); // direction untouched
+    const allowed: number[] = [FOURWAY.DeviceInitFlash, FOURWAY.DeviceRead, FOURWAY.DevicePageErase, FOURWAY.DeviceWrite];
+    expect(fc.fourWayCmds.every((c) => allowed.includes(c))).toBe(true);
+  });
+
+  it('puts the old settings back when the ESC does not keep the new ones', async () => {
+    const { planEscWrite } = await import('../src/core/esc');
+    const fc = new FakeFc({ escWriteFails: 1 });
+    const mgr = new ConnectionManager({ listPorts: async () => fc.listPorts(), openPort: async () => fc.transport(), sleep: async () => fc.tick(), now: () => new Date(), saveBackup: async (n) => n, profileSettings: PROFILE_SETTINGS });
+    await mgr.connect('esc');
+    const [e] = await mgr.readEscs();
+    const before = fc.escEeprom[0].slice();
+    const [r] = await mgr.writeEscs([planEscWrite(e.info!, { COMMUTATION_TIMING: 2 })]);
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/old ones were put back/);
+    expect(fc.escEeprom[0]).toEqual(before);
+  });
+
+  it('refuses when the ESC changed since it was read', async () => {
+    const { planEscWrite } = await import('../src/core/esc');
+    const { fc, mgr } = setup();
+    await mgr.connect('esc');
+    const [e] = await mgr.readEscs();
+    fc.escEeprom[0][0x1b] = 99;
+    const [r] = await mgr.writeEscs([planEscWrite(e.info!, { COMMUTATION_TIMING: 2 })]);
+    expect(r.error).toMatch(/Read again/);
+    expect(fc.escEeprom[0][0x15]).toBe(4);
   });
 });

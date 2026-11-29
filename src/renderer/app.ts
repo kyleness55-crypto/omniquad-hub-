@@ -58,6 +58,8 @@ interface Window {
       applyOsd(items: Array<{ name: string; x: number; y: number; visible: boolean }>): Promise<ApplyResult>;
       sdInfo(): Promise<string>;
       readEscs(): Promise<EscReadResult>;
+      planEsc(edits: EscEdit[]): Promise<{ changes: string[]; errors: string[] }>;
+      writeEsc(edits: EscEdit[]): Promise<{ ok: boolean; errors: string[]; message?: string; backup?: string; escs?: EscInfoRow[]; mismatches?: string[] }>;
       checkMelody(rtttl: string): Promise<{ ok: boolean; used: number; noteCount: number; errors: string[] }>;
       melodyPresets(): Promise<Array<{ name: string; rtttl: string }>>;
       liveStart(): Promise<{ ok: boolean; message?: string; state: AppState }>;
@@ -176,46 +178,117 @@ function setupTab(): string {
       <button id="open-backups">Open backups folder</button></div>`;
 }
 
-interface EscSettingRow { name: string; label: string; raw: number; text: string }
-interface EscInfoRow { index: number; firmware: string; version?: string; layout: string; mcu: string; layoutRevision: number; settings: EscSettingRow[]; melody?: { bytes: number[]; rtttl: string; waitMs: number } }
+interface EscSettingRow { name: string; label: string; group: string; individual: boolean; type: 'enum' | 'bool' | 'number'; raw: number; shown: number; text: string; editable: boolean; lockReason?: string; options?: Array<{ value: number; label: string }>; min?: number; max?: number; step?: number; hidden?: boolean }
+interface EscInfoRow { index: number; firmware: string; version?: string; layout: string; mcu: string; layoutRevision: number; known: boolean; settings: EscSettingRow[]; melody?: { bytes: number[]; rtttl: string; waitMs: number } }
 interface EscReadResult { escs: Array<{ index: number; info?: EscInfoRow; error?: string }>; mismatches: string[] }
+interface EscEdit { index: number; settings: Record<string, number>; song?: string }
 let escRead: EscReadResult | undefined;
 let escReading = false;
+let escWriting = false;
+let escMsg: { kind: 'ok' | 'warn' | 'stop'; text: string } | undefined;
+/** Common edits (all ESCs) and per-ESC edits, in Configurator's shown units. */
+let escCommon: Record<string, number> = {};
+let escInd: Record<number, Record<string, number>> = {};
+
+function escControl(s: EscSettingRow, value: number, attrs: string): string {
+  const dis = s.editable && !escWriting ? '' : 'disabled';
+  if (s.type === 'number') return `<input type="number" class="num esc-in" ${attrs} min="${s.min ?? 0}" max="${s.max ?? 255}" step="${s.step ?? 1}" value="${value}" ${dis}>`;
+  const opts = s.options ?? [];
+  const known = opts.some((o) => o.value === value);
+  return `<select class="esc-in" ${attrs} ${dis}>${known ? '' : `<option value="${value}" selected>Unknown (${value})</option>`}${opts.map((o) => `<option value="${o.value}" ${o.value === value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
+}
+
+function escInfos(): EscInfoRow[] {
+  return escRead?.escs.flatMap((e) => (e.info ? [e.info] : [])) ?? [];
+}
 
 function escTab(): string {
   if (!(state.mode === 'esc' && lastResult?.ok && lastResult.mode === 'esc')) {
     escRead = undefined;
+    escCommon = {};
+    escInd = {};
     return `<h2>ESC</h2><div class="card"><p>Pick <b>ESC</b> mode at the top and connect (props off, battery in). The FC hands control to the ESCs until it reboots, so the app handles that switch for you.</p>
     <p class="muted">Then press <b>Read settings</b>, like in ESC Configurator. Reading never changes anything on the ESCs.</p></div>`;
   }
+  const infos = escInfos();
+  const pending = escPendingCount();
   const head = `<h2>ESC</h2><div class="card"><p>Found <b>${lastResult.escCount}</b> ESCs. Battery at ${lastResult.battery?.voltage.toFixed(2)} V.</p>
-    <button id="esc-read" ${escReading ? 'disabled' : ''}>${escReading ? 'Reading…' : escRead ? 'Read again' : 'Read settings'}</button>
-    <span class="muted">Read only. Changing ESC settings or flashing will always ask you first.</span></div>`;
+    <div class="row"><button id="esc-read" ${escReading || escWriting ? 'disabled' : ''}>${escReading ? 'Reading…' : escRead ? 'Read settings' : 'Read settings'}</button>
+    ${infos.length ? `<button id="esc-write" class="primary" ${pending && !escWriting ? '' : 'disabled'}>${escWriting ? 'Writing…' : `Write settings${pending ? ` (${pending})` : ''}`}</button>
+    <button id="esc-undo" ${pending && !escWriting ? '' : 'disabled'}>Undo edits</button>` : ''}</div>
+    <p class="muted small-text">Same as ESC Configurator: Read, change, then Write. Write saves a backup of all ESCs first, asks you to confirm, and reads them back to check.</p>
+    ${escMsg ? `<div class="problem ${escMsg.kind === 'ok' ? 'info' : escMsg.kind}">${esc(escMsg.text)}</div>` : ''}</div>`;
   if (!escRead) return head;
-  const infos = escRead.escs.flatMap((e) => (e.info ? [e.info] : []));
   const errors = escRead.escs.filter((e) => e.error).map((e) => `<div class="problem warn">${esc(e.error!)}</div>`).join('');
-  const mism = escRead.mismatches.length
-    ? `<div class="problem warn">These settings are not the same on every ESC: ${esc(escRead.mismatches.join(', '))}. ESC Configurator would show them in red.</div>`
-    : infos.length > 1 ? '<p class="ok">All ESCs match (motor direction is allowed to differ).</p>' : '';
   const first = infos[0];
-  let table = '';
-  if (first) {
-    const cols = infos.map((e) => `<th>ESC ${e.index + 1}</th>`).join('');
-    const rows = [
-      `<tr><td>Firmware</td>${infos.map((e) => `<td>${esc(`${e.firmware} ${e.version ?? ''}`)}</td>`).join('')}</tr>`,
-      `<tr><td>Layout</td>${infos.map((e) => `<td>${esc(e.layout)}</td>`).join('')}</tr>`,
-      `<tr><td>Chip</td>${infos.map((e) => `<td>${esc(e.mcu)}</td>`).join('')}</tr>`,
-      ...first.settings.map((s) => {
-        const cells = infos.map((e) => e.settings.find((x) => x.name === s.name));
-        const differs = s.name !== 'MOTOR_DIRECTION' && new Set(cells.map((c) => c?.raw)).size > 1;
-        return `<tr${differs ? ' class="differs"' : ''}><td>${esc(s.label)}</td>${cells.map((c) => `<td>${esc(c?.text ?? '-')}</td>`).join('')}</tr>`;
-      }),
-    ].join('');
-    table = `<div class="card"><h3>Settings</h3><table class="esc-table"><tr><th></th>${cols}</tr>${rows}</table>
-      <p class="muted">Your rules: leave motor direction as it is. Temperature protection 140 °C is the recommended setting for this ESC.</p></div>`;
-  }
-  const songs = infos.length ? songCard(infos) : '';
-  return head + errors + mism + table + songs;
+  if (!first) return head + errors;
+  const unknown = infos.filter((e) => !e.known);
+  const unk = unknown.length ? `<div class="problem warn">${unknown.map((e) => `ESC ${e.index + 1}: ${esc(e.firmware)} ${esc(e.version ?? '')} (layout ${e.layoutRevision})`).join(', ')}: the app doesn't know these settings, so they're read-only.</div>` : '';
+  const mism = escRead.mismatches.length
+    ? `<div class="problem warn">Not the same on every ESC: ${esc(escRead.mismatches.join(', '))} (red below). Picking a value sets it on all ESCs.</div>`
+    : '';
+  const info = `<div class="card"><table class="esc-table"><tr><th></th>${infos.map((e) => `<th>ESC ${e.index + 1}</th>`).join('')}</tr>
+    <tr><td>Firmware</td>${infos.map((e) => `<td>${esc(`${e.firmware} ${e.version ?? ''}`)}</td>`).join('')}</tr>
+    <tr><td>Layout</td>${infos.map((e) => `<td>${esc(e.layout)}</td>`).join('')}</tr>
+    <tr><td>Chip</td>${infos.map((e) => `<td>${esc(e.mcu)}</td>`).join('')}</tr></table></div>`;
+  // Common settings, grouped like Configurator
+  const common = first.settings.filter((s) => !s.individual);
+  const groups = [...new Set(common.map((s) => s.group))];
+  const pwmDyn = (escCommon.PWM_FREQUENCY ?? first.settings.find((s) => s.name === 'PWM_FREQUENCY')?.shown) === 0;
+  const commonHtml = groups
+    .map((g) => {
+      const rows = common
+        .filter((s) => s.group === g && (!s.hidden || pwmDyn))
+        .map((s) => {
+          const vals = infos.map((e) => e.settings.find((x) => x.name === s.name)?.shown);
+          const differs = new Set(vals).size > 1;
+          const edited = s.name in escCommon;
+          const v = escCommon[s.name] ?? s.shown;
+          return `<tr class="${differs && !edited ? 'differs' : ''}${edited ? ' changed' : ''}"><td>${esc(s.label)}${s.lockReason ? ' 🔒' : ''}</td><td>${escControl(s, v, `data-common="${s.name}"`)}</td>
+            <td class="muted small-text">${differs && !edited ? esc(infos.map((e, k) => `ESC ${e.index + 1}: ${e.settings.find((x) => x.name === s.name)?.text}`).join(', ')) : ''}</td></tr>`;
+        })
+        .join('');
+      return rows ? `<h4>${esc(g)}</h4><table class="kv tunekv">${rows}</table>` : '';
+    })
+    .join('');
+  const ind = first.settings.filter((s) => s.individual);
+  const indHtml = `<table class="esc-table"><tr><th></th>${infos.map((e) => `<th>ESC ${e.index + 1}</th>`).join('')}</tr>${ind
+    .map((s) => `<tr><td>${esc(s.label)}${s.lockReason ? ' 🔒' : ''}</td>${infos
+      .map((e) => {
+        const es = e.settings.find((x) => x.name === s.name)!;
+        const v = escInd[e.index]?.[s.name] ?? es.shown;
+        return `<td${escInd[e.index] && s.name in escInd[e.index] ? ' class="changed"' : ''}>${escControl(es, v, `data-ind="${s.name}" data-esc="${e.index}"`)}</td>`;
+      })
+      .join('')}</tr>`)
+    .join('')}</table>${ind.some((s) => s.lockReason) ? `<p class="muted small-text">${esc(ind.find((s) => s.lockReason)!.lockReason!)}</p>` : ''}`;
+  const settingsCard = `<div class="card"><h3>Common settings</h3><p class="muted small-text">Applied to every ESC, like ESC Configurator.</p>${commonHtml}</div>
+    <div class="card"><h3>Individual settings</h3>${indHtml}</div>`;
+  const songs = songCard(infos);
+  return head + errors + unk + mism + info + settingsCard + songs;
+}
+
+function escOrigSong(e: EscInfoRow | undefined): string {
+  return e?.melody?.rtttl && !/:\s*$/.test(e.melody.rtttl) ? e.melody.rtttl : '';
+}
+
+/** Edits per ESC, only what differs from what was read. */
+function escEdits(): EscEdit[] {
+  return escInfos()
+    .filter((e) => e.known)
+    .map((e) => {
+      const settings: Record<string, number> = {};
+      for (const [n, v] of Object.entries(escCommon)) if (e.settings.find((x) => x.name === n)?.shown !== v) settings[n] = v;
+      for (const [n, v] of Object.entries(escInd[e.index] ?? {})) if (e.settings.find((x) => x.name === n)?.shown !== v) settings[n] = v;
+      const song = escSongs[e.index];
+      const edit: EscEdit = { index: e.index, settings };
+      if (song !== undefined && song.trim() !== escOrigSong(e)) edit.song = song;
+      return edit;
+    })
+    .filter((e) => Object.keys(e.settings).length || e.song !== undefined);
+}
+
+function escPendingCount(): number {
+  return escEdits().reduce((n, e) => n + Object.keys(e.settings).length + (e.song !== undefined ? 1 : 0), 0);
 }
 
 let escSongs: string[] = [];
@@ -241,7 +314,7 @@ function songCard(infos: EscInfoRow[]): string {
     <div class="row"><label>Start from: <select id="song-preset"><option value="">Pick a ready-made song…</option>${presets.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('')}</select></label>
     <label><input type="checkbox" id="song-same" ${songSame ? 'checked' : ''}> Same song on all ESCs</label></div>
     ${rows}
-    <p><button disabled title="Arrives after you test reading on your quad">Send songs to ESCs</button> <span class="muted small-text">Sending comes in the next update, after you try Read on your quad. It will always ask you first.</span></p></div>`;
+    <p class="muted small-text">Song changes are sent with <b>Write settings</b> at the top, together with any other changes.</p></div>`;
 }
 
 async function checkSongs() {
@@ -273,6 +346,14 @@ function wireEsc() {
       if (songSame) escSongs = escSongs.map(() => ta.value);
       else escSongs[i] = ta.value;
       checkSongs();
+      const n = escPendingCount();
+      const w = document.getElementById('esc-write') as HTMLButtonElement | null;
+      if (w) {
+        w.disabled = !n;
+        w.textContent = `Write settings${n ? ` (${n})` : ''}`;
+      }
+      const u = document.getElementById('esc-undo') as HTMLButtonElement | null;
+      if (u) u.disabled = !n;
     }),
   );
   document.getElementById('song-preset')?.addEventListener('change', (ev) => {
@@ -297,12 +378,63 @@ function wireEsc() {
     }),
   );
   if (document.querySelector('textarea.song')) checkSongs();
+  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('.esc-in').forEach((el) =>
+    el.addEventListener('change', () => {
+      const v = Number(el.value);
+      if (el.dataset.common) escCommon[el.dataset.common] = v;
+      else if (el.dataset.ind) (escInd[Number(el.dataset.esc)] ??= {})[el.dataset.ind] = v;
+      escMsg = undefined;
+      render();
+    }),
+  );
+  document.getElementById('esc-undo')?.addEventListener('click', () => {
+    escCommon = {};
+    escInd = {};
+    escSongs = [];
+    escMsg = undefined;
+    render();
+  });
+  document.getElementById('esc-write')?.addEventListener('click', async () => {
+    const edits = escEdits();
+    const plan = await window.omni.planEsc(edits);
+    if (plan.errors.length) {
+      escMsg = { kind: 'stop', text: plan.errors.join(' ') };
+      render();
+      return;
+    }
+    if (!plan.changes.length) {
+      escMsg = { kind: 'ok', text: 'Nothing to change.' };
+      render();
+      return;
+    }
+    if (!confirm(`Write these changes to the ESCs?\n\n${plan.changes.join('\n')}\n\nA backup of all ESCs is saved first. Props off, and don't unplug the battery while it writes.`)) return;
+    escWriting = true;
+    render();
+    try {
+      const r = await window.omni.writeEsc(edits);
+      if (r.escs) escRead = { escs: r.escs.map((info) => ({ index: info.index, info })), mismatches: r.mismatches ?? [] };
+      escCommon = {};
+      escInd = {};
+      escSongs = [];
+      escMsg = r.ok
+        ? { kind: 'ok', text: `${r.message ?? 'Written and checked.'}${r.backup ? ` Backup saved: ${r.backup}` : ''}` }
+        : { kind: 'stop', text: r.errors.join(' ') + (r.backup ? ` Backup of the old settings: ${r.backup}` : '') };
+    } catch (err) {
+      escMsg = { kind: 'stop', text: String((err as Error)?.message ?? err) };
+    } finally {
+      escWriting = false;
+      render();
+    }
+  });
   document.getElementById('esc-read')?.addEventListener('click', async () => {
     escReading = true;
+    escMsg = undefined;
     render();
     try {
       escRead = await window.omni.readEscs();
       escSongs = [];
+      escCommon = {};
+      escInd = {};
     } catch (err) {
       escRead = { escs: [{ index: 0, error: String((err as Error)?.message ?? err) }], mismatches: [] };
     } finally {

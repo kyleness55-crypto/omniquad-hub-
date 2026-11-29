@@ -1,4 +1,4 @@
-import { MELODY_PRESETS, mismatchedSettings, rtttlToMelody } from '../core/esc';
+import { EscInfo, MELODY_PRESETS, mismatchedSettings, planEscWrite, rtttlToMelody } from '../core/esc';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -195,8 +195,36 @@ ipcMain.handle('esc:checkMelody', (_e, rtttl: string) => {
   return { ok: r.ok, used: r.used, noteCount: r.noteCount, errors: r.errors };
 });
 ipcMain.handle('esc:presets', () => MELODY_PRESETS);
+let lastEscs: EscInfo[] = [];
+type EscEdit = { index: number; settings: Record<string, number>; song?: string };
+const planAll = (edits: EscEdit[]) =>
+  edits.map((e) => {
+    const info = lastEscs.find((x) => x.index === e.index);
+    return info ? planEscWrite(info, e.settings ?? {}, e.song) : { index: e.index, oldBytes: [], newBytes: [], changes: [], errors: [`ESC ${e.index + 1} hasn't been read yet.`] };
+  });
+ipcMain.handle('esc:plan', (_e, edits: EscEdit[]) => {
+  const plans = planAll(edits);
+  return { changes: plans.flatMap((p) => p.changes), errors: plans.flatMap((p) => p.errors) };
+});
+ipcMain.handle('esc:write', async (_e, edits: EscEdit[]) => {
+  const plans = planAll(edits);
+  const errors = plans.flatMap((p) => p.errors);
+  if (errors.length) return { ok: false, errors, results: [] };
+  const todo = plans.filter((p) => p.changes.length);
+  if (!todo.length) return { ok: true, errors: [], results: [], message: 'Nothing to change.' };
+  // Backup of every ESC as read, before touching anything.
+  const backup = await store.saveEscBackup(new Date(), lastEscs.map((x) => ({ index: x.index, raw: x.raw, firmware: x.firmware, version: x.version, layout: x.layout })));
+  const results = await conn.writeEscs(todo);
+  for (const r of results) {
+    if (r.info) lastEscs = lastEscs.map((x) => (x.index === r.index ? r.info! : x));
+  }
+  const changed = todo.filter((p) => results.find((r) => r.index === p.index)?.ok).flatMap((p) => p.changes);
+  await journal('esc', `ESC settings written: ${changed.join('; ') || 'none'}${results.some((r) => !r.ok) ? ' (some failed)' : ''}`, path.basename(backup));
+  return { ok: results.every((r) => r.ok), errors: results.filter((r) => !r.ok).map((r) => r.error ?? `ESC ${r.index + 1} failed`), results, backup, escs: lastEscs, mismatches: mismatchedSettings(lastEscs) };
+});
 ipcMain.handle('esc:read', async () => {
   const escs = await conn.readEscs();
+  lastEscs = escs.flatMap((e) => (e.info ? [e.info] : []));
   const infos = escs.flatMap((e) => (e.info ? [e.info] : []));
   const fw = infos[0] ? `${infos[0].firmware} ${infos[0].version ?? ''}`.trim() : 'unknown firmware';
   await journal('esc', `Read ${infos.length} of ${escs.length} ESCs (${fw})`);

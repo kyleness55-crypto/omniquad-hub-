@@ -1,8 +1,9 @@
 /**
  * ESC tab: reading BLHeli_S / Bluejay settings over the 4-way interface, like esc-configurator.
- * Layout and option labels from esc-configurator (src/sources/Bluejay). Read-only for now:
- * nothing here writes to an ESC.
+ * Settings, options and labels come from esc-configurator (src/sources/Bluejay), per layout revision.
  */
+
+import { BLUEJAY_LAYOUTS } from './bluejay-layouts';
 
 /** SiLabs (BLHeli_S / Bluejay) ESCs keep their settings at this flash address. */
 export const SILABS_EEPROM_OFFSET = 0x1a00;
@@ -24,46 +25,55 @@ export function parseInitFlash(params: Uint8Array): EscChip {
   return { signature, input: params[2] ?? 0, interfaceMode, silabs: interfaceMode === 0 || interfaceMode === 1 };
 }
 
-interface FieldDef {
+/** One setting as ESC Configurator defines it for a Bluejay layout revision (see bluejay-layouts.ts). */
+export interface BluejayField {
   name: string;
   offset: number;
+  type: 'enum' | 'bool' | 'number';
   label: string;
-  /** value -> label; numbers are shown as they are when missing. */
-  options?: Record<number, string>;
-  bool?: boolean;
-  /** Turn the raw byte into the number Configurator shows. */
-  show?: (raw: number) => string;
+  group: string;
+  /** Per-ESC setting (Configurator's "Individual" box) rather than common to all. */
+  individual: boolean;
+  options?: Array<{ value: number; label: string }>;
+  /** Number settings: allowed range and step, in what Configurator shows. */
+  min?: number;
+  max?: number;
+  step?: number;
+  /** shown = raw x factor + offsetDisplay (e.g. startup power). */
+  factor?: number;
+  offsetDisplay?: number;
+  precision?: number;
+  /** Only shown when PWM frequency is Dynamic. */
+  onlyIfPwmDynamic?: boolean;
 }
 
-const ONOFF = { bool: true };
+export interface BluejayLayout {
+  fields: BluejayField[];
+  defaults: Record<string, number | number[]>;
+}
 
-/** The Bluejay settings ESC Configurator shows, in its order. */
-export const BLUEJAY_FIELDS: FieldDef[] = [
-  { name: 'COMMUTATION_TIMING', offset: 0x15, label: 'Motor timing', options: { 1: '0° (Low)', 2: '7.5° (MediumLow)', 3: '15° (Medium)', 4: '22.5° (MediumHigh)', 5: '30° (High)' } },
-  { name: 'DEMAG_COMPENSATION', offset: 0x1f, label: 'Demag compensation', options: { 1: 'Off', 2: 'Low', 3: 'High' } },
-  { name: 'MOTOR_DIRECTION', offset: 0x0b, label: 'Motor direction', options: { 1: 'Normal', 2: 'Reversed', 3: 'Forward/Reverse (3D)', 4: 'Forward/Reverse (3D) Reversed' } },
-  { name: 'PWM_FREQUENCY', offset: 0x0a, label: 'PWM frequency', options: { 24: '24kHz', 48: '48kHz', 96: '96kHz', 0: 'Dynamic' } },
-  { name: 'TEMPERATURE_PROTECTION', offset: 0x23, label: 'Temperature protection', options: { 0: 'Disabled', 1: '80 °C', 2: '90 °C', 3: '100 °C', 4: '110 °C', 5: '120 °C', 6: '130 °C', 7: '140 °C' } },
-  { name: 'RPM_POWER_SLOPE', offset: 0x09, label: 'Rampup power', options: { 0: 'Off', 1: '1x (more protection)', 2: '2x', 3: '3x', 4: '4x', 5: '5x', 6: '6x', 7: '7x', 8: '8x', 9: '9x', 10: '10x', 11: '11x', 12: '12x', 13: '13x (less protection)' } },
-  { name: 'STARTUP_POWER_MIN', offset: 0x04, label: 'Minimum startup power', show: (r) => String(Math.round(1000 + (r * 1000) / 2047)) },
-  { name: 'STARTUP_POWER_MAX', offset: 0x07, label: 'Maximum startup power', show: (r) => String(1000 + r * 4) },
-  { name: 'BRAKE_ON_STOP', offset: 0x27, label: 'Brake on stop', show: (r) => (r ? `On (${r})` : 'Off') },
-  { name: 'BRAKING_STRENGTH', offset: 0x10, label: 'Braking strength' },
-  { name: 'STARTUP_BEEP', offset: 0x05, label: 'Startup beep', ...ONOFF },
-  { name: 'DITHERING', offset: 0x06, label: 'Dithering', ...ONOFF },
-  { name: 'BEEP_STRENGTH', offset: 0x1b, label: 'Beep strength (0-255)' },
-  { name: 'BEACON_STRENGTH', offset: 0x1c, label: 'Beacon strength (0-255)' },
-  { name: 'BEACON_DELAY', offset: 0x1d, label: 'Beacon delay', options: { 1: '1 minute', 2: '2 minutes', 3: '5 minutes', 4: '10 minutes', 5: 'Infinite' } },
-  { name: 'POWER_RATING', offset: 0x29, label: 'Power rating', options: { 1: '1S', 2: '2S+' } },
-  { name: 'FORCE_EDT_ARM', offset: 0x2a, label: 'Force EDT arming', ...ONOFF },
-  { name: 'LED_CONTROL', offset: 0x28, label: 'LED', options: { 0: 'Off', 3: 'Blue', 12: 'Green', 48: 'Red', 15: 'Cyan', 51: 'Magenta', 60: 'Yellow', 63: 'White' } },
-];
+/** Settings the app won't change, with the reason shown next to them. */
+export const LOCKED_ESC: Record<string, string> = {
+  MOTOR_DIRECTION: 'Locked by your rules (directions are set to match motor_output_reordering).',
+};
 
 export interface EscSetting {
   name: string;
   label: string;
+  group: string;
+  individual: boolean;
+  type: 'enum' | 'bool' | 'number';
   raw: number;
+  /** What Configurator shows (number after its display factor). */
+  shown: number;
   text: string;
+  editable: boolean;
+  lockReason?: string;
+  options?: Array<{ value: number; label: string }>;
+  min?: number;
+  max?: number;
+  step?: number;
+  hidden?: boolean;
 }
 
 export interface EscInfo {
@@ -74,11 +84,13 @@ export interface EscInfo {
   /** e.g. 'J-H-70' (the ESC's pin layout name). */
   layout: string;
   mcu: string;
-  /** Full layout revision, for the settings layout version. */
+  /** Settings layout revision (Bluejay 0.21 = 208). */
   layoutRevision: number;
+  /** False when the app doesn't know this layout revision: shown read-only. */
+  known: boolean;
   settings: EscSetting[];
   melody?: { bytes: number[]; rtttl: string; waitMs: number };
-  /** Raw settings block, kept so a later write can change only what Kyle edits. */
+  /** Raw settings block, kept so a write changes only what Kyle edits. */
   raw: number[];
 }
 
@@ -96,12 +108,30 @@ export function isBluejayName(name: string): boolean {
   return /^Bluejay/i.test(name);
 }
 
+export function layoutFor(rev: number): BluejayLayout | undefined {
+  return BLUEJAY_LAYOUTS[String(rev)];
+}
+
+/** raw byte -> number Configurator shows. */
+export function toShown(f: BluejayField, raw: number): number {
+  if (!f.factor) return raw;
+  const p = Math.pow(10, f.precision ?? 0);
+  return Math.round((raw * f.factor + (f.offsetDisplay ?? 0)) * p) / p;
+}
+
+/** number Configurator shows -> raw byte. */
+export function fromShown(f: BluejayField, shown: number): number {
+  if (!f.factor) return shown;
+  return Math.round((shown - (f.offsetDisplay ?? 0)) / f.factor);
+}
+
 /** Parse a settings block read from SILABS_EEPROM_OFFSET. */
 export function parseEscSettings(index: number, b: Uint8Array): EscInfo {
   const name = text16(b, 0x60);
   const bluejay = isBluejayName(name);
   const main = b[0x00];
   const sub = b[0x01];
+  const lay = bluejay ? layoutFor(b[0x02]) : undefined;
   const info: EscInfo = {
     index,
     firmware: bluejay ? 'Bluejay' : name || 'BLHeli_S',
@@ -109,35 +139,43 @@ export function parseEscSettings(index: number, b: Uint8Array): EscInfo {
     layout: text16(b, 0x40).replace(/_/g, '-'),
     mcu: text16(b, 0x50).replace(/^.*\$/, ''),
     layoutRevision: b[0x02],
+    known: !!lay,
     settings: [],
     raw: Array.from(b),
   };
-  if (!bluejay) return info;
-  for (const f of BLUEJAY_FIELDS) {
-    if (f.name === 'DITHERING' && info.layoutRevision >= 208) continue; // removed in newer Bluejay
+  if (!lay) return info;
+  const pwmDynamic = lay.fields.some((f) => f.name === 'PWM_FREQUENCY') && b[0x0a] === 0;
+  for (const f of lay.fields) {
     const raw = b[f.offset];
-    let t: string;
-    if (f.options) t = f.options[raw] ?? `Unknown (${raw})`;
-    else if (f.bool) t = raw ? 'On' : 'Off';
-    else if (f.show) t = f.show(raw);
-    else t = String(raw);
-    info.settings.push({ name: f.name, label: f.label, raw, text: t });
+    const shown = toShown(f, raw);
+    let text: string;
+    if (f.type === 'enum') text = f.options?.find((o) => o.value === raw)?.label ?? `Unknown (${raw})`;
+    else if (f.type === 'bool') text = raw ? 'On' : 'Off';
+    else text = String(shown);
+    const lockReason = LOCKED_ESC[f.name];
+    info.settings.push({
+      name: f.name, label: f.label, group: f.group, individual: f.individual, type: f.type, raw, shown, text,
+      editable: !lockReason, lockReason,
+      options: f.type === 'bool' ? [{ value: 0, label: 'Off' }, { value: 1, label: 'On' }] : f.options,
+      min: f.min, max: f.max, step: f.step,
+      hidden: f.onlyIfPwmDynamic && !pwmDynamic,
+    });
   }
-  if (b.length >= 0xf2) {
+  if (b.length >= 0xf0) {
     const bytes = Array.from(b.slice(0x70, 0xf0));
-    info.melody = { bytes, rtttl: melodyToRtttl(bytes, `ESC${index + 1}`), waitMs: (b[0xf0] << 8) | b[0xf1] };
+    info.melody = { bytes, rtttl: melodyToRtttl(bytes, `ESC${index + 1}`), waitMs: b.length >= 0xf2 ? (b[0xf0] << 8) | b[0xf1] : 0 };
   }
   return info;
 }
 
-/** Settings that differ between ESCs, so the tab can flag a mismatch like Configurator does. */
+/** Common settings that differ between ESCs (Configurator shows these in red). Individual ones may differ. */
 export function mismatchedSettings(escs: EscInfo[]): string[] {
   if (escs.length < 2) return [];
   const out: string[] = [];
-  for (const f of BLUEJAY_FIELDS) {
-    if (f.name === 'MOTOR_DIRECTION') continue; // directions differ per motor on purpose
-    const vals = new Set(escs.map((e) => e.settings.find((s) => s.name === f.name)?.raw));
-    if (vals.size > 1) out.push(f.label);
+  for (const s of escs[0].settings) {
+    if (s.individual) continue;
+    const vals = new Set(escs.map((e) => e.settings.find((x) => x.name === s.name)?.raw));
+    if (vals.size > 1) out.push(s.label);
   }
   return out;
 }
@@ -295,3 +333,98 @@ export const MELODY_PRESETS: Array<{ name: string; rtttl: string }> = [
   { name: 'Quick chirp', rtttl: 'Chirp:b=225,o=6,d=16:c,e,g' },
   { name: 'Countdown', rtttl: 'Count:b=125,o=5,d=8:c,p,c,p,c,p,2g' },
 ];
+
+// ---------------- Planning a write ----------------
+
+export const SILABS_PAGE_SIZE = 512;
+
+export interface EscWritePlan {
+  index: number;
+  oldBytes: number[];
+  newBytes: number[];
+  /** Plain words, e.g. "ESC 1: Motor timing 22.5° (MediumHigh) → 15° (Medium)". */
+  changes: string[];
+  errors: string[];
+}
+
+/**
+ * Turn edits into the new settings block for one ESC. Only editable Bluejay settings and the melody
+ * can change; every other byte is kept exactly as read.
+ */
+export function planEscWrite(info: EscInfo, edits: Record<string, number>, song?: string): EscWritePlan {
+  const plan: EscWritePlan = { index: info.index, oldBytes: info.raw.slice(), newBytes: info.raw.slice(), changes: [], errors: [] };
+  const who = `ESC ${info.index + 1}`;
+  if (info.firmware !== 'Bluejay') {
+    plan.errors.push(`${who} isn't running Bluejay, so the app won't change it.`);
+    return plan;
+  }
+  if (info.raw.length !== BLUEJAY_LAYOUT_SIZE) {
+    plan.errors.push(`${who}: the settings read back with the wrong size. Read again.`);
+    return plan;
+  }
+  if (!info.known) {
+    plan.errors.push(`${who}: the app doesn't know Bluejay settings layout ${info.layoutRevision} yet, so it won't change it.`);
+    return plan;
+  }
+  const lay = layoutFor(info.layoutRevision)!;
+  for (const [name, value] of Object.entries(edits)) {
+    const f = lay.fields.find((x) => x.name === name);
+    const s = info.settings.find((x) => x.name === name);
+    if (!f || !s) {
+      plan.errors.push(`${who}: ${name} isn't a setting on this firmware.`);
+      continue;
+    }
+    if (!s.editable) {
+      plan.errors.push(`${who}: ${s.label} is locked. ${s.lockReason ?? ''}`.trim());
+      continue;
+    }
+    const v = Number(value);
+    if (!Number.isFinite(v)) {
+      plan.errors.push(`${who}: ${s.label} must be a number.`);
+      continue;
+    }
+    let raw: number;
+    if (f.type === 'number') {
+      if (v < (f.min ?? 0) || v > (f.max ?? 255)) {
+        plan.errors.push(`${who}: ${s.label} must be ${f.min}-${f.max}.`);
+        continue;
+      }
+      raw = fromShown(f, v);
+      if (raw < 0 || raw > 255) {
+        plan.errors.push(`${who}: ${s.label} is out of range.`);
+        continue;
+      }
+    } else {
+      raw = v;
+      if (!s.options?.some((o) => o.value === v)) {
+        plan.errors.push(`${who}: ${s.label} can't be ${v}.`);
+        continue;
+      }
+    }
+    if (name === 'POWER_RATING' && raw === 1) {
+      plan.errors.push(`${who}: ESC Power Rating 1S is only for 1S quads. Yours is 6S: keep 2S+.`);
+      continue;
+    }
+    if (raw === s.raw) continue;
+    plan.newBytes[f.offset] = raw;
+    const label = (r: number) => (f.type === 'number' ? String(toShown(f, r)) : s.options?.find((o) => o.value === r)?.label ?? String(r));
+    plan.changes.push(`${who}: ${s.label} ${label(s.raw)} → ${label(raw)}`);
+  }
+  if (song !== undefined) {
+    const old = melodyToRtttl(info.raw.slice(0x70, 0xf0), 'x').split(':')[2] ?? '';
+    if (song.trim() === '') {
+      if (old) {
+        for (let i = 0x70; i < 0xf0; i++) plan.newBytes[i] = 0;
+        plan.changes.push(`${who}: startup song removed (default beeps)`);
+      }
+    } else {
+      const m = rtttlToMelody(song);
+      if (!m.ok) plan.errors.push(`${who} song: ${m.errors.join(' ')}`);
+      else if (m.bytes.some((b, i) => b !== info.raw[0x70 + i])) {
+        m.bytes.forEach((b, i) => (plan.newBytes[0x70 + i] = b));
+        plan.changes.push(`${who}: startup song → ${song.trim()}`);
+      }
+    }
+  }
+  return plan;
+}

@@ -2,7 +2,7 @@ import { CliSession } from './cli';
 import { checkIdentity, IdentityReport, USB_ONLY_VOLTS, parseStatus } from './identity';
 import { MSP, decodeMspV1, encodeMspV1, MspFrame, parseBatteryState, BatteryState, batteryStillSettling, parseRc, activeBoxIds } from './msp';
 import { FOURWAY, FOURWAY_ACK_OK, decodeFourWay, encodeFourWay, FourWayReply } from './fourway';
-import { BLUEJAY_LAYOUT_SIZE, EscInfo, SILABS_EEPROM_OFFSET, parseEscSettings, parseInitFlash } from './esc';
+import { BLUEJAY_LAYOUT_SIZE, EscInfo, EscWritePlan, SILABS_EEPROM_OFFSET, SILABS_PAGE_SIZE, parseEscSettings, parseInitFlash } from './esc';
 import { pickFcPort, PortInfo } from './ports';
 import { checkAuxAgainstCurrent, checkCommand, PolicyContext, PolicyResult, PROTECTED_AUX_CHANNEL } from './policy';
 import { Receiver, Transport } from './transport';
@@ -353,6 +353,63 @@ export class ConnectionManager {
           out.push({ index: i, info: parseEscSettings(i, block.params) });
         } catch (e) {
           out.push({ index: i, error: `ESC ${i + 1} didn't answer: ${(e as Error).message}` });
+        }
+      }
+    } finally {
+      rx.dispose();
+    }
+    return out;
+  }
+
+  /**
+   * Write planned settings blocks, like esc-configurator's writeSettings for SiLabs:
+   * init, check the ESC still holds what we read, erase the settings page, write, read back and compare.
+   * If the read-back doesn't match, the old block is written back.
+   */
+  async writeEscs(plans: EscWritePlan[]): Promise<Array<{ index: number; ok: boolean; error?: string; info?: EscInfo }>> {
+    if (this.mode !== 'esc' || !this.transport) throw new Error('Switch to ESC mode first.');
+    const out: Array<{ index: number; ok: boolean; error?: string; info?: EscInfo }> = [];
+    const rx = new Receiver(this.transport);
+    const same = (a: ArrayLike<number>, b: ArrayLike<number>) => a.length === b.length && Array.from(a).every((x, i) => x === b[i]);
+    const page = SILABS_EEPROM_OFFSET / SILABS_PAGE_SIZE;
+    try {
+      for (const plan of plans) {
+        const i = plan.index;
+        if (plan.errors.length) {
+          out.push({ index: i, ok: false, error: plan.errors.join(' ') });
+          continue;
+        }
+        if (plan.newBytes.length !== BLUEJAY_LAYOUT_SIZE || same(plan.newBytes, plan.oldBytes)) {
+          out.push({ index: i, ok: true });
+          continue;
+        }
+        try {
+          const chip = parseInitFlash((await this.fourWay(rx, FOURWAY.DeviceInitFlash, [i], 0, 5)).params);
+          if (!chip.silabs) throw new Error('not a BLHeli_S/Bluejay chip');
+          const now = (await this.fourWay(rx, FOURWAY.DeviceRead, [BLUEJAY_LAYOUT_SIZE], SILABS_EEPROM_OFFSET)).params;
+          if (!same(now, plan.oldBytes)) {
+            out.push({ index: i, ok: false, error: `ESC ${i + 1} changed since it was read. Nothing written: press Read again first.` });
+            continue;
+          }
+          await this.fourWay(rx, FOURWAY.DevicePageErase, [page], 0);
+          await this.fourWay(rx, FOURWAY.DeviceWrite, plan.newBytes, SILABS_EEPROM_OFFSET);
+          const back = (await this.fourWay(rx, FOURWAY.DeviceRead, [BLUEJAY_LAYOUT_SIZE], SILABS_EEPROM_OFFSET)).params;
+          if (!same(back, plan.newBytes)) {
+            await this.fourWay(rx, FOURWAY.DevicePageErase, [page], 0);
+            await this.fourWay(rx, FOURWAY.DeviceWrite, plan.oldBytes, SILABS_EEPROM_OFFSET);
+            const restored = (await this.fourWay(rx, FOURWAY.DeviceRead, [BLUEJAY_LAYOUT_SIZE], SILABS_EEPROM_OFFSET)).params;
+            out.push({
+              index: i,
+              ok: false,
+              error: same(restored, plan.oldBytes)
+                ? `ESC ${i + 1} didn't keep the new settings, so the old ones were put back.`
+                : `ESC ${i + 1} didn't keep the new settings and the old ones couldn't be put back. Don't fly: restore it from the ESC backup.`,
+            });
+            continue;
+          }
+          out.push({ index: i, ok: true, info: parseEscSettings(i, back) });
+        } catch (e) {
+          out.push({ index: i, ok: false, error: `ESC ${i + 1}: ${(e as Error).message}. Read again to check it, and restore from the ESC backup if needed.` });
         }
       }
     } finally {

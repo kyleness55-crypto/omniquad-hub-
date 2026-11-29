@@ -5,7 +5,7 @@
  *   journal.jsonl
  * Parts come from the bundled data/parts.json.
  */
-import { appendFile, copyFile, mkdir, open, readFile, readdir, stat } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { compareDiffs, changesToCli, parseDiff, Change } from '../core/diff';
 import { JournalEntry, parseJournal, serializeEntry } from '../core/journal';
@@ -63,6 +63,17 @@ export class Store {
       out.push({ name, size: s.size, at: s.mtime.toISOString() });
     }
     return out.sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  // ---- ESC backups (raw settings blocks before any write) ----
+  async saveEscBackup(at: Date, escs: Array<{ index: number; raw: number[]; firmware: string; version?: string; layout: string }>): Promise<string> {
+    const dir = path.join(this.root, 'esc-backups');
+    await mkdir(dir, { recursive: true });
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const name = `esc_${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}_${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}.json`;
+    const file = path.join(dir, name);
+    await writeFile(file, JSON.stringify({ savedAt: at.toISOString(), escs }, null, 1), 'utf8');
+    return file;
   }
 
   // ---- journal ----

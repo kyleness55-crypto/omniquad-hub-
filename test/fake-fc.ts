@@ -16,6 +16,8 @@ export interface FakeFcOptions {
   stuckAfterEscExit?: boolean;
   /** After each boot, this many battery reads report INIT (0S, half voltage) like a real FC does. */
   bootReads?: number;
+  /** ESC ignores writes (to test verify + restore). */
+  escWriteFails?: number;
 }
 
 /** Simulates enough of a Betaflight 4.5 FC to test connect / identity / mode switching. */
@@ -270,6 +272,15 @@ export class FakeFc {
       this.escTarget = target;
       if (target >= (this.opts.escCount ?? 4)) ack = 0x04; // ACK_I_INVALID_CHANNEL
       else params = [0xb2, 0xe8, 0x00, 0x01]; // EFM8BB21 signature, SiLabs bootloader mode
+    } else if (bytes[1] === FOURWAY.DevicePageErase) {
+      const mem = this.escEeprom[this.escTarget];
+      if (bytes[5] === 0x1a00 / 512 && mem) mem.fill(0xff);
+    } else if (bytes[1] === FOURWAY.DeviceWrite) {
+      const addr = (bytes[2] << 8) | bytes[3];
+      const n = bytes[4] === 0 ? 256 : bytes[4];
+      const mem = this.escEeprom[this.escTarget];
+      const data = (this.opts.escWriteFails ?? 0) > 0 && this.opts.escWriteFails!-- > 0 ? [] : Array.from(bytes.slice(5, 5 + n));
+      data.forEach((v, i) => (mem[addr - 0x1a00 + i] = v));
     } else if (bytes[1] === FOURWAY.DeviceRead) {
       const addr = (bytes[2] << 8) | bytes[3];
       const n = bytes[5] === 0 ? 256 : bytes[5];
@@ -291,7 +302,7 @@ function reply(cmd: number, payload: Uint8Array): Uint8Array {
 /** A Bluejay 0.21 settings block like Kyle's AERO SELFIE ESC (J-H-70, 24kHz, 22.5°, demag high, 140 °C). */
 export function bluejayBlock(direction = 1): number[] {
   const b = new Array(0xff).fill(0xff);
-  Object.assign(b, { 0: 0, 1: 21, 2: 209, 4: 51, 5: 1, 6: 0, 7: 12, 9: 9, 10: 24, 11: direction, 16: 255, 21: 4, 27: 40, 28: 80, 29: 4, 31: 3, 35: 7, 39: 0, 40: 0, 41: 2, 42: 0 });
+  Object.assign(b, { 0: 0, 1: 21, 2: 208, 4: 51, 5: 1, 6: 0, 7: 12, 9: 9, 10: 24, 11: direction, 16: 255, 21: 4, 27: 40, 28: 80, 29: 4, 31: 3, 35: 7, 39: 0, 40: 0, 41: 2, 42: 0 });
   const put = (off: number, s: string) => { for (let i = 0; i < 16; i++) b[off + i] = i < s.length ? s.charCodeAt(i) : 0x20; };
   put(0x40, '#J_H_70#');
   put(0x50, '#BLHELI$EFM8B21#');

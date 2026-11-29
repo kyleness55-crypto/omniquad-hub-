@@ -13,7 +13,9 @@ export const FOURWAY = {
   InterfaceExit: 0x34,
   DeviceReset: 0x35,
   DeviceInitFlash: 0x37,
+  DevicePageErase: 0x39,
   DeviceRead: 0x3a,
+  DeviceWrite: 0x3b,
   DeviceReadEEprom: 0x3d,
   InterfaceSetMode: 0x3f,
 } as const;
