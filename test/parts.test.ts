@@ -35,11 +35,13 @@ describe('reading sizes from names', () => {
 });
 
 describe('fit checks', () => {
-  const mine = ['ae-2207-v2-1960kv', 'gemfan-51499-tri', 'speedybee-f405-v4-fc', 'speedybee-60a-4in1', 'runcam-robin-3'].map(get);
-  it('Kyle\'s parts fit the Mark5, nano camera needs an adapter', () => {
+  const mine = ['ae-2207-v2-1960kv', 'gemfan-51499-tri', 'speedybee-f405-v4-fc', 'aero-selfie-60a-4in1', 'runcam-robin-3'].map(get);
+  it('Kyle\'s parts fit the Mark5; camera adapter and ESC mount to check', () => {
     const r = checkFit(get('geprc-mark5-standard'), mine);
     expect(r.filter((i) => i.level === 'no')).toEqual([]);
-    expect(r.find((i) => i.level === 'check')?.message).toMatch(/14 mm camera in a 19 mm mount needs an adapter/);
+    const checks = r.filter((i) => i.level === 'check').map((i) => i.message);
+    expect(checks.some((m) => /14 mm camera in a 19 mm mount needs an adapter/.test(m))).toBe(true);
+    expect(checks.some((m) => /AERO SELFIE.*stack mount unknown/.test(m))).toBe(true);
   });
   it('flags a camera that is too wide', () => {
     const big: Part = { ...get('runcam-robin-3'), specs: { widthMm: 28 } };
