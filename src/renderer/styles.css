@@ -92,3 +92,10 @@ button.primary { background: var(--accent); color: #111; font-weight: 700; borde
 .ports select { max-width: 150px; }
 .rangebar { position: relative; width: 160px; height: 10px; background: var(--panel2); border-radius: 5px; }
 .rangebar span { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 5px; }
+
+/* ESC tab */
+.esc-table { border-collapse: collapse; width: 100%; }
+.esc-table th, .esc-table td { padding: 4px 10px; border-bottom: 1px solid var(--line, #333); text-align: left; }
+.esc-table tr.differs td { color: #ff6b6b; font-weight: 600; }
+.melody { margin: 6px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.melody code { font-size: 12px; word-break: break-all; }

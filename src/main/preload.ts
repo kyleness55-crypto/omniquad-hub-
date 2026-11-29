@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('omni', {
   applyMap: (map: string) => ipcRenderer.invoke('cfg:applyMap', map),
   applyOsd: (items: unknown[]) => ipcRenderer.invoke('cfg:applyOsd', items),
   sdInfo: () => ipcRenderer.invoke('cfg:sdInfo'),
+  readEscs: () => ipcRenderer.invoke('esc:read'),
   backups: () => ipcRenderer.invoke('lib:backups'),
   readBackup: (name: string) => ipcRenderer.invoke('lib:readBackup', name),
   compare: (older: string, newer: string) => ipcRenderer.invoke('lib:compare', older, newer),

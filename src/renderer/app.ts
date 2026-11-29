@@ -57,6 +57,7 @@ interface Window {
       applyMap(map: string): Promise<ApplyResult>;
       applyOsd(items: Array<{ name: string; x: number; y: number; visible: boolean }>): Promise<ApplyResult>;
       sdInfo(): Promise<string>;
+      readEscs(): Promise<EscReadResult>;
       backups(): Promise<BackupInfo[]>;
       readBackup(name: string): Promise<string>;
       compare(older: string, newer: string): Promise<{ changes: Change[]; cli: string }>;
@@ -170,14 +171,104 @@ function setupTab(): string {
       <button id="open-backups">Open backups folder</button></div>`;
 }
 
+interface EscSettingRow { name: string; label: string; raw: number; text: string }
+interface EscInfoRow { index: number; firmware: string; version?: string; layout: string; mcu: string; layoutRevision: number; settings: EscSettingRow[]; melody?: { bytes: number[]; rtttl: string; waitMs: number } }
+interface EscReadResult { escs: Array<{ index: number; info?: EscInfoRow; error?: string }>; mismatches: string[] }
+let escRead: EscReadResult | undefined;
+let escReading = false;
+
 function escTab(): string {
-  if (state.mode === 'esc' && lastResult?.ok && lastResult.mode === 'esc') {
-    return `<h2>ESC</h2><div class="card"><h3>ESC mode active</h3>
-      <p>Found <b>${lastResult.escCount}</b> ESCs. Battery at ${lastResult.battery?.voltage.toFixed(2)} V.</p>
-      <p class="muted">Reading firmware, settings and startup songs arrives in phase 5. Switch back to Betaflight mode when done: the app reboots the FC for you.</p></div>`;
+  if (!(state.mode === 'esc' && lastResult?.ok && lastResult.mode === 'esc')) {
+    escRead = undefined;
+    return `<h2>ESC</h2><div class="card"><p>Pick <b>ESC</b> mode at the top and connect (props off, battery in). The FC hands control to the ESCs until it reboots, so the app handles that switch for you.</p>
+    <p class="muted">Then press <b>Read settings</b>, like in ESC Configurator. Reading never changes anything on the ESCs.</p></div>`;
   }
-  return `<h2>ESC</h2><div class="card"><p>Pick <b>ESC</b> mode at the top and connect (props off, battery in). The FC hands control to the ESCs until it reboots, so the app handles that switch for you.</p>
-    <p class="muted">Firmware read, settings and startup songs arrive in phase 5.</p></div>`;
+  const head = `<h2>ESC</h2><div class="card"><p>Found <b>${lastResult.escCount}</b> ESCs. Battery at ${lastResult.battery?.voltage.toFixed(2)} V.</p>
+    <button id="esc-read" ${escReading ? 'disabled' : ''}>${escReading ? 'Reading…' : escRead ? 'Read again' : 'Read settings'}</button>
+    <span class="muted">Read only. Changing ESC settings or flashing will always ask you first.</span></div>`;
+  if (!escRead) return head;
+  const infos = escRead.escs.flatMap((e) => (e.info ? [e.info] : []));
+  const errors = escRead.escs.filter((e) => e.error).map((e) => `<div class="problem warn">${esc(e.error!)}</div>`).join('');
+  const mism = escRead.mismatches.length
+    ? `<div class="problem warn">These settings are not the same on every ESC: ${esc(escRead.mismatches.join(', '))}. ESC Configurator would show them in red.</div>`
+    : infos.length > 1 ? '<p class="ok">All ESCs match (motor direction is allowed to differ).</p>' : '';
+  const first = infos[0];
+  let table = '';
+  if (first) {
+    const cols = infos.map((e) => `<th>ESC ${e.index + 1}</th>`).join('');
+    const rows = [
+      `<tr><td>Firmware</td>${infos.map((e) => `<td>${esc(`${e.firmware} ${e.version ?? ''}`)}</td>`).join('')}</tr>`,
+      `<tr><td>Layout</td>${infos.map((e) => `<td>${esc(e.layout)}</td>`).join('')}</tr>`,
+      `<tr><td>Chip</td>${infos.map((e) => `<td>${esc(e.mcu)}</td>`).join('')}</tr>`,
+      ...first.settings.map((s) => {
+        const cells = infos.map((e) => e.settings.find((x) => x.name === s.name));
+        const differs = s.name !== 'MOTOR_DIRECTION' && new Set(cells.map((c) => c?.raw)).size > 1;
+        return `<tr${differs ? ' class="differs"' : ''}><td>${esc(s.label)}</td>${cells.map((c) => `<td>${esc(c?.text ?? '-')}</td>`).join('')}</tr>`;
+      }),
+    ].join('');
+    table = `<div class="card"><h3>Settings</h3><table class="esc-table"><tr><th></th>${cols}</tr>${rows}</table>
+      <p class="muted">Your rules: leave motor direction as it is. Temperature protection 140 °C is the recommended setting for this ESC.</p></div>`;
+  }
+  const songs = infos.length
+    ? `<div class="card"><h3>Startup songs</h3><p class="muted">What each ESC plays when you plug the battery in. Play only uses your PC speaker, the motors don't move.</p>
+      ${infos.map((e) => {
+        const r = e.melody?.rtttl ?? '';
+        const empty = !r || /:\s*$/.test(r);
+        return `<div class="melody"><b>ESC ${e.index + 1}</b> ${empty ? '<span class="muted">No song (default beeps)</span>' : `<code>${esc(r)}</code> <button class="melody-play" data-rtttl="${esc(r)}">Play</button>`}</div>`;
+      }).join('')}
+      <p class="muted">Editing songs comes next, and writing them to the ESCs will ask you first.</p></div>`
+    : '';
+  return head + errors + mism + table + songs;
+}
+
+function wireEsc() {
+  document.getElementById('esc-read')?.addEventListener('click', async () => {
+    escReading = true;
+    render();
+    try {
+      escRead = await window.omni.readEscs();
+    } catch (err) {
+      escRead = { escs: [{ index: 0, error: String((err as Error)?.message ?? err) }], mismatches: [] };
+    } finally {
+      escReading = false;
+      render();
+    }
+  });
+  document.querySelectorAll<HTMLButtonElement>('.melody-play').forEach((b) => b.addEventListener('click', () => playRtttl(b.dataset.rtttl ?? '')));
+}
+
+let audio: AudioContext | undefined;
+/** Plays an RTTTL tune on the PC speaker (square wave, like an ESC). */
+function playRtttl(rtttl: string) {
+  const [, defs = '', body = ''] = rtttl.split(':');
+  const d: Record<string, number> = { d: 4, o: 6, b: 63 };
+  for (const kv of defs.split(',')) {
+    const [k, v] = kv.split('=');
+    if (k && v) d[k.trim()] = Number(v);
+  }
+  const whole = (60 / d.b) * 4;
+  audio = audio ?? new AudioContext();
+  let t = audio.currentTime + 0.05;
+  const names = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
+  for (const raw of body.split(',')) {
+    const m = raw.trim().toLowerCase().match(/^(\d*)([a-gp]#?)(\.?)(\d?)(\.?)$/);
+    if (!m) continue;
+    let len = whole / Number(m[1] || d.d);
+    if (m[3] || m[5]) len *= 1.5;
+    if (m[2] !== 'p') {
+      const oct = Number(m[4] || d.o);
+      const freq = 261.63 * Math.pow(2, (names.indexOf(m[2]) + (oct - 4) * 12) / 12);
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.type = 'square';
+      osc.frequency.value = freq;
+      gain.gain.value = 0.05;
+      osc.connect(gain).connect(audio.destination);
+      osc.start(t);
+      osc.stop(t + len * 0.95);
+    }
+    t += len;
+  }
 }
 
 function cliTab(): string {
@@ -226,6 +317,7 @@ function render() {
   const html = tab.id === 'setup' ? setupTab() : tab.id === 'esc' ? escTab() : tab.id === 'cli' ? cliTab() : placeholder(tab.label, tab.phase);
   $('content').innerHTML = html;
   document.getElementById('open-backups')?.addEventListener('click', () => window.omni.openBackups());
+  wireEsc();
   const send = document.getElementById('cli-send');
   const input = document.getElementById('cli-line') as HTMLInputElement | null;
   if (send && input) {

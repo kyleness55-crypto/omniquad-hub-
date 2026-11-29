@@ -29,6 +29,11 @@ export class FakeFc {
 
   private initReadsLeft: number;
   sliderApplies = 0;
+  /** 4-way commands the app sent, to check that nothing writes to an ESC. */
+  fourWayCmds: number[] = [];
+  private escTarget = 0;
+  /** Each ESC's settings block (from 0x1A00). */
+  escEeprom: number[][] = [0, 1, 2, 3].map((i) => bluejayBlock(i === 1 || i === 2 ? 2 : 1));
   /** A few real 4.5.5 defaults (Kyle's quad), enough for the PID Tuning tab. */
   settings: Record<string, { scope: 'master' | 'profile' | 'rateprofile'; value: string }> = {
     gyro_lpf1_static_hz: { scope: 'master', value: '250' },
@@ -243,7 +248,21 @@ export class FakeFc {
       this.state = this.opts.stuckAfterEscExit ? 'gone' : 'msp';
       return;
     }
-    const frame = new Uint8Array([0x2e, bytes[1], bytes[2], bytes[3], 1, 0, 0]);
+    this.fourWayCmds.push(bytes[1]);
+    let params: number[] = [0];
+    let ack = 0;
+    if (bytes[1] === FOURWAY.DeviceInitFlash) {
+      const target = bytes[5];
+      this.escTarget = target;
+      if (target >= (this.opts.escCount ?? 4)) ack = 0x04; // ACK_I_INVALID_CHANNEL
+      else params = [0xb2, 0xe8, 0x00, 0x01]; // EFM8BB21 signature, SiLabs bootloader mode
+    } else if (bytes[1] === FOURWAY.DeviceRead) {
+      const addr = (bytes[2] << 8) | bytes[3];
+      const n = bytes[5] === 0 ? 256 : bytes[5];
+      const mem = this.escEeprom[this.escTarget] ?? [];
+      params = Array.from({ length: n }, (_, i) => mem[addr - 0x1a00 + i] ?? 0xff);
+    }
+    const frame = new Uint8Array([0x2e, bytes[1], bytes[2], bytes[3], params.length & 0xff, ...params, ack]);
     const crc = crc16Xmodem(frame);
     this.send(new Uint8Array([...frame, crc >> 8, crc & 0xff]));
   }
@@ -253,4 +272,19 @@ function reply(cmd: number, payload: Uint8Array): Uint8Array {
   const req = encodeMspV1(cmd, payload);
   req[2] = 0x3e; // '>'
   return req;
+}
+
+/** A Bluejay 0.21 settings block like Kyle's AERO SELFIE ESC (J-H-70, 24kHz, 22.5°, demag high, 140 °C). */
+export function bluejayBlock(direction = 1): number[] {
+  const b = new Array(0xff).fill(0xff);
+  Object.assign(b, { 0: 0, 1: 21, 2: 209, 4: 51, 5: 1, 6: 0, 7: 12, 9: 9, 10: 24, 11: direction, 16: 255, 21: 4, 27: 40, 28: 80, 29: 4, 31: 3, 35: 7, 39: 0, 40: 0, 41: 2, 42: 0 });
+  const put = (off: number, s: string) => { for (let i = 0; i < 16; i++) b[off + i] = i < s.length ? s.charCodeAt(i) : 0x20; };
+  put(0x40, '#J_H_70#');
+  put(0x50, '#BLHELI$EFM8B21#');
+  put(0x60, 'Bluejay');
+  // A short melody: bpm 125, octave 5, duration 4, then (temp4, temp3) pairs, then zeros.
+  const mel = [0, 125, 5, 4, 200, 60, 200, 45, 0, 0];
+  for (let i = 0; i < 128; i++) b[0x70 + i] = mel[i] ?? 0;
+  b[0xf0] = 0; b[0xf1] = 0;
+  return b;
 }

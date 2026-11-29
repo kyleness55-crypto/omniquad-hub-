@@ -1,0 +1,73 @@
+import { describe, it, expect } from 'vitest';
+import { ConnectionManager } from '../src/core/connection';
+import { PROFILE_SETTINGS } from '../src/core/settings';
+import { melodyToRtttl, mismatchedSettings, parseEscSettings, parseInitFlash } from '../src/core/esc';
+import { FOURWAY } from '../src/core/fourway';
+import { FakeFc, bluejayBlock } from './fake-fc';
+
+function setup(escCount = 4) {
+  const fc = new FakeFc({ escCount });
+  const mgr = new ConnectionManager({
+    listPorts: async () => fc.listPorts(),
+    openPort: async () => fc.transport(),
+    sleep: async () => fc.tick(),
+    now: () => new Date(2026, 10, 29, 17, 0),
+    saveBackup: async (n) => n,
+    profileSettings: PROFILE_SETTINGS,
+    rebootTimeoutMs: 2000,
+  });
+  return { fc, mgr };
+}
+
+describe('ESC settings (Bluejay)', () => {
+  it('parses a Bluejay settings block like ESC Configurator', () => {
+    const e = parseEscSettings(0, Uint8Array.from(bluejayBlock()));
+    expect(e).toMatchObject({ firmware: 'Bluejay', version: '0.21', layout: 'J-H-70', layoutRevision: 209 });
+    const get = (n: string) => e.settings.find((s) => s.name === n)?.text;
+    expect(get('COMMUTATION_TIMING')).toBe('22.5° (MediumHigh)');
+    expect(get('DEMAG_COMPENSATION')).toBe('High');
+    expect(get('PWM_FREQUENCY')).toBe('24kHz');
+    expect(get('TEMPERATURE_PROTECTION')).toBe('140 °C');
+    expect(get('MOTOR_DIRECTION')).toBe('Normal');
+    expect(get('STARTUP_POWER_MAX')).toBe('1048');
+    expect(e.settings.some((s) => s.name === 'DITHERING')).toBe(false);
+  });
+
+  it('reads the init reply', () => {
+    expect(parseInitFlash(Uint8Array.from([0xb2, 0xe8, 0, 1]))).toMatchObject({ signature: 0xe8b2, silabs: true });
+    expect(parseInitFlash(Uint8Array.from([0x1f, 0x06, 0, 4])).silabs).toBe(false);
+  });
+
+  it('turns the startup melody into RTTTL', () => {
+    const r = melodyToRtttl([0, 125, 5, 4, 200, 60, 200, 45, 0, 0], 'ESC1');
+    expect(r).toMatch(/^ESC1:b=125,o=5,d=4:/);
+    expect(r.split(':')[2].split(',').length).toBeGreaterThanOrEqual(2);
+    expect(melodyToRtttl(new Array(128).fill(0xff), 'X')).toBe('X:b=100,o=4,d=1:');
+  });
+
+  it('flags settings that differ between ESCs, but not motor direction', () => {
+    const a = parseEscSettings(0, Uint8Array.from(bluejayBlock(1)));
+    const b = parseEscSettings(1, Uint8Array.from(bluejayBlock(2)));
+    expect(mismatchedSettings([a, b])).toEqual([]);
+    const c = bluejayBlock();
+    c[0x15] = 3;
+    expect(mismatchedSettings([a, parseEscSettings(2, Uint8Array.from(c))])).toEqual(['Motor timing']);
+  });
+
+  it('reads all 4 ESCs over 4-way without writing anything', async () => {
+    const { fc, mgr } = setup();
+    expect((await mgr.connect('esc')).ok).toBe(true);
+    const escs = await mgr.readEscs();
+    expect(escs).toHaveLength(4);
+    expect(escs.every((e) => e.info?.firmware === 'Bluejay')).toBe(true);
+    expect(escs.map((e) => e.info!.settings.find((s) => s.name === 'MOTOR_DIRECTION')!.text)).toEqual(['Normal', 'Reversed', 'Reversed', 'Normal']);
+    const allowed: number[] = [FOURWAY.DeviceInitFlash, FOURWAY.DeviceRead];
+    expect(fc.fourWayCmds.every((c) => allowed.includes(c))).toBe(true);
+  });
+
+  it('needs ESC mode', async () => {
+    const { mgr } = setup();
+    await mgr.connect('betaflight');
+    await expect(mgr.readEscs()).rejects.toThrow(/ESC mode/);
+  });
+});

@@ -1,7 +1,8 @@
 import { CliSession } from './cli';
 import { checkIdentity, IdentityReport, USB_ONLY_VOLTS, parseStatus } from './identity';
 import { MSP, decodeMspV1, encodeMspV1, MspFrame, parseBatteryState, BatteryState, batteryStillSettling } from './msp';
-import { FOURWAY, encodeFourWay } from './fourway';
+import { FOURWAY, FOURWAY_ACK_OK, decodeFourWay, encodeFourWay, FourWayReply } from './fourway';
+import { BLUEJAY_LAYOUT_SIZE, EscInfo, SILABS_EEPROM_OFFSET, parseEscSettings, parseInitFlash } from './esc';
 import { pickFcPort, PortInfo } from './ports';
 import { checkAuxAgainstCurrent, checkCommand, PolicyContext, PolicyResult, PROTECTED_AUX_CHANNEL } from './policy';
 import { Receiver, Transport } from './transport';
@@ -57,6 +58,8 @@ export class ConnectionManager {
   private transport?: Transport;
   private cli?: CliSession;
   private portPath?: string;
+  /** How many ESCs passthrough found (ESC mode only). */
+  escCount = 0;
 
   constructor(private deps: ConnectionDeps) {}
 
@@ -311,6 +314,7 @@ export class ConnectionManager {
       const reply = await this.msp(rx, MSP.SET_PASSTHROUGH);
       const escCount = reply.payload[0] ?? 0;
       this.mode = 'esc';
+      this.escCount = escCount;
       return { ok: true, mode: 'esc', escCount, battery };
     } catch {
       await this.closeTransport();
@@ -318,6 +322,63 @@ export class ConnectionManager {
     } finally {
       rx.dispose();
     }
+  }
+
+  /**
+   * Read every ESC's settings, like esc-configurator's "Read settings". Read-only: nothing is written.
+   * Each ESC answers on its own; one that fails is reported with its error and the rest still read.
+   */
+  async readEscs(): Promise<Array<{ index: number; info?: EscInfo; error?: string }>> {
+    if (this.mode !== 'esc' || !this.transport) throw new Error('Switch to ESC mode first.');
+    const out: Array<{ index: number; info?: EscInfo; error?: string }> = [];
+    const rx = new Receiver(this.transport);
+    try {
+      for (let i = 0; i < this.escCount; i++) {
+        try {
+          const init = await this.fourWay(rx, FOURWAY.DeviceInitFlash, [i], 0, 5);
+          const chip = parseInitFlash(init.params);
+          if (!chip.silabs) {
+            out.push({ index: i, error: 'This ESC is not BLHeli_S/Bluejay (ARM chip). The app reads Bluejay ESCs only for now.' });
+            continue;
+          }
+          const block = await this.fourWay(rx, FOURWAY.DeviceRead, [BLUEJAY_LAYOUT_SIZE], SILABS_EEPROM_OFFSET);
+          out.push({ index: i, info: parseEscSettings(i, block.params) });
+        } catch (e) {
+          out.push({ index: i, error: `ESC ${i + 1} didn't answer: ${(e as Error).message}` });
+        }
+      }
+    } finally {
+      rx.dispose();
+    }
+    return out;
+  }
+
+  /** One 4-way request with retries, like esc-configurator's sendMessagePromised. */
+  private async fourWay(rx: Receiver, cmd: number, params: number[], address = 0, retries = 10): Promise<FourWayReply> {
+    let lastErr: Error = new Error('no reply');
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      rx.clear();
+      await this.transport!.write(encodeFourWay(cmd, Uint8Array.from(params), address));
+      let reply: FourWayReply | undefined;
+      try {
+        await rx.waitFor(() => {
+          try {
+            const r = decodeFourWay(rx.bytes());
+            if (r.reply && r.reply.cmd === cmd) reply = r.reply;
+          } catch {
+            rx.clear(); // garbled reply: drop it and let the retry ask again
+          }
+          return !!reply;
+        }, 1000, `4-way reply ${cmd}`);
+      } catch (e) {
+        lastErr = e as Error;
+        continue;
+      }
+      if (reply!.ack === FOURWAY_ACK_OK) return reply!;
+      lastErr = new Error(`ESC refused command 0x${cmd.toString(16)} (ack ${reply!.ack})`);
+      await this.deps.sleep(100);
+    }
+    throw lastErr;
   }
 
   private async msp(rx: Receiver, cmd: number, payload?: Uint8Array): Promise<MspFrame> {

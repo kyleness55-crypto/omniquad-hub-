@@ -1,3 +1,4 @@
+import { mismatchedSettings } from '../core/esc';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -178,6 +179,13 @@ ipcMain.handle('cfg:applyOsd', async (_e, items: Array<{ name: string; x: number
   const r = await conn.applySettings(edits);
   await noteApplied(r.applied);
   return { ...r, state: state() };
+});
+ipcMain.handle('esc:read', async () => {
+  const escs = await conn.readEscs();
+  const infos = escs.flatMap((e) => (e.info ? [e.info] : []));
+  const fw = infos[0] ? `${infos[0].firmware} ${infos[0].version ?? ''}`.trim() : 'unknown firmware';
+  await journal('esc', `Read ${infos.length} of ${escs.length} ESCs (${fw})`);
+  return { escs, mismatches: mismatchedSettings(infos) };
 });
 ipcMain.handle('cfg:sdInfo', async () => (await conn.runCommand('sd_info')).output ?? '');
 
