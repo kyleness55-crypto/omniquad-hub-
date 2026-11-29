@@ -10,7 +10,7 @@ describe('parts library', () => {
     expect(validateLibrary(L)).toEqual([]);
   });
   it('holds Kyle\'s current quad and the frame candidates', () => {
-    expect(L.parts.filter((p) => p.owned).map((p) => p.category).sort()).toEqual(['battery', 'camera', 'esc', 'fc', 'frame', 'motor', 'prop', 'receiver', 'vtx']);
+    expect(L.parts.filter((p) => p.owned).map((p) => p.category).sort()).toEqual(['antenna', 'battery', 'camera', 'esc', 'fc', 'frame', 'motor', 'prop', 'receiver', 'vtx']);
     expect(L.parts.filter((p) => p.category === 'frame' && !p.owned)).toHaveLength(4);
   });
   it('catches bad entries', () => {
@@ -35,11 +35,15 @@ describe('reading sizes from names', () => {
 });
 
 describe('fit checks', () => {
-  const mine = ['ae-2207-v2-1960kv', 'gemfan-51499-tri', 'speedybee-f405-v4-fc', 'speedybee-60a-4in1', 'analog-camera-current'].map(get);
-  it('Kyle\'s parts fit the Mark5, camera needs measuring', () => {
+  const mine = ['ae-2207-v2-1960kv', 'gemfan-51499-tri', 'speedybee-f405-v4-fc', 'speedybee-60a-4in1', 'runcam-robin-3'].map(get);
+  it('Kyle\'s parts fit the Mark5, nano camera needs an adapter', () => {
     const r = checkFit(get('geprc-mark5-standard'), mine);
     expect(r.filter((i) => i.level === 'no')).toEqual([]);
-    expect(r.find((i) => i.level === 'check')?.message).toMatch(/measure the camera/);
+    expect(r.find((i) => i.level === 'check')?.message).toMatch(/14 mm camera in a 19 mm mount needs an adapter/);
+  });
+  it('flags a camera that is too wide', () => {
+    const big: Part = { ...get('runcam-robin-3'), specs: { widthMm: 28 } };
+    expect(checkFit(get('geprc-mark5-standard'), [big])[0].level).toBe('no');
   });
   it('flags a stack that does not fit', () => {
     const fc20: Part = { ...get('speedybee-f405-v4-fc'), specs: { mountPatternMm: 20 } };

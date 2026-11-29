@@ -125,7 +125,9 @@ export function checkFit(frame: Part, parts: Part[]): FitIssue[] {
       const w = num(s.widthMm);
       const have = nums(f.cameraWidthMm);
       if (w === undefined || !have.length) out.push({ level: 'check', message: `${name}: measure the camera's front width (19 mm micro or 28 mm full size).` });
-      else out.push(have.includes(w) ? { level: 'ok', message: `${name}: ${w} mm camera fits.` } : { level: 'no', message: `${name}: ${w} mm camera, frame takes ${have.join(' / ')} mm (an adapter may work).` });
+      else if (have.includes(w)) out.push({ level: 'ok', message: `${name}: ${w} mm camera fits.` });
+      else if (w < Math.min(...have)) out.push({ level: 'check', message: `${name}: ${w} mm camera in a ${have.join(' / ')} mm mount needs an adapter bracket.` });
+      else out.push({ level: 'no', message: `${name}: ${w} mm camera is too wide, frame takes ${have.join(' / ')} mm.` });
     }
   }
   return out;
