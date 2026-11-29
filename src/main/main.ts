@@ -1,3 +1,5 @@
+import { parseBlackboxFile } from '../core/blackbox';
+import { analyzeLog, LogReport } from '../core/analysis';
 import { EscInfo, MELODY_PRESETS, mismatchedSettings, planEscWrite, rtttlToMelody } from '../core/esc';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
@@ -237,6 +239,18 @@ ipcMain.handle('lib:backups', () => store.listBackups());
 ipcMain.handle('lib:readBackup', (_e, name: string) => store.readBackup(name));
 ipcMain.handle('lib:compare', (_e, older: string, newer: string) => store.compareBackups(older, newer));
 ipcMain.handle('lib:logs', () => store.listLogs());
+const reportCache = new Map<string, LogReport[]>();
+ipcMain.handle('logs:analyze', async (_e, name: string) => {
+  if (reportCache.has(name)) return reportCache.get(name);
+  const buf = await store.readLog(name);
+  const logs = parseBlackboxFile(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+  if (!logs.length) throw new Error("This file doesn't contain a Betaflight blackbox log.");
+  const reports = logs.filter((l) => l.frames.length > 1000).map((l) => analyzeLog(l, logs.length > 1 ? `${name} (part ${l.index + 1})` : name));
+  if (!reports.length) throw new Error('The log is too short to analyze (under a second of flight).');
+  reportCache.set(name, reports);
+  await journal('log', `Analyzed ${name}: ${reports.map((r) => `${r.flyingS}s flying`).join(', ')}`, name);
+  return reports;
+});
 ipcMain.handle('lib:journal', () => store.journal());
 ipcMain.handle('lib:addNote', async (_e, text: string) => {
   const t = String(text ?? '').trim().slice(0, 2000);

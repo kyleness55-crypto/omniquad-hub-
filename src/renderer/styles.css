@@ -115,3 +115,9 @@ textarea.song { width: 100%; box-sizing: border-box; font-family: ui-monospace, 
 .song-check.good { color: #9fd47c; }
 .song-check.bad { color: #ff6b6b; }
 #update-progress { width: 220px; height: 12px; margin: 0 10px; accent-color: var(--accent, #f5b800); vertical-align: middle; }
+
+/* Logs tab */
+canvas.chart { width: 100%; display: block; }
+ul.checks { list-style: none; padding: 0; margin: 8px 0 12px; }
+ul.checks li { padding: 4px 0; }
+.logreport .row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }

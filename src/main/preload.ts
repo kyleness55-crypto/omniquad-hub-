@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('omni', {
   applyOsd: (items: unknown[]) => ipcRenderer.invoke('cfg:applyOsd', items),
   sdInfo: () => ipcRenderer.invoke('cfg:sdInfo'),
   readEscs: () => ipcRenderer.invoke('esc:read'),
+  analyzeLog: (name: string) => ipcRenderer.invoke('logs:analyze', name),
   planEsc: (edits: unknown[]) => ipcRenderer.invoke('esc:plan', edits),
   writeEsc: (edits: unknown[]) => ipcRenderer.invoke('esc:write', edits),
   checkMelody: (rtttl: string) => ipcRenderer.invoke('esc:checkMelody', rtttl),

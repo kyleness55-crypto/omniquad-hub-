@@ -58,6 +58,7 @@ interface Window {
       applyOsd(items: Array<{ name: string; x: number; y: number; visible: boolean }>): Promise<ApplyResult>;
       sdInfo(): Promise<string>;
       readEscs(): Promise<EscReadResult>;
+      analyzeLog(name: string): Promise<LogReport[]>;
       planEsc(edits: EscEdit[]): Promise<{ changes: string[]; errors: string[] }>;
       writeEsc(edits: EscEdit[]): Promise<{ ok: boolean; errors: string[]; message?: string; backup?: string; escs?: EscInfoRow[]; mismatches?: string[] }>;
       checkMelody(rtttl: string): Promise<{ ok: boolean; used: number; noteCount: number; errors: string[] }>;
@@ -1168,7 +1169,7 @@ async function backupsTab(): Promise<string> {
       <p><button id="import-btn">Import backups or logs…</button> <button id="open-backups">Open backups folder</button></p></div>`;
 }
 
-const KIND_LABEL: Record<string, string> = { connect: 'Connected', disconnect: 'Disconnected', backup: 'Backup', change: 'Change', save: 'Saved', esc: 'ESC', import: 'Import', note: 'Note', problem: 'Problem' };
+const KIND_LABEL: Record<string, string> = { connect: 'Connected', disconnect: 'Disconnected', backup: 'Backup', change: 'Change', save: 'Saved', esc: 'ESC', import: 'Import', note: 'Note', problem: 'Problem', log: 'Log' };
 
 async function journalTab(): Promise<string> {
   const entries = await window.omni.journal();
@@ -1226,15 +1227,168 @@ async function buildTab(): Promise<string> {
     <p class="muted small-text">Parts list updated ${esc(v.lib.updated)}.</p>`;
 }
 
+interface SeriesR { t: number[]; ideal: number[]; recorded: number[] }
+interface AxisR { axis: string; trackingErrRms: number; setpointRms: number; step?: { t: number[]; y: number[]; windows: number; overshootPct: number; delayMs: number; riseMs: number }; noise?: { unfiltered: number; filtered: number }; full: SeriesR; snap?: SeriesR & { at: number } }
+interface LogReport { name: string; firmware: string; durationS: number; sampleHz: number; flyingS: number; frames: number; corrupt: number; vbat?: { start: number; min: number; end: number; low: number }; throttle?: { median: number; p90: number; max: number }; motors?: { avgPct: number[]; saturatedPct: number; jitterPct: number[] }; axes: AxisR[]; checks: Array<{ level: 'good' | 'ok' | 'look'; title: string; text: string }> }
+let openLog: { name: string; reports?: LogReport[]; part: number; error?: string; loading?: boolean } | undefined;
+const C_IDEAL = '#3b8eea';
+const C_REC = '#f47230';
+
 async function logsTab(): Promise<string> {
   const logs = await window.omni.logs();
   const rows = logs.length
-    ? logs.map((l) => `<tr><td>${esc(l.name)}</td><td class="muted">${kb(l.size)}</td><td class="muted">${when(l.at)}</td></tr>`).join('')
+    ? logs.map((l) => `<tr${openLog?.name === l.name ? ' class="changed"' : ''}><td>${esc(l.name)}</td><td class="muted">${kb(l.size)}</td><td class="muted">${when(l.at)}</td><td><button class="small" data-analyze="${esc(l.name)}">${openLog?.name === l.name ? 'Showing' : 'Analyze'}</button></td></tr>`).join('')
     : '<tr><td class="muted">No logs yet. Import your .BFL / .BBL files from the SD card.</td></tr>';
   return `<h2>Logs</h2>
-    <p class="muted">Blackbox logs live here. Charts and plain-words analysis (Ideal vs Recorded, step response) arrive in phase 4.</p>
+    <p class="muted">Like Blackbox Explorer, plus a plain-words check. Blue is <b>Ideal</b> (what your sticks asked for), orange is <b>Recorded</b> (what the quad did).</p>
     ${importReport()}
-    <div class="card"><h3>Imported logs</h3><table class="list">${rows}</table><p><button id="import-btn">Import logs or backups…</button></p></div>`;
+    ${logReportHtml()}
+    <div class="card"><h3>Your logs</h3><table class="list">${rows}</table><p><button id="import-btn">Import logs or backups…</button></p></div>`;
+}
+
+function logReportHtml(): string {
+  if (!openLog) return '';
+  if (openLog.loading) return `<div class="card"><h3>${esc(openLog.name)}</h3><p class="muted">Reading and checking the log… big logs take a few seconds.</p></div>`;
+  if (openLog.error) return `<div class="problem stop">${esc(openLog.error)}</div>`;
+  const reps = openLog.reports ?? [];
+  const r = reps[openLog.part];
+  if (!r) return '';
+  const parts = reps.length > 1 ? `<div class="row">${reps.map((x, i) => `<button class="small${i === openLog!.part ? ' primary' : ''}" data-logpart="${i}">Flight ${i + 1} (${x.flyingS}s)</button>`).join('')}</div>` : '';
+  const icon = { good: '✅', ok: '🟡', look: '🔶' };
+  const checks = r.checks.map((c) => `<li class="chk ${c.level}">${icon[c.level]} <b>${esc(c.title)}.</b> ${esc(c.text)}</li>`).join('');
+  const tbl = `<table class="list small-text"><tr class="muted"><td></td>${r.axes.map((a) => `<td>${a.axis}</td>`).join('')}</tr>
+    <tr><td>Overshoot</td>${r.axes.map((a) => `<td>${a.step ? a.step.overshootPct + '%' : '-'}</td>`).join('')}</tr>
+    <tr><td>Delay (to 50%)</td>${r.axes.map((a) => `<td>${a.step && Number.isFinite(a.step.delayMs) ? a.step.delayMs + ' ms' : '-'}</td>`).join('')}</tr>
+    <tr><td>Avg miss (tracking error)</td>${r.axes.map((a) => `<td>${a.trackingErrRms} deg/s</td>`).join('')}</tr>
+    <tr><td>Vibration before / after filters</td>${r.axes.map((a) => `<td>${a.noise ? `${a.noise.unfiltered} / ${a.noise.filtered}` : '-'}</td>`).join('')}</tr></table>`;
+  const facts = [
+    `${r.durationS}s log, ${r.flyingS}s flying`,
+    `${r.sampleHz} Hz`,
+    r.vbat ? `battery ${r.vbat.start} V → ${r.vbat.end} V` : '',
+    r.throttle ? `throttle median ${r.throttle.median}%, max ${r.throttle.max}%` : '',
+    r.motors ? `motor jitter ${Math.max(...r.motors.jitterPct)}%` : '',
+    r.corrupt ? `${r.corrupt} damaged spots skipped` : '',
+  ].filter(Boolean).join(' · ');
+  return `<div class="card logreport"><h3>${esc(r.name)}</h3>${parts}<p class="muted small-text">${esc(facts)} · ${esc(r.firmware)}</p>
+    <ul class="checks">${checks}</ul>${tbl}</div>
+    <div class="card"><h3>1. Whole flight: Ideal vs Recorded</h3><canvas class="chart" id="ch-full" height="560"></canvas></div>
+    <div class="card"><h3>2. Biggest stick snap (zoomed in)</h3><p class="muted small-text">1.2 seconds around the fastest stick move on each axis. <span style="color:#3b8eea">Blue = Ideal</span>, <span style="color:#f47230">orange = Recorded</span>.</p><canvas class="chart" id="ch-snap" height="300"></canvas></div>
+    <div class="card"><h3>3. Step response vs Ideal</h3><p class="muted small-text">How the quad answers a sudden stick move, averaged over the whole flight. Ideal is a clean step to 1.0: a peak above it is overshoot, a slow rise is delay.</p><canvas class="chart" id="ch-step" height="320"></canvas></div>`;
+}
+
+interface Line { x: number[]; y: number[]; color: string; width?: number; dash?: number[] }
+/** Draws one chart panel inside a canvas rectangle. */
+function plot(ctx: CanvasRenderingContext2D, box: { x: number; y: number; w: number; h: number }, lines: Line[], o: { title: string; xLabel?: string; yLabel?: string; yMin?: number; yMax?: number; legend?: Array<[string, string]> }) {
+  const css = getComputedStyle(document.body);
+  const ink = css.getPropertyValue('--text').trim() || '#ddd';
+  const grid = 'rgba(128,128,128,0.25)';
+  const L = 52, R = 10, T = 22, B = 26;
+  const px = box.x + L, py = box.y + T, pw = box.w - L - R, ph = box.h - T - B;
+  let xmin = Infinity, xmax = -Infinity, ymin = o.yMin ?? Infinity, ymax = o.yMax ?? -Infinity;
+  for (const l of lines) {
+    for (const v of l.x) { if (v < xmin) xmin = v; if (v > xmax) xmax = v; }
+    if (o.yMin === undefined || o.yMax === undefined) for (const v of l.y) { if (v < ymin) ymin = v; if (v > ymax) ymax = v; }
+  }
+  if (!(xmax > xmin)) xmax = xmin + 1;
+  if (!(ymax > ymin)) { ymax = ymin + 1; }
+  const pad = (ymax - ymin) * 0.06;
+  if (o.yMin === undefined) ymin -= pad;
+  if (o.yMax === undefined) ymax += pad;
+  const X = (v: number) => px + ((v - xmin) / (xmax - xmin)) * pw;
+  const Y = (v: number) => py + ph - ((v - ymin) / (ymax - ymin)) * ph;
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.fillStyle = ink;
+  ctx.strokeStyle = grid;
+  ctx.lineWidth = 1;
+  const nice = (span: number) => { const p = Math.pow(10, Math.floor(Math.log10(span / 5))); return [1, 2, 5, 10].map((m) => m * p).find((s) => span / s <= 6) ?? p * 10; };
+  const ys = nice(ymax - ymin);
+  for (let v = Math.ceil(ymin / ys) * ys; v <= ymax; v += ys) {
+    ctx.beginPath(); ctx.moveTo(px, Y(v)); ctx.lineTo(px + pw, Y(v)); ctx.stroke();
+    ctx.fillText(String(Math.round(v * 100) / 100), box.x + 4, Y(v) + 4);
+  }
+  const xs = nice(xmax - xmin);
+  for (let v = Math.ceil(xmin / xs) * xs; v <= xmax; v += xs) {
+    ctx.beginPath(); ctx.moveTo(X(v), py); ctx.lineTo(X(v), py + ph); ctx.stroke();
+    ctx.fillText(String(Math.round(v * 100) / 100), X(v) - 8, py + ph + 14);
+  }
+  ctx.font = 'bold 12px system-ui, sans-serif';
+  ctx.fillText(o.title, px, box.y + 14);
+  ctx.font = '11px system-ui, sans-serif';
+  if (o.xLabel) ctx.fillText(o.xLabel, px + pw - ctx.measureText(o.xLabel).width, py + ph + 24);
+  if (o.yLabel) ctx.fillText(o.yLabel, box.x + 4, py - 6);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(px, py, pw, ph); ctx.clip();
+  for (const l of lines) {
+    ctx.strokeStyle = l.color; ctx.lineWidth = l.width ?? 1.2; ctx.setLineDash(l.dash ?? []);
+    ctx.beginPath();
+    l.x.forEach((v, i) => (i ? ctx.lineTo(X(v), Y(l.y[i])) : ctx.moveTo(X(v), Y(l.y[i]))));
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.setLineDash([]);
+  if (o.legend) {
+    let lx = px + pw - 10;
+    for (const [label, color] of [...o.legend].reverse()) {
+      const w = ctx.measureText(label).width;
+      lx -= w + 26;
+      ctx.fillStyle = color; ctx.fillRect(lx, box.y + 6, 14, 4);
+      ctx.fillStyle = ink; ctx.fillText(label, lx + 18, box.y + 12);
+    }
+  }
+}
+
+function setupCanvas(id: string): { ctx: CanvasRenderingContext2D; w: number; h: number } | undefined {
+  const c = document.getElementById(id) as HTMLCanvasElement | null;
+  if (!c) return undefined;
+  const w = c.clientWidth || 900;
+  const h = Number(c.getAttribute('height'));
+  const dpr = window.devicePixelRatio || 1;
+  c.width = w * dpr;
+  c.height = h * dpr;
+  c.style.height = `${h}px`;
+  const ctx = c.getContext('2d')!;
+  ctx.scale(dpr, dpr);
+  return { ctx, w, h };
+}
+
+function drawLogCharts() {
+  const r = openLog?.reports?.[openLog.part];
+  if (!r) return;
+  const legend: Array<[string, string]> = [['Ideal (setpoint)', C_IDEAL], ['Recorded (gyro)', C_REC]];
+  const full = setupCanvas('ch-full');
+  if (full) {
+    const h = full.h / r.axes.length;
+    r.axes.forEach((a, i) => {
+      const lim = Math.max(150, ...a.full.ideal.map(Math.abs)) * 1.4;
+      plot(full.ctx, { x: 0, y: i * h, w: full.w, h }, [
+        { x: a.full.t, y: a.full.ideal, color: C_IDEAL, width: 1.6 },
+        { x: a.full.t, y: a.full.recorded, color: C_REC, width: 0.9 },
+      ], { title: `${a.axis} (avg miss ${a.trackingErrRms} deg/s)`, yLabel: 'deg/s', xLabel: i === r.axes.length - 1 ? 'seconds' : undefined, yMin: -lim, yMax: lim, legend: i === 0 ? legend : undefined });
+    });
+  }
+  const snap = setupCanvas('ch-snap');
+  if (snap) {
+    const w = snap.w / r.axes.length;
+    r.axes.forEach((a, i) => {
+      if (!a.snap) return;
+      plot(snap.ctx, { x: i * w, y: 0, w, h: snap.h }, [
+        { x: a.snap.t, y: a.snap.ideal, color: C_IDEAL, width: 2 },
+        { x: a.snap.t, y: a.snap.recorded, color: C_REC, width: 1.6 },
+      ], { title: `${a.axis} at ${a.snap.at}s${a.step && Number.isFinite(a.step.delayMs) ? ` (delay ~${a.step.delayMs} ms)` : ''}`, yLabel: 'deg/s', xLabel: 'seconds' });
+    });
+  }
+  const step = setupCanvas('ch-step');
+  if (step) {
+    const axisColors = ['#e5484d', '#30a46c', '#8e4ec6'];
+    const withStep = r.axes.filter((a) => a.step);
+    const t = withStep[0]?.step?.t ?? [0, 500];
+    const lines: Line[] = [{ x: [0, 0.001, t[t.length - 1]], y: [0, 1, 1], color: C_IDEAL, width: 2, dash: [6, 4] }];
+    withStep.forEach((a) => lines.push({ x: a.step!.t, y: a.step!.y, color: axisColors[r.axes.indexOf(a)], width: 2 }));
+    plot(step.ctx, { x: 0, y: 0, w: step.w, h: step.h }, lines, {
+      title: 'Step response', xLabel: 'milliseconds', yMin: 0, yMax: 1.6,
+      legend: [['Ideal', C_IDEAL], ...withStep.map((a) => [`${a.axis} ${a.step!.overshootPct}% / ${a.step!.delayMs} ms`, axisColors[r.axes.indexOf(a)]] as [string, string])],
+    });
+  }
 }
 
 function wireLibrary() {
@@ -1245,6 +1399,30 @@ function wireLibrary() {
     }),
   );
   document.getElementById('open-backups')?.addEventListener('click', () => window.omni.openBackups());
+  document.querySelectorAll<HTMLButtonElement>('[data-analyze]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const name = b.dataset.analyze!;
+      if (openLog?.name === name && openLog.reports) return;
+      openLog = { name, part: 0, loading: true };
+      render();
+      try {
+        const reports = await window.omni.analyzeLog(name);
+        // longest flight first
+        const best = reports.reduce((bi, x, i) => (x.flyingS > reports[bi].flyingS ? i : bi), 0);
+        openLog = { name, reports, part: best };
+      } catch (err) {
+        openLog = { name, part: 0, error: String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') };
+      }
+      if (activeTab === 'logs') render();
+    }),
+  );
+  document.querySelectorAll<HTMLButtonElement>('[data-logpart]').forEach((b) =>
+    b.addEventListener('click', () => {
+      if (openLog) openLog.part = Number(b.dataset.logpart);
+      render();
+    }),
+  );
+  if (activeTab === 'logs') drawLogCharts();
   document.getElementById('import-btn')?.addEventListener('click', async () => {
     lastImport = await window.omni.importFiles();
     render();

@@ -3,7 +3,7 @@
  * Stored as one JSON object per line (journal.jsonl) so a damaged line never loses the rest.
  */
 
-export type JournalKind = 'connect' | 'disconnect' | 'backup' | 'change' | 'save' | 'esc' | 'import' | 'note' | 'problem';
+export type JournalKind = 'connect' | 'disconnect' | 'backup' | 'change' | 'save' | 'esc' | 'import' | 'note' | 'problem' | 'log';
 
 export interface JournalEntry {
   /** ISO time */
@@ -14,7 +14,7 @@ export interface JournalEntry {
   file?: string;
 }
 
-const KINDS: JournalKind[] = ['connect', 'disconnect', 'backup', 'change', 'save', 'esc', 'import', 'note', 'problem'];
+const KINDS: JournalKind[] = ['connect', 'disconnect', 'backup', 'change', 'save', 'esc', 'import', 'note', 'problem', 'log'];
 
 export function serializeEntry(e: JournalEntry): string {
   return JSON.stringify(e) + '\n';

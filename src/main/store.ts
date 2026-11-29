@@ -76,6 +76,11 @@ export class Store {
     return file;
   }
 
+  async readLog(name: string): Promise<Buffer> {
+    if (!safeFileName(name)) throw new Error('Bad file name');
+    return readFile(path.join(this.logsDir, name));
+  }
+
   // ---- journal ----
   async addJournal(e: Omit<JournalEntry, 'at'> & { at?: string }): Promise<void> {
     await mkdir(this.root, { recursive: true });
