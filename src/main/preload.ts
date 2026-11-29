@@ -40,4 +40,6 @@ contextBridge.exposeInMainWorld('omni', {
   home: () => ipcRenderer.invoke('lib:home'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   onUpdateAvailable: (cb: (info: { version: string }) => void) => ipcRenderer.on('update:available', (_e, info) => cb(info)),
+  onUpdateProgress: (cb: (p: { percent: number; transferred: number; total: number }) => void) => ipcRenderer.on('update:progress', (_e, p) => cb(p)),
+  onUpdateError: (cb: (msg: string) => void) => ipcRenderer.on('update:error', (_e, m) => cb(m)),
 });

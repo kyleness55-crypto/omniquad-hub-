@@ -291,10 +291,15 @@ autoUpdater.autoDownload = false;
 autoUpdater.on('update-available', (info) => win?.webContents.send('update:available', { version: info.version, notes: info.releaseNotes }));
 autoUpdater.on('update-downloaded', () => autoUpdater.quitAndInstall());
 autoUpdater.on('error', (err) => win?.webContents.send('update:error', String(err?.message ?? err)));
+autoUpdater.on('download-progress', (p) => win?.webContents.send('update:progress', { percent: p.percent, transferred: p.transferred, total: p.total }));
 ipcMain.handle('update:install', async () => {
   if (conn.mode !== 'disconnected') return { ok: false, message: 'Disconnect the drone before updating.' };
-  await autoUpdater.downloadUpdate();
-  return { ok: true };
+  try {
+    await autoUpdater.downloadUpdate();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: `The update didn't download: ${(e as Error).message}. You can download the installer from GitHub instead.` };
+  }
 });
 
 app.whenReady().then(() => {

@@ -77,6 +77,8 @@ interface Window {
       home(): Promise<HomeView>;
       installUpdate(): Promise<{ ok: boolean; message?: string }>;
       onUpdateAvailable(cb: (info: { version: string }) => void): void;
+      onUpdateProgress(cb: (p: { percent: number; transferred: number; total: number }) => void): void;
+      onUpdateError(cb: (msg: string) => void): void;
     };
 }
 
@@ -1348,9 +1350,22 @@ async function init() {
     $('update-text').textContent = `Update ${info.version} available`;
     $('update-banner').hidden = false;
   });
+  window.omni.onUpdateProgress((p) => {
+    $('update-text').textContent = `Downloading update… ${Math.floor(p.percent)}% (${Math.round(p.transferred / 1048576)} of ${Math.round(p.total / 1048576)} MB). The app restarts to install when done.`;
+  });
+  window.omni.onUpdateError((m) => {
+    $('update-text').textContent = `Update problem: ${m}`;
+    ($('update-btn') as HTMLButtonElement).disabled = false;
+  });
   $('update-btn').addEventListener('click', async () => {
+    const btn = $('update-btn') as HTMLButtonElement;
+    btn.disabled = true;
+    $('update-text').textContent = 'Starting the download…';
     const r = await window.omni.installUpdate();
-    if (!r.ok) alert(r.message);
+    if (!r.ok) {
+      $('update-text').textContent = r.message ?? 'The update did not start.';
+      btn.disabled = false;
+    }
   });
   state = await window.omni.state();
   render();
