@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('omni', {
   applyOsd: (items: unknown[]) => ipcRenderer.invoke('cfg:applyOsd', items),
   sdInfo: () => ipcRenderer.invoke('cfg:sdInfo'),
   readEscs: () => ipcRenderer.invoke('esc:read'),
+  checkMelody: (rtttl: string) => ipcRenderer.invoke('esc:checkMelody', rtttl),
+  melodyPresets: () => ipcRenderer.invoke('esc:presets'),
   liveStart: () => ipcRenderer.invoke('live:start'),
   liveSample: () => ipcRenderer.invoke('live:sample'),
   liveStop: () => ipcRenderer.invoke('live:stop'),

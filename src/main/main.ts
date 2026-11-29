@@ -1,4 +1,4 @@
-import { mismatchedSettings } from '../core/esc';
+import { MELODY_PRESETS, mismatchedSettings, rtttlToMelody } from '../core/esc';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -190,6 +190,11 @@ ipcMain.handle('live:start', async () => {
 });
 ipcMain.handle('live:sample', () => conn.liveSample());
 ipcMain.handle('live:stop', () => conn.stopLive());
+ipcMain.handle('esc:checkMelody', (_e, rtttl: string) => {
+  const r = rtttlToMelody(String(rtttl ?? ''));
+  return { ok: r.ok, used: r.used, noteCount: r.noteCount, errors: r.errors };
+});
+ipcMain.handle('esc:presets', () => MELODY_PRESETS);
 ipcMain.handle('esc:read', async () => {
   const escs = await conn.readEscs();
   const infos = escs.flatMap((e) => (e.info ? [e.info] : []));

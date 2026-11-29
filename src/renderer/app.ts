@@ -58,6 +58,8 @@ interface Window {
       applyOsd(items: Array<{ name: string; x: number; y: number; visible: boolean }>): Promise<ApplyResult>;
       sdInfo(): Promise<string>;
       readEscs(): Promise<EscReadResult>;
+      checkMelody(rtttl: string): Promise<{ ok: boolean; used: number; noteCount: number; errors: string[] }>;
+      melodyPresets(): Promise<Array<{ name: string; rtttl: string }>>;
       liveStart(): Promise<{ ok: boolean; message?: string; state: AppState }>;
       liveSample(): Promise<{ channels: number[]; activeModes: number[] }>;
       liveStop(): Promise<void>;
@@ -212,24 +214,95 @@ function escTab(): string {
     table = `<div class="card"><h3>Settings</h3><table class="esc-table"><tr><th></th>${cols}</tr>${rows}</table>
       <p class="muted">Your rules: leave motor direction as it is. Temperature protection 140 °C is the recommended setting for this ESC.</p></div>`;
   }
-  const songs = infos.length
-    ? `<div class="card"><h3>Startup songs</h3><p class="muted">What each ESC plays when you plug the battery in. Play only uses your PC speaker, the motors don't move.</p>
-      ${infos.map((e) => {
-        const r = e.melody?.rtttl ?? '';
-        const empty = !r || /:\s*$/.test(r);
-        return `<div class="melody"><b>ESC ${e.index + 1}</b> ${empty ? '<span class="muted">No song (default beeps)</span>' : `<code>${esc(r)}</code> <button class="melody-play" data-rtttl="${esc(r)}">Play</button>`}</div>`;
-      }).join('')}
-      <p class="muted">Editing songs comes next, and writing them to the ESCs will ask you first.</p></div>`
-    : '';
+  const songs = infos.length ? songCard(infos) : '';
   return head + errors + mism + table + songs;
 }
 
+let escSongs: string[] = [];
+let songSame = true;
+let presets: Array<{ name: string; rtttl: string }> = [];
+
+function songCard(infos: EscInfoRow[]): string {
+  if (escSongs.length !== infos.length) escSongs = infos.map((e) => (e.melody?.rtttl && !/:\s*$/.test(e.melody.rtttl) ? e.melody.rtttl : ''));
+  const rows = (songSame ? [infos[0]] : infos)
+    .map((e, k) => {
+      const i = songSame ? 0 : k;
+      const orig = e.melody?.rtttl && !/:\s*$/.test(e.melody.rtttl) ? e.melody.rtttl : '';
+      return `<div class="melody-edit"><div class="row"><b>${songSame ? 'All ESCs' : `ESC ${e.index + 1}`}</b>
+        <button class="small melody-play" data-i="${i}">▶ Play</button>
+        ${escSongs[i] !== orig ? `<button class="small" data-songreset="${i}">Back to what's on the ESC</button>` : ''}
+        <span class="muted small-text">${orig ? 'On the ESC now: ' + esc(orig) : 'No song on the ESC now (default beeps).'}</span></div>
+        <textarea class="song" data-i="${i}" rows="2" spellcheck="false" placeholder="Name:b=125,o=5,d=8:c,e,g">${esc(escSongs[i])}</textarea>
+        <div class="song-check muted small-text" id="songcheck-${i}"></div></div>`;
+    })
+    .join('');
+  return `<div class="card"><h3>Startup songs</h3>
+    <p class="muted">What the ESCs play when you plug the battery in. Songs use RTTTL like ESC Configurator. ▶ Play uses your PC speaker only: the motors don't move.</p>
+    <div class="row"><label>Start from: <select id="song-preset"><option value="">Pick a ready-made song…</option>${presets.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('')}</select></label>
+    <label><input type="checkbox" id="song-same" ${songSame ? 'checked' : ''}> Same song on all ESCs</label></div>
+    ${rows}
+    <p><button disabled title="Arrives after you test reading on your quad">Send songs to ESCs</button> <span class="muted small-text">Sending comes in the next update, after you try Read on your quad. It will always ask you first.</span></p></div>`;
+}
+
+async function checkSongs() {
+  for (const ta of Array.from(document.querySelectorAll<HTMLTextAreaElement>('textarea.song'))) {
+    const i = Number(ta.dataset.i);
+    const box = document.getElementById(`songcheck-${i}`);
+    if (!box) continue;
+    if (!ta.value.trim()) {
+      box.textContent = 'Empty: the ESC keeps its default beeps.';
+      box.className = 'song-check muted small-text';
+      continue;
+    }
+    const r = await window.omni.checkMelody(ta.value);
+    box.textContent = r.ok ? `Fits: ${r.noteCount} notes, uses ${r.used} of 124 bytes.` : r.errors.join(' ');
+    box.className = `song-check small-text ${r.ok ? 'good' : 'bad'}`;
+  }
+}
+
 function wireEsc() {
+  if (!presets.length && document.getElementById('song-preset')) {
+    window.omni.melodyPresets().then((p) => {
+      presets = p;
+      if (activeTab === 'esc') render();
+    }).catch(() => undefined);
+  }
+  document.querySelectorAll<HTMLTextAreaElement>('textarea.song').forEach((ta) =>
+    ta.addEventListener('input', () => {
+      const i = Number(ta.dataset.i);
+      if (songSame) escSongs = escSongs.map(() => ta.value);
+      else escSongs[i] = ta.value;
+      checkSongs();
+    }),
+  );
+  document.getElementById('song-preset')?.addEventListener('change', (ev) => {
+    const p = presets[Number((ev.target as HTMLSelectElement).value)];
+    if (!p) return;
+    escSongs = escSongs.map((_, i) => (songSame || i === 0 ? p.rtttl : escSongs[i]));
+    render();
+  });
+  document.getElementById('song-same')?.addEventListener('change', (ev) => {
+    songSame = (ev.target as HTMLInputElement).checked;
+    if (songSame) escSongs = escSongs.map(() => escSongs[0] ?? '');
+    render();
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-songreset]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const infos = escRead?.escs.flatMap((e) => (e.info ? [e.info] : [])) ?? [];
+      const orig = (k: number) => (infos[k]?.melody?.rtttl && !/:\s*$/.test(infos[k].melody!.rtttl) ? infos[k].melody!.rtttl : '');
+      const i = Number(b.dataset.songreset);
+      if (songSame) escSongs = escSongs.map((_, k) => orig(k));
+      else escSongs[i] = orig(i);
+      render();
+    }),
+  );
+  if (document.querySelector('textarea.song')) checkSongs();
   document.getElementById('esc-read')?.addEventListener('click', async () => {
     escReading = true;
     render();
     try {
       escRead = await window.omni.readEscs();
+      escSongs = [];
     } catch (err) {
       escRead = { escs: [{ index: 0, error: String((err as Error)?.message ?? err) }], mismatches: [] };
     } finally {
@@ -237,7 +310,7 @@ function wireEsc() {
       render();
     }
   });
-  document.querySelectorAll<HTMLButtonElement>('.melody-play').forEach((b) => b.addEventListener('click', () => playRtttl(b.dataset.rtttl ?? '')));
+  document.querySelectorAll<HTMLButtonElement>('.melody-play').forEach((b) => b.addEventListener('click', () => playRtttl(escSongs[Number(b.dataset.i)] ?? '')));
 }
 
 let audio: AudioContext | undefined;

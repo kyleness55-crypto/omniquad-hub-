@@ -95,3 +95,24 @@ describe('live view (Receiver / Modes)', () => {
     await expect(mgr.startLive()).rejects.toThrow(/not saved/);
   });
 });
+
+describe('song editor', () => {
+  it('turns RTTTL into the ESC format and back', async () => {
+    const { rtttlToMelody, MELODY_PRESETS } = await import('../src/core/esc');
+    for (const p of MELODY_PRESETS) {
+      const r = rtttlToMelody(p.rtttl);
+      expect(r.errors).toEqual([]);
+      expect(r.bytes).toHaveLength(128);
+      const back = melodyToRtttl(r.bytes, 'X');
+      expect(back).toMatch(/^X:b=\d+,o=\d,d=\d+:.+/);
+    }
+    const r = rtttlToMelody('Rise:b=160,o=5,d=8:c,e,g,4c6');
+    expect(melodyToRtttl(r.bytes, 'Rise')).toBe('Rise:b=160,o=5,d=8:c,e,g,4c6');
+  });
+  it('explains mistakes in plain words', async () => {
+    const { rtttlToMelody } = await import('../src/core/esc');
+    expect(rtttlToMelody('no colons').errors[0]).toMatch(/3 parts/);
+    expect(rtttlToMelody('T:b=100,o=5,d=8:c,zz').errors[0]).toMatch(/isn't a note/);
+    expect(rtttlToMelody('T:b=25,o=5,d=1:' + Array(40).fill('c').join(',')).errors.join(' ')).toMatch(/too long/);
+  });
+});

@@ -109,3 +109,8 @@ button.primary { background: var(--accent); color: #111; font-weight: 700; borde
 .rangebar i { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1px; background: #fff; border-radius: 1px; }
 tr.mode-on { background: #1f3319; }
 table.list select.tune { max-width: 210px; }
+.melody-edit { margin: 10px 0; }
+.melody-edit .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+textarea.song { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: 13px; background: var(--panel2, #222); color: inherit; border: 1px solid var(--line, #444); border-radius: 4px; padding: 6px; }
+.song-check.good { color: #9fd47c; }
+.song-check.bad { color: #ff6b6b; }

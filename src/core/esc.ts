@@ -205,3 +205,93 @@ export function melodyToRtttl(data: number[], name = 'Melody'): string {
   }
   return `${name}:b=${bpm},o=${octave},d=${duration}:${s.replace(/,$/, '')}`;
 }
+
+// ---------------- RTTTL -> Bluejay format (for the song editor) ----------------
+
+export interface MelodyCheck {
+  ok: boolean;
+  /** 128 bytes, ready for STARTUP_MELODY. */
+  bytes: number[];
+  /** How many of the 124 note bytes are used. */
+  used: number;
+  noteCount: number;
+  errors: string[];
+}
+
+const DURATIONS = ['1', '2', '4', '8', '16', '32'];
+
+/** Ported from bluejay-rtttl-parse toBluejayStartupMelody (MIT), with plain-words errors. */
+export function rtttlToMelody(rtttl: string, length = 128): MelodyCheck {
+  const fail = (msg: string): MelodyCheck => ({ ok: false, bytes: [], used: 0, noteCount: 0, errors: [msg] });
+  const parts = rtttl.trim().split(':');
+  if (parts.length !== 3) return fail('A song needs 3 parts separated by colons: name:settings:notes (e.g. Tune:b=125,o=5,d=8:c,e,g).');
+  const defs = { d: '4', o: '6', b: '63' } as Record<string, string>;
+  for (const kv of parts[1].split(',').map((x) => x.trim()).filter(Boolean)) {
+    const m = kv.match(/^([dob])\s*=\s*(\d+)$/i);
+    if (!m) return fail(`"${kv}" isn't a setting. Use d= (note length), o= (octave) and b= (speed).`);
+    defs[m[1].toLowerCase()] = m[2];
+  }
+  if (!DURATIONS.includes(defs.d)) return fail(`d=${defs.d}: note length must be 1, 2, 4, 8, 16 or 32.`);
+  const bpm = Number(defs.b);
+  if (!(bpm > 0 && bpm < 65536)) return fail(`b=${defs.b}: speed must be a positive number.`);
+  const beat = 60000 / bpm;
+  const errors: string[] = [];
+  const notes: Array<{ duration: number; frequency: number; text: string }> = [];
+  for (const raw of parts[2].split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)) {
+    const m = raw.match(/^(1|2|4|8|16|32|64)?([a-h]#?|p)(\.*)([1-8])?(\.*)$/);
+    if (!m) {
+      errors.push(`"${raw}" isn't a note. Notes look like c, 8e, g#6 or 4c6. (p is a pause.)`);
+      continue;
+    }
+    const note = m[2] === 'h' ? 'b' : m[2];
+    const dur = Number(m[1] || defs.d);
+    const oct = Number(m[4] || defs.o);
+    const dots = (m[3] || m[5] || '').length;
+    const mult = [1, 1.5, 1.75, 1.875, 1.9375][Math.min(dots, 4)];
+    notes.push({ duration: ((beat * 4) / dur) * mult, frequency: noteFreq(note, oct), text: raw });
+  }
+  if (errors.length) return { ok: false, bytes: [], used: 0, noteCount: notes.length, errors };
+  if (!notes.length) return fail('The song has no notes.');
+  const out = new Array<number>(length).fill(0);
+  out[0] = (bpm >> 8) & 0xff;
+  out[1] = bpm & 0xff;
+  out[2] = Number(defs.o) & 0xff;
+  out[3] = Number(defs.d) & 0xff;
+  let i = 4;
+  let tooLong = false;
+  for (const n of notes) {
+    if (n.frequency !== 0) {
+      const t3 = Math.round(1000000 / (n.frequency * 24.72) - 399.3 / 24.72);
+      if (!(t3 > 0 && t3 < 256)) {
+        errors.push(`"${n.text}" is too high or too low for an ESC to play.`);
+        continue;
+      }
+      let pulses = Math.round(n.duration / (1000 / n.frequency));
+      while (pulses > 0 && i < length) {
+        out[i++] = Math.min(pulses, 255);
+        out[i++] = t3;
+        pulses -= out[i - 2];
+      }
+      if (pulses > 0) tooLong = true;
+    } else {
+      let d = Math.round(n.duration);
+      while (d > 0 && i < length) {
+        out[i++] = Math.min(d, 255);
+        out[i++] = 0;
+        d -= out[i - 2];
+      }
+      if (d > 0) tooLong = true;
+    }
+  }
+  if (tooLong) errors.push(`The song is too long for the ESC's memory (${length - 4} bytes). Remove some notes or use shorter ones.`);
+  return { ok: errors.length === 0, bytes: out, used: Math.min(i, length) - 4, noteCount: notes.length, errors };
+}
+
+/** Starter songs (original, short enough to fit). */
+export const MELODY_PRESETS: Array<{ name: string; rtttl: string }> = [
+  { name: 'Rising beeps', rtttl: 'Rise:b=160,o=5,d=8:c,e,g,4c6' },
+  { name: 'Two-tone', rtttl: 'TwoTone:b=125,o=5,d=8:a,p,e6,p,a,p,4e6' },
+  { name: 'OmniQuad fanfare', rtttl: 'Omni:b=180,o=5,d=16:g,p,g,p,g,8c6,p,8e6,4g6' },
+  { name: 'Quick chirp', rtttl: 'Chirp:b=225,o=6,d=16:c,e,g' },
+  { name: 'Countdown', rtttl: 'Count:b=125,o=5,d=8:c,p,c,p,c,p,2g' },
+];
