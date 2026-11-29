@@ -31,6 +31,9 @@
     "productName": "OmniQuad Hub",
     "files": [
       "dist/**",
+      "!dist/**/*.exe",
+      "!dist/**/*.blockmap",
+      "!dist/win-unpacked/**",
       "data/**",
       "package.json"
     ],
@@ -48,6 +51,9 @@
         "repo": "omniquad-hub-",
         "releaseType": "release"
       }
-    ]
+    ],
+    "directories": {
+      "output": "release"
+    }
   }
 }
