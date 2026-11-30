@@ -43,8 +43,21 @@ export interface LogReport {
   throttle?: { median: number; p90: number; max: number };
   motors?: { avgPct: number[]; saturatedPct: number; jitterPct: number[] };
   axes: AxisReport[];
+  /** Noise spectrum (Blackbox Explorer's analyser): gyro amplitude per frequency, plus throttle vs frequency. */
+  spectrum?: Spectrum;
   checks: Check[];
   headlines: Record<string, string>;
+}
+
+export interface Spectrum {
+  /** Hz, one per bin */
+  freqs: number[];
+  axes: Array<{ axis: (typeof AXES)[number]; filtered: number[]; unfiltered?: number[] }>;
+  /** Biggest noise peaks above 80 Hz (roll + pitch), strongest first. */
+  peaks: Array<{ hz: number; amp: number; source: 'filtered' | 'unfiltered' }>;
+  /** Throttle (rows, % from 0) vs frequency (columns) amplitude, roll+pitch+yaw. */
+  heat?: { source: 'filtered' | 'unfiltered'; throttleStep: number; values: number[][]; max: number };
+  nyquist: number;
 }
 
 // ---------------- small helpers ----------------
@@ -227,6 +240,132 @@ function highFreqRms(x: Float64Array, fs: number, mask: Uint8Array, cutHz = 80):
 
 // ---------------- report ----------------
 
+const SPEC_NFFT = 512;
+const SPEC_POINTS = 256;
+
+/** Welch spectrum (Hann, 50 % overlap) of x over windows that are fully "flying". Amplitude in deg/s. */
+export function welch(x: Float64Array, mask: Uint8Array, nfft = SPEC_NFFT): { amp: Float64Array; windows: number; starts: number[] } | undefined {
+  const hann = new Float64Array(nfft).map((_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (nfft - 1)));
+  const wsum = hann.reduce((a, b) => a + b, 0);
+  const acc = new Float64Array(nfft / 2);
+  const starts: number[] = [];
+  const re = new Float64Array(nfft);
+  const im = new Float64Array(nfft);
+  for (let s = 0; s + nfft <= x.length; s += nfft / 2) {
+    let fly = 0;
+    for (let i = s; i < s + nfft; i += 8) fly += mask[i];
+    if (fly < (nfft / 8) * 0.9) continue;
+    let mean = 0;
+    for (let i = 0; i < nfft; i++) mean += x[s + i];
+    mean /= nfft;
+    for (let i = 0; i < nfft; i++) {
+      re[i] = (x[s + i] - mean) * hann[i];
+      im[i] = 0;
+    }
+    fft(re, im);
+    for (let k = 0; k < nfft / 2; k++) acc[k] += (2 * Math.hypot(re[k], im[k])) / wsum;
+    starts.push(s);
+  }
+  if (!starts.length) return undefined;
+  for (let k = 0; k < acc.length; k++) acc[k] /= starts.length;
+  return { amp: acc, windows: starts.length, starts };
+}
+
+function shrink(a: Float64Array, points: number): number[] {
+  if (a.length <= points) return Array.from(a, (v) => Math.round(v * 1000) / 1000);
+  const out: number[] = [];
+  const step = a.length / points;
+  for (let i = 0; i < points; i++) {
+    let s = 0;
+    let n = 0;
+    for (let k = Math.floor(i * step); k < Math.floor((i + 1) * step); k++) {
+      s += a[k];
+      n++;
+    }
+    out.push(Math.round((s / (n || 1)) * 1000) / 1000);
+  }
+  return out;
+}
+
+/** Local maxima above `minHz`, at least 3x the median level, strongest first. */
+export function findPeaks(amp: number[], freqs: number[], minHz = 80, max = 3): Array<{ hz: number; amp: number }> {
+  const sorted = [...amp].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] || 0;
+  const out: Array<{ hz: number; amp: number }> = [];
+  for (let i = 2; i < amp.length - 2; i++) {
+    if (freqs[i] < minHz) continue;
+    if (amp[i] >= amp[i - 1] && amp[i] >= amp[i + 1] && amp[i] >= amp[i - 2] && amp[i] >= amp[i + 2] && amp[i] > median * 3) out.push({ hz: Math.round(freqs[i]), amp: amp[i] });
+  }
+  out.sort((a, b) => b.amp - a.amp);
+  const keep: typeof out = [];
+  for (const p of out) if (!keep.some((k) => Math.abs(k.hz - p.hz) < 30)) keep.push(p);
+  return keep.slice(0, max);
+}
+
+function spectrumOf(get: (n: string) => Float64Array | undefined, flying: Uint8Array, fs: number, thrPct: Float64Array | undefined): Spectrum | undefined {
+  const nyquist = fs / 2;
+  const axes: Spectrum['axes'] = [];
+  let bins = 0;
+  for (let a = 0; a < 3; a++) {
+    const gy = get(`gyroADC[${a}]`);
+    if (!gy) continue;
+    const f = welch(gy, flying);
+    if (!f) continue;
+    const u = get(`gyroUnfilt[${a}]`);
+    const uf = u ? welch(u, flying) : undefined;
+    const filtered = shrink(f.amp, SPEC_POINTS);
+    bins = filtered.length;
+    axes.push({ axis: AXES[a], filtered, unfiltered: uf ? shrink(uf.amp, SPEC_POINTS) : undefined });
+  }
+  if (!axes.length) return undefined;
+  const freqs = Array.from({ length: bins }, (_, i) => Math.round(((i + 0.5) / bins) * nyquist * 10) / 10);
+  const rp = axes.filter((x) => x.axis !== 'Yaw');
+  const useUnf = rp.every((x) => x.unfiltered);
+  const src: 'filtered' | 'unfiltered' = useUnf ? 'unfiltered' : 'filtered';
+  const sum = freqs.map((_, i) => rp.reduce((t, x) => t + (useUnf ? x.unfiltered![i] : x.filtered[i]), 0));
+  const peaks = findPeaks(sum, freqs).map((p) => ({ ...p, amp: Math.round(p.amp * 100) / 100, source: src }));
+  // Throttle vs frequency
+  let heat: Spectrum['heat'];
+  if (thrPct) {
+    const step = 5;
+    const rows = 100 / step;
+    const cols = 64;
+    const sums = Array.from({ length: rows }, () => new Float64Array(cols));
+    const counts = new Array(rows).fill(0);
+    const nfft = SPEC_NFFT;
+    const re = new Float64Array(nfft);
+    const im = new Float64Array(nfft);
+    const hann = new Float64Array(nfft).map((_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (nfft - 1)));
+    const series = [0, 1, 2].map((a) => get(`${useUnf ? 'gyroUnfilt' : 'gyroADC'}[${a}]`)).filter((x): x is Float64Array => !!x);
+    for (let s = 0; s + nfft <= flying.length; s += nfft / 2) {
+      let thr = 0;
+      let fly = 0;
+      for (let i = s; i < s + nfft; i += 8) {
+        thr += thrPct[i];
+        fly += flying[i];
+      }
+      if (fly < (nfft / 8) * 0.9) continue;
+      const row = Math.max(0, Math.min(rows - 1, Math.floor(thr / (nfft / 8) / step)));
+      for (const x of series) {
+        let mean = 0;
+        for (let i = 0; i < nfft; i++) mean += x[s + i];
+        mean /= nfft;
+        for (let i = 0; i < nfft; i++) {
+          re[i] = (x[s + i] - mean) * hann[i];
+          im[i] = 0;
+        }
+        fft(re, im);
+        for (let k = 0; k < nfft / 2; k++) sums[row][Math.floor((k / (nfft / 2)) * cols)] += Math.hypot(re[k], im[k]);
+      }
+      counts[row]++;
+    }
+    const values = sums.map((r, i) => Array.from(r, (v) => (counts[i] ? Math.round((v / counts[i]) * 10) / 10 : 0)));
+    const max = Math.max(...values.flat());
+    if (max > 0) heat = { source: src, throttleStep: step, values, max };
+  }
+  return { freqs, axes, peaks, heat, nyquist };
+}
+
 export function analyzeLog(log: BlackboxLog, name: string): LogReport {
   const f = log.fields;
   const col = (n: string) => f.indexOf(n);
@@ -258,6 +397,11 @@ export function analyzeLog(log: BlackboxLog, name: string): LogReport {
     }
   }
   const flyingS = thrPct.length / sampleHz;
+  let thrAll: Float64Array | undefined;
+  if (thr) {
+    const isSetpoint = col('setpoint[3]') >= 0;
+    thrAll = thr.map((v) => Math.max(0, Math.min(100, isSetpoint ? v / 10 : (v - 1000) / 10)));
+  }
 
   const report: LogReport = {
     name, logIndex: log.index, firmware: log.headers['Firmware revision'] ?? '', durationS: r1(durationS), sampleHz, flyingS: r1(flyingS),
@@ -324,6 +468,7 @@ export function analyzeLog(log: BlackboxLog, name: string): LogReport {
     }
     report.axes.push(ax);
   }
+  report.spectrum = spectrumOf(get, flying, sampleHz, thrAll);
   report.checks = checks(report);
   return report;
 }
@@ -350,6 +495,11 @@ function checks(r: LogReport): Check[] {
     const f = a.noise.filtered;
     if (f > 3) out.push({ level: 'look', title: `${a.axis}: vibration getting through`, text: `Filtered noise ${f} deg/s above 80 Hz. Check props, motor bearings and screws before changing filters.` });
   }
+  if (r.spectrum?.peaks.length) {
+    const p = r.spectrum.peaks[0];
+    const where = p.source === 'unfiltered' ? 'before the filters' : 'after the filters';
+    out.push({ level: 'ok', title: `Main noise around ${p.hz} Hz`, text: `The biggest vibration ${where} is near ${p.hz} Hz. In the throttle chart, a line that climbs with throttle is motor/prop noise (the RPM filter handles that); a straight up-and-down line is frame resonance or a loose part.` });
+  }
   if (r.motors) {
     const j = Math.max(...r.motors.jitterPct);
     out.push(j > 2
@@ -364,4 +514,46 @@ function checks(r: LogReport): Check[] {
     else if (r.vbat.min / cells < 3.0) out.push({ level: 'ok', title: 'Big voltage dips on punches', text: `Dipped to ${(r.vbat.min / cells).toFixed(2)} V per cell for a moment. Normal for 1100 mAh packs on hard punches; bigger packs sag less.` });
   }
   return out;
+}
+
+export interface ViewerData {
+  rateHz: number;
+  t: number[];
+  setpoint: number[][];
+  gyro: number[][];
+  /** motor outputs in % (0-100) */
+  motors: number[][];
+  throttle: number[];
+  vbat: number[];
+}
+
+/** The whole log at about `rateHz`, for the scrub-through viewer (Blackbox Explorer style). */
+export function viewerData(log: BlackboxLog, rateHz = 250): ViewerData {
+  const f = log.fields;
+  const N = log.frames.length;
+  const col = (n: string) => f.indexOf(n);
+  const ti = col('time');
+  const t0 = N ? log.frames[0][ti] : 0;
+  const dt = N > 10 ? (log.frames[Math.min(N - 1, 1000)][ti] - t0) / Math.min(N - 1, 1000) : 1000;
+  const step = Math.max(1, Math.round(1e6 / dt / rateHz));
+  const pick = (c: number, scale = 1, digits = 1) => {
+    const out: number[] = [];
+    const m = Math.pow(10, digits);
+    for (let i = 0; i < N; i += step) out.push(c >= 0 ? Math.round(log.frames[i][c] * scale * m) / m : 0);
+    return out;
+  };
+  const mo = (log.headers.motorOutput ?? '48,2047').split(',').map(Number);
+  const span = (mo[1] - mo[0]) || 1;
+  const motors = [0, 1, 2, 3].filter((k) => col(`motor[${k}]`) >= 0).map((k) => pick(col(`motor[${k}]`)).map((v) => Math.round(((v - mo[0]) / span) * 1000) / 10));
+  const thrC = col('setpoint[3]') >= 0 ? col('setpoint[3]') : col('rcCommand[3]');
+  const isSp = col('setpoint[3]') >= 0;
+  return {
+    rateHz: Math.round(1e6 / dt / step),
+    t: pick(ti, 1, 0).map((v) => Math.round(((v - t0) / 1e6) * 10000) / 10000),
+    setpoint: [0, 1, 2].map((a) => pick(col(`setpoint[${a}]`))),
+    gyro: [0, 1, 2].map((a) => pick(col(`gyroADC[${a}]`))),
+    motors,
+    throttle: thrC >= 0 ? pick(thrC).map((v) => Math.max(0, Math.min(100, Math.round(isSp ? v / 10 : (v - 1000) / 10)))) : [],
+    vbat: col('vbatLatest') >= 0 ? pick(col('vbatLatest'), 0.01, 2) : [],
+  };
 }

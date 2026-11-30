@@ -428,3 +428,34 @@ export function planEscWrite(info: EscInfo, edits: Record<string, number>, song?
   }
   return plan;
 }
+
+/**
+ * Put an ESC back to a saved settings block (ESC Configurator has no undo; this is the app's).
+ * Only for the same firmware, layout and settings revision. Motor direction always stays as it is now
+ * (Kyle's rule), and the firmware's own name/version/layout bytes are never written from the backup.
+ */
+export function planEscRestore(info: EscInfo, backup: { raw: number[]; layout: string; firmware: string }): EscWritePlan {
+  const plan: EscWritePlan = { index: info.index, oldBytes: info.raw.slice(), newBytes: info.raw.slice(), changes: [], errors: [] };
+  const who = `ESC ${info.index + 1}`;
+  const raw = backup.raw ?? [];
+  if (raw.length !== BLUEJAY_LAYOUT_SIZE) {
+    plan.errors.push(`${who}: the backup is damaged (wrong size).`);
+    return plan;
+  }
+  if (info.firmware !== 'Bluejay') plan.errors.push(`${who} isn't running Bluejay, so the app won't change it.`);
+  if (backup.layout !== info.layout) plan.errors.push(`${who}: the backup is from a ${backup.layout} ESC, this one is ${info.layout}.`);
+  if (raw[0] !== info.raw[0] || raw[1] !== info.raw[1] || raw[2] !== info.raw[2]) {
+    plan.errors.push(`${who}: the backup is from a different Bluejay version (${raw[0]}.${raw[1]}, settings revision ${raw[2]}). Flash that version first, or set it by hand.`);
+  }
+  if (plan.errors.length) return plan;
+  const keep = (i: number) => i <= 2 || i === 0x0b || (i >= 0x40 && i < 0x70);
+  plan.newBytes = info.raw.map((b, i) => (keep(i) ? b : raw[i]));
+  const before = parseEscSettings(info.index, Uint8Array.from(plan.oldBytes));
+  const after = parseEscSettings(info.index, Uint8Array.from(plan.newBytes));
+  for (const s of after.settings) {
+    const o = before.settings.find((x) => x.name === s.name);
+    if (o && o.text !== s.text) plan.changes.push(`${who}: ${s.label} ${o.text} → ${s.text}`);
+  }
+  if (plan.oldBytes.slice(0x70, 0xf2).some((b, k) => b !== plan.newBytes[0x70 + k])) plan.changes.push(`${who}: startup song back to the saved one`);
+  return plan;
+}

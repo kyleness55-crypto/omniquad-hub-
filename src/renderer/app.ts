@@ -80,11 +80,16 @@ interface Window {
       sdInfo(): Promise<string>;
       readEscs(): Promise<EscReadResult>;
       escFwReleases(): Promise<Array<{ tag: string; name: string; date: string }>>;
+      escBackups(): Promise<Array<{ name: string; at: string; escs: number }>>;
+      escRestorePlan(name: string): Promise<{ changes: string[]; errors: string[] }>;
+      escRestore(name: string): Promise<{ ok: boolean; errors: string[]; message?: string; backup?: string; escs?: EscInfoRow[]; mismatches?: string[] }>;
+      restoreBackup(name: string): Promise<{ ok: boolean; applied: number; skipped: string[]; errors: string[]; kept: string[]; message?: string; state: AppState }>;
       escFwDownload(tag: string, pwm: number): Promise<{ name: string; source: string } | undefined>;
       escFwLoadFile(): Promise<{ name: string; source: string } | undefined>;
       escFwFlash(indexes: number[]): Promise<{ ok: boolean; results: Array<{ index: number; ok: boolean; error?: string; carried?: string[]; reset?: string[] }>; backup: string; escs: EscInfoRow[]; mismatches: string[] }>;
       onEscFwProgress(cb: (p: { esc: number; percent: number; text: string }) => void): void;
       analyzeLog(name: string): Promise<LogReport[]>;
+      logViewer(name: string, part: number): Promise<ViewerR>;
       wizardDefaults(): Promise<WizardIn>;
       feelGoals(): Promise<Array<{ id: string; label: string; hint: string }>>;
       feelNudge(goal: string, current: Record<string, string>): Promise<{ suggestions: Array<{ name: string; value: string; why: string }>; notes: string[]; errors: string[] }>;
@@ -385,7 +390,7 @@ function escTab(): string {
   const settingsCard = `<div class="card"><h3>Common settings</h3><p class="muted small-text">Applied to every ESC, like ESC Configurator.</p>${commonHtml}</div>
     <div class="card"><h3>Individual settings</h3>${indHtml}</div>`;
   const songs = songCard(infos);
-  return head + errors + unk + mism + info + settingsCard + songs + escFwCard(infos, pending);
+  return head + errors + unk + mism + info + settingsCard + songs + escRestoreCard(infos, pending) + escFwCard(infos, pending);
 }
 
 function escOrigSong(e: EscInfoRow | undefined): string {
@@ -559,8 +564,58 @@ function wireEscFw() {
   });
 }
 
+// ---- ESC restore from backup ----
+const escRest: { list?: Array<{ name: string; at: string; escs: number }>; sel?: string; plan?: { changes: string[]; errors: string[] }; busy?: boolean; msg?: { kind: 'ok' | 'warn' | 'stop'; text: string }; tried?: boolean } = {};
+
+function escRestoreCard(infos: EscInfoRow[], pending: number): string {
+  if (!infos.length) return '';
+  const list = escRest.list ?? [];
+  const plan = escRest.plan;
+  return `<div class="card"><h3>Restore from an ESC backup</h3>
+    <p class="muted small-text">The app saves every ESC's settings before any write or flash. Pick one to put back. Motor direction always stays as it is now, and it only works for the same Bluejay version.</p>
+    ${list.length ? `<div class="row"><select id="escr-sel"><option value="">Pick a backup…</option>${list.map((b) => `<option value="${esc(b.name)}" ${b.name === escRest.sel ? 'selected' : ''}>${esc(when(b.at))} (${b.escs} ESCs)</option>`).join('')}</select>
+      <button id="escr-go" ${plan && !plan.errors.length && plan.changes.length && !escRest.busy && !pending ? '' : 'disabled'}>${escRest.busy ? 'Restoring…' : 'Restore'}</button></div>` : `<p class="muted">${escRest.list ? 'No ESC backups yet. One is saved before every ESC write.' : 'Loading…'}</p>`}
+    ${plan ? (plan.errors.length ? `<div class="problem stop">${esc(plan.errors.join(' '))}</div>` : plan.changes.length ? `<ul class="changes small-text">${plan.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : '<p class="small-text">Your ESCs already match this backup.</p>') : ''}
+    ${pending ? '<p class="muted small-text">Write or undo your setting edits first.</p>' : ''}
+    ${escRest.msg ? `<div class="problem ${escRest.msg.kind === 'ok' ? 'info' : escRest.msg.kind}">${esc(escRest.msg.text)}</div>` : ''}</div>`;
+}
+
+function wireEscRestore() {
+  if (!document.getElementById('escr-sel') && !escRest.list && !escRest.tried && escInfos().length) {
+    escRest.tried = true;
+    window.omni.escBackups().then((l) => { escRest.list = l; if (activeTab === 'esc') render(); }).catch(() => { escRest.list = []; });
+  }
+  document.getElementById('escr-sel')?.addEventListener('change', async (e) => {
+    escRest.sel = (e.target as HTMLSelectElement).value || undefined;
+    escRest.plan = undefined;
+    escRest.msg = undefined;
+    if (escRest.sel) escRest.plan = await window.omni.escRestorePlan(escRest.sel).catch((err) => ({ changes: [], errors: [escErr(err)] }));
+    render();
+  });
+  document.getElementById('escr-go')?.addEventListener('click', async () => {
+    if (!escRest.sel || !escRest.plan) return;
+    if (!confirm(`Restore these ESC settings?\n\n${escRest.plan.changes.join('\n')}\n\nA backup of the ESCs as they are now is saved first. Props off.`)) return;
+    escRest.busy = true;
+    render();
+    try {
+      const r = await window.omni.escRestore(escRest.sel);
+      if (r.escs && escRead) escRead = { ...escRead, escs: escRead.escs.map((x) => ({ ...x, info: r.escs!.find((y) => y.index === x.index) ?? x.info })), mismatches: r.mismatches ?? [] };
+      escSongs = [];
+      escRest.msg = r.ok ? { kind: 'ok', text: r.message ?? `Restored. Backup of the previous settings: ${r.backup}` } : { kind: 'stop', text: r.errors.join(' ') };
+      escRest.plan = undefined;
+      escRest.list = undefined;
+      escRest.tried = false;
+    } catch (e) {
+      escRest.msg = { kind: 'stop', text: escErr(e) };
+    }
+    escRest.busy = false;
+    render();
+  });
+}
+
 function wireEsc() {
   wireEscFw();
+  wireEscRestore();
   if (!presets.length && document.getElementById('song-preset')) {
     window.omni.melodyPresets().then((p) => {
       presets = p;
@@ -726,6 +781,7 @@ function placeholder(label: string, phase?: string): string {
 
 function render() {
   stopLivePolling();
+  if (activeTab !== 'logs' && viewer.playing) stopViewer();
   if (mt.active && (activeTab !== 'motors' || state.mode !== 'betaflight' || !liveOn)) void stopMotorTest('Motor test stopped: you left the Motors tab.');
   stop3d();
   if (state.mode !== 'betaflight') liveOn = false;
@@ -2000,6 +2056,8 @@ async function homeTab(): Promise<string> {
     <div class="card"><h3>Recent activity</h3>${recent}<p><button data-go="journal">Open Journal</button></p></div>`;
 }
 
+let restoreBusy = false;
+let restoreMsg: { kind: 'ok' | 'warn' | 'stop'; html: string } | undefined;
 async function backupsTab(): Promise<string> {
   const list = await window.omni.backups();
   if (!compareSel.newer && list[0]) compareSel.newer = list[0].name;
@@ -2014,7 +2072,7 @@ async function backupsTab(): Promise<string> {
       : '<div class="ok">No differences: these two backups have the same settings.</div>';
   }
   const rows = list.length
-    ? list.map((b) => `<tr><td>${when(b.at)}</td><td>${b.automatic ? 'On connect' : 'Imported'}</td><td class="muted">${kb(b.size)}</td><td><button class="small" data-view="${esc(b.name)}">View</button></td></tr>`).join('')
+    ? list.map((b) => `<tr><td>${when(b.at)}</td><td>${b.automatic ? (/_before-(flash|restore)/.test(b.name) ? 'Before flash/restore' : 'On connect') : 'Imported'}</td><td class="muted">${kb(b.size)}</td><td><button class="small" data-view="${esc(b.name)}">View</button> <button class="small" data-restore="${esc(b.name)}" ${state.mode === 'betaflight' && !state.unsaved && !restoreBusy ? '' : 'disabled'}>Restore to quad…</button></td></tr>`).join('')
     : '<tr><td class="muted">No backups yet. One is saved every time you connect.</td></tr>';
   return `<h2>Backups</h2>
     <p class="muted">Every connect saves a full <code>diff all</code>. Compare any two to see exactly what changed, in plain words.</p>
@@ -2024,7 +2082,8 @@ async function backupsTab(): Promise<string> {
       <div class="row">Older <select id="cmp-older">${opts(compareSel.older)}</select> Newer <select id="cmp-newer">${opts(compareSel.newer)}</select> <button id="cmp-go">Compare</button></div>`}
       ${cmp}</div>
     ${viewing ? `<div class="card"><h3>${esc(viewing.name)}</h3><pre class="cli-out small-pre">${esc(viewing.text)}</pre><button id="view-close">Close</button></div>` : ''}
-    <div class="card"><h3>Saved backups</h3><table class="list">${rows}</table>
+    ${restoreMsg ? `<div class="problem ${restoreMsg.kind === 'ok' ? 'info' : restoreMsg.kind}">${restoreMsg.html}${state.unsaved && state.mode === 'betaflight' && !restoreBusy ? '<div class="row"><button id="cfg-save" class="primary">Save to FC</button></div>' : ''}</div>` : ''}
+    <div class="card"><h3>Saved backups</h3><p class="muted small-text">"Restore to quad" works like Configurator's restore: the FC goes back to defaults and gets the backup's settings, <b>without saving</b>. Check the tabs, then Save, or disconnect to throw it away. Your locked settings and AUX3 camera control always stay as they are now. Connect in Betaflight mode to use it.</p><table class="list">${rows}</table>
       <p><button id="import-btn">Import backups or logs…</button> <button id="open-backups">Open backups folder</button></p></div>`;
 }
 
@@ -2424,7 +2483,9 @@ function wire3d() {
 
 interface SeriesR { t: number[]; ideal: number[]; recorded: number[] }
 interface AxisR { axis: string; trackingErrRms: number; setpointRms: number; step?: { t: number[]; y: number[]; windows: number; overshootPct: number; delayMs: number; riseMs: number }; noise?: { unfiltered: number; filtered: number }; full: SeriesR; snap?: SeriesR & { at: number } }
-interface LogReport { name: string; firmware: string; durationS: number; sampleHz: number; flyingS: number; frames: number; corrupt: number; vbat?: { start: number; min: number; end: number; low: number }; throttle?: { median: number; p90: number; max: number }; motors?: { avgPct: number[]; saturatedPct: number; jitterPct: number[] }; axes: AxisR[]; checks: Array<{ level: 'good' | 'ok' | 'look'; title: string; text: string }> }
+interface LogReport { name: string; firmware: string; durationS: number; sampleHz: number; flyingS: number; frames: number; corrupt: number; vbat?: { start: number; min: number; end: number; low: number }; throttle?: { median: number; p90: number; max: number }; motors?: { avgPct: number[]; saturatedPct: number; jitterPct: number[] }; axes: AxisR[]; spectrum?: SpectrumR; checks: Array<{ level: 'good' | 'ok' | 'look'; title: string; text: string }> }
+interface SpectrumR { freqs: number[]; axes: Array<{ axis: string; filtered: number[]; unfiltered?: number[] }>; peaks: Array<{ hz: number; amp: number; source: string }>; heat?: { source: string; throttleStep: number; values: number[][]; max: number }; nyquist: number }
+interface ViewerR { rateHz: number; t: number[]; setpoint: number[][]; gyro: number[][]; motors: number[][]; throttle: number[]; vbat: number[] }
 let openLog: { name: string; reports?: LogReport[]; part: number; error?: string; loading?: boolean } | undefined;
 const C_IDEAL = '#3b8eea';
 const C_REC = '#f47230';
@@ -2468,10 +2529,240 @@ function logReportHtml(): string {
     <ul class="checks">${checks}</ul>${tbl}</div>
     <div class="card"><h3>1. Whole flight: Ideal vs Recorded</h3><canvas class="chart" id="ch-full" height="560"></canvas></div>
     <div class="card"><h3>2. Biggest stick snap (zoomed in)</h3><p class="muted small-text">1.2 seconds around the fastest stick move on each axis. <span style="color:#3b8eea">Blue = Ideal</span>, <span style="color:#f47230">orange = Recorded</span>.</p><canvas class="chart" id="ch-snap" height="300"></canvas></div>
-    <div class="card"><h3>3. Step response vs Ideal</h3><p class="muted small-text">How the quad answers a sudden stick move, averaged over the whole flight. Ideal is a clean step to 1.0: a peak above it is overshoot, a slow rise is delay.</p><canvas class="chart" id="ch-step" height="320"></canvas></div>`;
+    <div class="card"><h3>3. Step response vs Ideal</h3><p class="muted small-text">How the quad answers a sudden stick move, averaged over the whole flight. Ideal is a clean step to 1.0: a peak above it is overshoot, a slow rise is delay.</p><canvas class="chart" id="ch-step" height="320"></canvas></div>
+    ${spectrumHtml(r)}${viewerHtml()}`;
 }
 
 interface Line { x: number[]; y: number[]; color: string; width?: number; dash?: number[] }
+// ---- 4/5. Noise spectrum (Blackbox Explorer's analyser) ----
+let specLog = false;
+function spectrumHtml(r: LogReport): string {
+  const s = r.spectrum;
+  if (!s) return '<div class="card"><h3>4. Noise spectrum</h3><p class="muted">This log has no gyro data to analyse.</p></div>';
+  const hasUnf = s.axes.some((a) => a.unfiltered);
+  const peaks = s.peaks.length ? `Biggest noise: ${s.peaks.map((p) => `${p.hz} Hz`).join(', ')} (${s.peaks[0].source === 'unfiltered' ? 'before filtering' : 'after filtering'}).` : 'No strong noise peaks above 80 Hz.';
+  return `<div class="card"><h3>4. Noise spectrum</h3>
+    <p class="muted small-text">Like Blackbox Explorer's analyser: how much vibration the gyro sees at each frequency while flying. ${hasUnf ? 'Dashed = before the filters (what the frame really shakes), solid = after (what the PID loop sees).' : 'Only the filtered gyro was logged (turn off "Leave out gyrounfilt" on the Blackbox tab to see both).'} Up to ${Math.round(s.nyquist)} Hz (half the log rate).</p>
+    <div class="row"><label class="chk"><input type="checkbox" id="spec-log" ${specLog ? 'checked' : ''}> Log scale</label><span class="small-text">${esc(peaks)}</span></div>
+    <canvas class="chart" id="ch-spec" height="300"></canvas></div>
+    ${s.heat ? `<div class="card"><h3>5. Noise vs throttle</h3><p class="muted small-text">Each row is a throttle level, each column a frequency; brighter = more vibration (${s.heat.source === 'unfiltered' ? 'before filtering' : 'after filtering'}). A bright line that slants right as throttle goes up is motor/prop noise (the RPM filter follows it). A straight vertical line is frame resonance or something loose.</p>
+    <canvas class="chart" id="ch-heat" height="320"></canvas></div>` : ''}`;
+}
+
+function drawSpectrum(r: LogReport) {
+  const s = r.spectrum;
+  if (!s) return;
+  const axisColors = ['#e5484d', '#30a46c', '#8e4ec6'];
+  const c = setupCanvas('ch-spec');
+  if (c) {
+    const tf = (v: number) => (specLog ? Math.log10(Math.max(v, 0.001)) : v);
+    const lines: Line[] = [];
+    s.axes.forEach((a, i) => {
+      if (a.unfiltered) lines.push({ x: s.freqs, y: a.unfiltered.map(tf), color: axisColors[i], width: 1, dash: [4, 3] });
+      lines.push({ x: s.freqs, y: a.filtered.map(tf), color: axisColors[i], width: 1.8 });
+    });
+    plot(c.ctx, { x: 0, y: 0, w: c.w, h: c.h }, lines, { title: 'Gyro noise', xLabel: 'Hz', yLabel: specLog ? 'log10 deg/s' : 'deg/s', legend: s.axes.map((a, i) => [a.axis, axisColors[i]] as [string, string]) });
+  }
+  const h = s.heat;
+  const hc = setupCanvas('ch-heat');
+  if (h && hc) {
+    const { ctx, w, h: H } = hc;
+    const L = 52, B = 26, T = 10, R = 10;
+    const pw = w - L - R, ph = H - T - B;
+    const rows = h.values.length, cols = h.values[0].length;
+    for (let r0 = 0; r0 < rows; r0++) for (let k = 0; k < cols; k++) {
+      const v = Math.sqrt(h.values[r0][k] / h.max);
+      ctx.fillStyle = `hsl(${40 - v * 40}, 100%, ${Math.round(v * 60)}%)`;
+      ctx.fillRect(L + (k / cols) * pw, T + ph - ((r0 + 1) / rows) * ph, pw / cols + 1, ph / rows + 1);
+    }
+    ctx.fillStyle = getComputedStyle(document.body).getPropertyValue('--text').trim() || '#ddd';
+    ctx.font = '11px system-ui, sans-serif';
+    for (let p = 0; p <= 100; p += 25) ctx.fillText(`${p}%`, 6, T + ph - (p / 100) * ph + (p === 100 ? 10 : 4));
+    for (let f = 0; f < s.nyquist - 30; f += s.nyquist > 400 ? 100 : 50) ctx.fillText(String(f), L + (f / s.nyquist) * pw - 8, T + ph + 16);
+    ctx.fillText('Hz', L + pw - 14, T + ph + 16);
+    ctx.fillText('thr', 6, T + ph + 20);
+  }
+}
+
+// ---- 6. Log viewer (scrub through the flight, with DVR video) ----
+const viewer: { key?: string; data?: ViewerR; loading?: boolean; error?: string; pos: number; windowS: number; playing: boolean; speed: number; videoUrl?: string; videoName?: string; offset: number; raf?: number; lastTick?: number } = { pos: 0, windowS: 2, playing: false, speed: 1, offset: 0 };
+
+function viewerHtml(): string {
+  const key = openLog ? `${openLog.name}#${openLog.part}` : '';
+  if (viewer.key !== key) {
+    stopViewer();
+    Object.assign(viewer, { key, data: undefined, loading: false, error: undefined, pos: 0 });
+  }
+  const d = viewer.data;
+  const dur = d ? d.t[d.t.length - 1] ?? 0 : 0;
+  return `<div class="card"><h3>6. Log viewer</h3>
+    <p class="muted small-text">Scrub through the flight like Blackbox Explorer. Load your goggle DVR to watch it in sync: line them up with "Video starts" (seconds into the video when the log starts), e.g. find the arming beep or first punch in both.</p>
+    ${!d ? `<div class="row"><button id="lv-load" ${viewer.loading ? 'disabled' : ''}>${viewer.loading ? 'Loading…' : 'Open the log viewer'}</button></div>${viewer.error ? `<div class="problem stop">${esc(viewer.error)}</div>` : ''}` : `
+    <div class="lv-wrap"><div class="lv-video">${viewer.videoUrl ? `<video id="lv-video" src="${viewer.videoUrl}" muted></video><div class="small-text muted">${esc(viewer.videoName ?? '')}</div>` : '<div class="lv-novideo muted small-text">No video loaded</div>'}
+      <label class="small-text">DVR video <input type="file" id="lv-file" accept="video/*"></label>
+      <label class="small-text">Video starts <input type="number" class="num" id="lv-offset" step="0.1" value="${viewer.offset}"> s into the log</label></div>
+    <div class="lv-readout small-text" id="lv-readout"></div></div>
+    <div class="row"><button id="lv-play">${viewer.playing ? '⏸ Pause' : '▶ Play'}</button>
+      <select id="lv-speed">${[0.25, 0.5, 1].map((x) => `<option value="${x}" ${x === viewer.speed ? 'selected' : ''}>${x}x</option>`).join('')}</select>
+      <select id="lv-window">${[0.5, 1, 2, 5, 10].map((x) => `<option value="${x}" ${x === viewer.windowS ? 'selected' : ''}>${x} s window</option>`).join('')}</select>
+      <span class="small-text" id="lv-time">${viewer.pos.toFixed(2)} / ${dur.toFixed(1)} s</span></div>
+    <input type="range" id="lv-pos" class="grow lv-pos" min="0" max="${dur}" step="0.01" value="${viewer.pos}">
+    <canvas class="chart" id="ch-view" height="520"></canvas>`}</div>`;
+}
+
+function lowerBound(a: number[], v: number): number {
+  let lo = 0, hi = a.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (a[m] < v) lo = m + 1;
+    else hi = m;
+  }
+  return lo;
+}
+
+function drawViewer() {
+  const d = viewer.data;
+  const c = setupCanvas('ch-view');
+  if (!d || !c) return;
+  const half = viewer.windowS / 2;
+  const i0 = lowerBound(d.t, viewer.pos - half);
+  const i1 = Math.min(d.t.length, lowerBound(d.t, viewer.pos + half) + 1);
+  const t = d.t.slice(i0, i1);
+  const panels = 4;
+  const ph = c.h / panels;
+  const names = ['Roll', 'Pitch', 'Yaw'];
+  for (let a = 0; a < 3; a++) {
+    const sp = d.setpoint[a].slice(i0, i1);
+    const gy = d.gyro[a].slice(i0, i1);
+    const lim = Math.max(100, ...sp.map(Math.abs), ...gy.map(Math.abs)) * 1.1;
+    plot(c.ctx, { x: 0, y: a * ph, w: c.w, h: ph }, [
+      { x: t, y: sp, color: C_IDEAL, width: 1.6 },
+      { x: t, y: gy, color: C_REC, width: 1 },
+      { x: [viewer.pos, viewer.pos], y: [-lim, lim], color: '#ffbb00', width: 1 },
+    ], { title: names[a], yLabel: 'deg/s', yMin: -lim, yMax: lim, legend: a === 0 ? [['Ideal', C_IDEAL], ['Recorded', C_REC]] : undefined });
+  }
+  const mc = ['#e5484d', '#30a46c', '#3b8eea', '#c69026'];
+  const lines: Line[] = d.motors.map((m, k) => ({ x: t, y: m.slice(i0, i1), color: mc[k], width: 1.2 }));
+  if (d.throttle.length) lines.push({ x: t, y: d.throttle.slice(i0, i1), color: '#999', width: 1, dash: [4, 3] });
+  lines.push({ x: [viewer.pos, viewer.pos], y: [0, 100], color: '#ffbb00', width: 1 });
+  plot(c.ctx, { x: 0, y: 3 * ph, w: c.w, h: ph }, lines, { title: 'Motors and throttle', yLabel: '%', xLabel: 'seconds', yMin: 0, yMax: 100, legend: [...d.motors.map((_, k) => [`M${k + 1}`, mc[k]] as [string, string]), ['Throttle', '#999']] });
+  const i = Math.min(d.t.length - 1, lowerBound(d.t, viewer.pos));
+  const ro = document.getElementById('lv-readout');
+  if (ro) ro.innerHTML = `<table class="kv"><tr><td>Time</td><td>${viewer.pos.toFixed(2)} s</td></tr>
+    <tr><td>Throttle</td><td>${d.throttle[i] ?? '-'}%</td></tr>
+    <tr><td>Motors</td><td>${d.motors.map((m) => `${Math.round(m[i])}%`).join(' · ')}</td></tr>
+    ${d.vbat.length ? `<tr><td>Battery</td><td>${d.vbat[i]?.toFixed(2)} V</td></tr>` : ''}
+    <tr><td>Roll / Pitch / Yaw</td><td>${[0, 1, 2].map((a) => Math.round(d.gyro[a][i])).join(' / ')} deg/s</td></tr></table>`;
+  const tt = document.getElementById('lv-time');
+  if (tt) tt.textContent = `${viewer.pos.toFixed(2)} / ${(d.t[d.t.length - 1] ?? 0).toFixed(1)} s`;
+  const slider = document.getElementById('lv-pos') as HTMLInputElement | null;
+  if (slider && document.activeElement !== slider) slider.value = String(viewer.pos);
+}
+
+function stopViewer() {
+  viewer.playing = false;
+  if (viewer.raf) cancelAnimationFrame(viewer.raf);
+  viewer.raf = undefined;
+  (document.getElementById('lv-video') as HTMLVideoElement | null)?.pause();
+}
+
+function viewerTick(now: number) {
+  const d = viewer.data;
+  if (!viewer.playing || !d || activeTab !== 'logs') return stopViewer();
+  const v = document.getElementById('lv-video') as HTMLVideoElement | null;
+  if (v && !v.paused && v.readyState >= 2) viewer.pos = v.currentTime - viewer.offset;
+  else viewer.pos += ((now - (viewer.lastTick ?? now)) / 1000) * viewer.speed;
+  viewer.lastTick = now;
+  const end = d.t[d.t.length - 1] ?? 0;
+  if (viewer.pos >= end) {
+    viewer.pos = end;
+    stopViewer();
+    const b = document.getElementById('lv-play');
+    if (b) b.textContent = '▶ Play';
+  }
+  drawViewer();
+  if (viewer.playing) viewer.raf = requestAnimationFrame(viewerTick);
+}
+
+function syncVideo() {
+  const v = document.getElementById('lv-video') as HTMLVideoElement | null;
+  if (!v) return;
+  const want = viewer.pos + viewer.offset;
+  if (want >= 0 && Number.isFinite(v.duration) && want <= v.duration) v.currentTime = want;
+}
+
+function wireViewer() {
+  document.getElementById('spec-log')?.addEventListener('change', (e) => {
+    specLog = (e.target as HTMLInputElement).checked;
+    const r = openLog?.reports?.[openLog.part];
+    if (r) drawSpectrum(r);
+  });
+  document.getElementById('lv-load')?.addEventListener('click', async () => {
+    if (!openLog) return;
+    viewer.loading = true;
+    render();
+    try {
+      viewer.data = await window.omni.logViewer(openLog.name, openLog.part);
+    } catch (e) {
+      viewer.error = String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    }
+    viewer.loading = false;
+    render();
+  });
+  if (!viewer.data || !document.getElementById('ch-view')) return;
+  drawViewer();
+  const pos = document.getElementById('lv-pos') as HTMLInputElement | null;
+  pos?.addEventListener('input', () => {
+    viewer.pos = Number(pos.value);
+    syncVideo();
+    drawViewer();
+  });
+  document.getElementById('lv-play')?.addEventListener('click', (e) => {
+    const b = e.target as HTMLButtonElement;
+    if (viewer.playing) {
+      stopViewer();
+      b.textContent = '▶ Play';
+      return;
+    }
+    const d = viewer.data!;
+    if (viewer.pos >= (d.t[d.t.length - 1] ?? 0)) viewer.pos = 0;
+    viewer.playing = true;
+    viewer.lastTick = performance.now();
+    const v = document.getElementById('lv-video') as HTMLVideoElement | null;
+    if (v) {
+      syncVideo();
+      v.playbackRate = viewer.speed;
+      if (viewer.pos + viewer.offset >= 0) void v.play().catch(() => undefined);
+    }
+    b.textContent = '⏸ Pause';
+    viewer.raf = requestAnimationFrame(viewerTick);
+  });
+  document.getElementById('lv-speed')?.addEventListener('change', (e) => {
+    viewer.speed = Number((e.target as HTMLSelectElement).value);
+    const v = document.getElementById('lv-video') as HTMLVideoElement | null;
+    if (v) v.playbackRate = viewer.speed;
+  });
+  document.getElementById('lv-window')?.addEventListener('change', (e) => {
+    viewer.windowS = Number((e.target as HTMLSelectElement).value);
+    drawViewer();
+  });
+  document.getElementById('lv-offset')?.addEventListener('change', (e) => {
+    viewer.offset = Number((e.target as HTMLInputElement).value) || 0;
+    syncVideo();
+  });
+  document.getElementById('lv-file')?.addEventListener('change', (e) => {
+    const f = (e.target as HTMLInputElement).files?.[0];
+    if (!f) return;
+    if (viewer.videoUrl) URL.revokeObjectURL(viewer.videoUrl);
+    viewer.videoUrl = URL.createObjectURL(f);
+    viewer.videoName = f.name;
+    stopViewer();
+    render();
+  });
+  document.getElementById('lv-video')?.addEventListener('loadedmetadata', syncVideo);
+}
+
+
 /** Draws one chart panel inside a canvas rectangle. */
 function plot(ctx: CanvasRenderingContext2D, box: { x: number; y: number; w: number; h: number }, lines: Line[], o: { title: string; xLabel?: string; yLabel?: string; yMin?: number; yMax?: number; legend?: Array<[string, string]> }) {
   const css = getComputedStyle(document.body);
@@ -2627,7 +2918,12 @@ function wireLibrary() {
       render();
     }),
   );
-  if (activeTab === 'logs') drawLogCharts();
+  if (activeTab === 'logs') {
+    drawLogCharts();
+    const rr = openLog?.reports?.[openLog.part];
+    if (rr) drawSpectrum(rr);
+    wireViewer();
+  }
   document.getElementById('import-btn')?.addEventListener('click', async () => {
     lastImport = await window.omni.importFiles();
     render();
@@ -2647,6 +2943,28 @@ function wireLibrary() {
     viewing = undefined;
     render();
   });
+  document.querySelectorAll<HTMLButtonElement>('[data-restore]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const name = b.dataset.restore!;
+      if (!confirm(`Restore this backup to the quad?\n\n${name}\n\nThe FC goes back to defaults and gets this backup's settings, NOT saved. A backup of the quad as it is now is saved first. Your locked settings and AUX3 camera control stay as they are now.\n\nAfterwards: check the tabs, then Save. Or disconnect to throw it away.`)) return;
+      restoreBusy = true;
+      restoreMsg = { kind: 'warn', html: 'Restoring… this takes about a minute. Don\'t unplug.' };
+      render();
+      const r = await window.omni.restoreBackup(name);
+      state = r.state;
+      restoreBusy = false;
+      cfg.data = undefined;
+      tune.values = undefined;
+      if (r.message) restoreMsg = { kind: 'stop', html: esc(r.message) };
+      else {
+        const bits = [`Sent ${r.applied} lines from <b>${esc(name)}</b>. <b>Not saved yet</b>: check the tabs, then press Save (or disconnect to throw it away).`];
+        if (r.kept.length) bits.push(...r.kept.map(esc));
+        if (r.errors.length) bits.push(`The FC refused ${r.errors.length} line${r.errors.length === 1 ? '' : 's'}: ${esc(r.errors.slice(0, 5).join('; '))}${r.errors.length > 5 ? '…' : ''}`);
+        restoreMsg = { kind: r.errors.length ? 'warn' : 'ok', html: bits.join('<br>') };
+      }
+      render();
+    }),
+  );
   const note = document.getElementById('note-text') as HTMLInputElement | null;
   const addNote = async () => {
     if (!note?.value.trim()) return;

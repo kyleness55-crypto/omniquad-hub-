@@ -6,13 +6,13 @@ import { EscBus, EscFlashProgress, SILABS_MCUS, carryOverSettings, checkImage, f
 import { FOURWAY, FOURWAY_ACK_OK, decodeFourWay, encodeFourWay, FourWayReply } from './fourway';
 import { BLUEJAY_LAYOUT_SIZE, EscInfo, EscWritePlan, SILABS_EEPROM_OFFSET, SILABS_PAGE_SIZE, parseEscSettings, parseInitFlash } from './esc';
 import { pickFcPort, PortInfo } from './ports';
-import { checkAuxAgainstCurrent, checkCommand, PolicyContext, PolicyResult, PROTECTED_AUX_CHANNEL } from './policy';
+import { checkAuxAgainstCurrent, checkCommand, PolicyContext, PolicyResult, PROTECTED_AUX_CHANNEL, PROTECTED_SETTINGS } from './policy';
 import { Receiver, Transport } from './transport';
 import { backupFileName, backupHeader } from './backup';
 import { editsToLines, valuesFromDumps } from './tuning';
 import { DiffEntry, parseDiff } from './diff';
 import { SettingMeta, checkEdit, parseFeatures, parseGet, settingValues } from './tabs';
-import { parseAux } from './portsmodes';
+import { auxLine, parseAux } from './portsmodes';
 
 /** Lines in a backup that restore never sends: they wipe, flash, reboot, or set the board identity. */
 const RESTORE_SKIP = new Set(['save', 'exit', 'defaults', 'bl', 'dfu', 'msc', 'flash_erase', 'flash_write', 'reboot', 'board_name', 'manufacturer_id', 'mcu_id', 'signature', 'serialpassthrough', 'escprog', 'dshotprog']);
@@ -343,6 +343,74 @@ export class ConnectionManager {
     const prof = diffText.match(/^profile\s+(\d+)\s*$/m);
     if (prof && this.identity) this.identity.profile = Number(prof[1]);
     return { applied, skipped, errors };
+  }
+
+  /**
+   * Backups tab "Restore to quad": like Configurator's restore, the FC goes back to defaults in memory
+   * (`defaults nosave`), then the backup's lines are sent. Nothing is saved: Kyle saves afterwards, or
+   * disconnects/reboots to throw it all away. His locked settings and AUX3 camera-control modes are
+   * kept exactly as they are now, whatever the backup says. A `diff all` of the quad as it is now is
+   * saved first.
+   */
+  async restoreFullBackup(diffText: string): Promise<{ applied: number; skipped: string[]; errors: string[]; kept: string[]; backupPath: string }> {
+    if (this.live) await this.stopLive();
+    if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
+    if (this.identity?.readOnly) throw new Error('This firmware version is not supported, so the app is read-only.');
+    if (this.unsaved) throw new UnsavedChangesError('You have changes that are not saved. Save them or undo them first.');
+    const board = this.identity?.version?.boardName;
+    const fileBoard = diffText.match(/^board_name\s+(\S+)/m)?.[1];
+    if (board && fileBoard && board !== fileBoard) throw new Error(`That backup is from a ${fileBoard}, but this FC is a ${board}. Nothing was changed.`);
+    const fcVer = this.identity?.version?.version?.match(/^(\d+\.\d+)/)?.[1];
+    const fileVer = diffText.match(/^#\s*Betaflight\s*\/.*?(\d+\.\d+)\.\d+/m)?.[1];
+    if (fcVer && fileVer && fcVer !== fileVer) throw new Error(`That backup is from Betaflight ${fileVer}, but the FC runs ${fcVer}. Settings names change between versions, so nothing was changed.`);
+    if (!/^(set|feature|profile)\b/m.test(diffText)) throw new Error("That file doesn't look like a Betaflight backup.");
+
+    // Now: backup, plus the values the rules lock.
+    const now = await this.cli.run('diff all', 10000);
+    const d = this.deps.now();
+    const backupPath = await this.deps.saveBackup(backupFileName(d).replace(/\.txt$/, '_before-restore.txt'), backupHeader(d, `Before restoring a backup. ${this.identity?.summary ?? ''}`) + now + '\n');
+    const cfg = await this.readConfig(true);
+    const lockedNow = PROTECTED_SETTINGS.filter((n) => cfg.values[n] !== undefined).map((n) => `set ${n} = ${cfg.values[n]}`);
+    const aux3Now = cfg.entries.map((e) => parseAux(e.line)).filter((a): a is NonNullable<ReturnType<typeof parseAux>> => !!a && a.channel === PROTECTED_AUX_CHANNEL && a.end > a.start);
+    const aux3Slots = new Set(aux3Now.map((a) => a.slot));
+    const kept: string[] = [];
+
+    await this.cli.run('defaults nosave', 15000);
+    this.unsaved = true;
+    const skipped: string[] = [];
+    const errors: string[] = [];
+    let applied = 0;
+    for (const raw of diffText.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) continue;
+      const cmd = line.split(/\s+/)[0].toLowerCase();
+      if (RESTORE_SKIP.has(cmd)) {
+        skipped.push(line);
+        continue;
+      }
+      const set = line.match(/^set\s+(\S+)\s*=/);
+      if (set && (PROTECTED_SETTINGS as readonly string[]).includes(set[1])) continue; // put back below
+      const aux = parseAux(line);
+      if (aux && (aux.channel === PROTECTED_AUX_CHANNEL || aux3Slots.has(aux.slot))) {
+        if (aux.end > aux.start && !aux3Slots.has(aux.slot)) kept.push(`Skipped "${line}": it uses AUX3, your camera control switch.`);
+        else if (aux.end > aux.start && aux.channel !== PROTECTED_AUX_CHANNEL) kept.push(`Skipped "${line}": that mode slot holds your AUX3 camera control now.`);
+        continue;
+      }
+      const out = await this.cli.run(line, 3000).catch((e) => `###ERROR ${(e as Error).message}`);
+      if (/(###ERROR|Invalid|not found|out of range|Parse error)/i.test(out)) errors.push(`${line}: ${out.trim().split('\n')[0]}`);
+      else applied++;
+    }
+    // Locked settings and AUX3 modes exactly as they were. The profile line first: the locked ones are global.
+    for (const line of [...lockedNow, ...aux3Now.map((a) => auxLine(a))]) {
+      const out = await this.cli.run(line, 3000).catch((e) => `###ERROR ${(e as Error).message}`);
+      if (/(###ERROR|Invalid|not found|out of range|Parse error)/i.test(out)) errors.push(`${line}: ${out.trim().split('\n')[0]}`);
+    }
+    if (lockedNow.length) kept.push(`Kept as they are now: ${PROTECTED_SETTINGS.filter((n) => cfg.values[n] !== undefined).join(', ')}${aux3Now.length ? ', and your AUX3 camera-control modes' : ''}.`);
+    const prof = [...diffText.matchAll(/^profile\s+(\d+)\s*$/gm)].pop();
+    if (prof) await this.cli.run(`profile ${cfg.activeProfile >= 0 ? cfg.activeProfile : prof[1]}`, 3000).catch(() => '');
+    this.configCache = undefined;
+    this.metaCache = {};
+    return { applied, skipped, errors, kept, backupPath };
   }
 
   async disconnect(): Promise<void> {

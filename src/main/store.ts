@@ -78,6 +78,27 @@ export class Store {
     return file;
   }
 
+  async listEscBackups(): Promise<Array<{ name: string; at: string; escs: number }>> {
+    const dir = path.join(this.root, 'esc-backups');
+    await mkdir(dir, { recursive: true });
+    const out: Array<{ name: string; at: string; escs: number }> = [];
+    for (const name of await readdir(dir)) {
+      if (!/^esc_[\d_]+\.json$/.test(name)) continue;
+      try {
+        const j = JSON.parse(await readFile(path.join(dir, name), 'utf8'));
+        out.push({ name, at: String(j.savedAt ?? ''), escs: Array.isArray(j.escs) ? j.escs.length : 0 });
+      } catch {
+        // skip unreadable files
+      }
+    }
+    return out.sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  async readEscBackup(name: string): Promise<{ savedAt: string; escs: Array<{ index: number; raw: number[]; firmware: string; version?: string; layout: string }> }> {
+    if (!/^esc_[\d_]+\.json$/.test(name)) throw new Error('Bad file name');
+    return JSON.parse(await readFile(path.join(this.root, 'esc-backups', name), 'utf8'));
+  }
+
   async readLog(name: string): Promise<Buffer> {
     if (!safeFileName(name)) throw new Error('Bad file name');
     return readFile(path.join(this.logsDir, name));

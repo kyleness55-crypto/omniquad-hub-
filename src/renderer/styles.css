@@ -214,3 +214,11 @@ canvas.sensor-graph { width: 100%; height: auto; background: rgba(0, 0, 0, 0.25)
 input.mt-slider { writing-mode: vertical-lr; direction: rtl; height: 160px; width: 28px; }
 .led-table td label.chk { display: inline-flex; align-items: center; gap: 2px; margin: 0 6px 2px 0; white-space: nowrap; }
 .led-table td:nth-child(4) { max-width: 300px; }
+
+/* Log viewer */
+.lv-wrap { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 8px; }
+.lv-video { display: flex; flex-direction: column; gap: 6px; }
+.lv-video video, .lv-novideo { width: 400px; max-width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 6px; }
+.lv-novideo { display: flex; align-items: center; justify-content: center; }
+.lv-readout { min-width: 260px; }
+input.lv-pos { width: 100%; margin: 6px 0; }

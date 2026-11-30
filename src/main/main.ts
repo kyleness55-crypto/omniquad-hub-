@@ -1,7 +1,7 @@
 import { parseBlackboxFile } from '../core/blackbox';
 import { suggestTune, wizardDefaults, WizardInput, feelNudge, FeelGoal, FEEL_GOALS } from '../core/wizard';
-import { analyzeLog, LogReport } from '../core/analysis';
-import { EscInfo, MELODY_PRESETS, mismatchedSettings, planEscWrite, rtttlToMelody } from '../core/esc';
+import { analyzeLog, viewerData, LogReport } from '../core/analysis';
+import { EscInfo, MELODY_PRESETS, mismatchedSettings, planEscRestore, planEscWrite, rtttlToMelody } from '../core/esc';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -380,6 +380,32 @@ ipcMain.handle('esc:write', async (_e, edits: EscEdit[]) => {
   await journal('esc', `ESC settings written: ${changed.join('; ') || 'none'}${results.some((r) => !r.ok) ? ' (some failed)' : ''}`, path.basename(backup));
   return { ok: results.every((r) => r.ok), errors: results.filter((r) => !r.ok).map((r) => r.error ?? `ESC ${r.index + 1} failed`), results, backup, escs: lastEscs, mismatches: mismatchedSettings(lastEscs) };
 });
+ipcMain.handle('esc:backups', () => store.listEscBackups());
+const restorePlans = async (name: string) => {
+  const b = await store.readEscBackup(String(name));
+  return lastEscs.map((info) => {
+    const saved = b.escs.find((x) => x.index === info.index);
+    return saved ? planEscRestore(info, saved) : { index: info.index, oldBytes: info.raw, newBytes: info.raw, changes: [], errors: [`ESC ${info.index + 1} isn't in that backup.`] };
+  });
+};
+ipcMain.handle('esc:restorePlan', async (_e, name: string) => {
+  if (!lastEscs.length) throw new Error('Read the ESCs first.');
+  const plans = await restorePlans(name);
+  return { changes: plans.flatMap((p) => p.changes), errors: plans.flatMap((p) => p.errors) };
+});
+ipcMain.handle('esc:restore', async (_e, name: string) => {
+  if (!lastEscs.length) throw new Error('Read the ESCs first.');
+  const plans = await restorePlans(name);
+  const errors = plans.flatMap((p) => p.errors);
+  if (errors.length) return { ok: false, errors, results: [] };
+  const todo = plans.filter((p) => p.changes.length);
+  if (!todo.length) return { ok: true, errors: [], results: [], message: 'The ESCs already match that backup.', escs: lastEscs, mismatches: mismatchedSettings(lastEscs) };
+  const backup = practice ? 'practice' : await store.saveEscBackup(new Date(), lastEscs.map((x) => ({ index: x.index, raw: x.raw, firmware: x.firmware, version: x.version, layout: x.layout })));
+  const results = await conn.writeEscs(todo);
+  for (const r of results) if (r.info) lastEscs = lastEscs.map((x) => (x.index === r.index ? r.info! : x));
+  await journal('esc', `ESC settings restored from ${name}${results.some((r) => !r.ok) ? ' (some failed)' : ''}`, path.basename(backup));
+  return { ok: results.every((r) => r.ok), errors: results.filter((r) => !r.ok).map((r) => r.error ?? `ESC ${r.index + 1} failed`), results, backup, escs: lastEscs, mismatches: mismatchedSettings(lastEscs) };
+});
 ipcMain.handle('esc:read', async () => {
   const escs = await conn.readEscs();
   lastEscs = escs.flatMap((e) => (e.info ? [e.info] : []));
@@ -438,6 +464,16 @@ ipcMain.handle('cfg:sdInfo', async () => (await conn.runCommand('sd_info')).outp
 // ---- library: backups, logs, journal, parts ----
 ipcMain.handle('lib:backups', () => store.listBackups());
 ipcMain.handle('lib:readBackup', (_e, name: string) => store.readBackup(name));
+ipcMain.handle('lib:restoreBackup', async (_e, name: string) => {
+  try {
+    const text = await store.readBackup(String(name));
+    const r = await conn.restoreFullBackup(text);
+    await journal('change', `Restored backup ${name} (${r.applied} lines, not saved yet)${r.errors.length ? `, ${r.errors.length} lines refused` : ''}`, path.basename(r.backupPath || ''));
+    return { ok: !r.errors.length, ...r, state: state() };
+  } catch (e) {
+    return { ok: false, applied: 0, skipped: [], errors: [], kept: [], message: (e as Error).message, state: state() };
+  }
+});
 ipcMain.handle('lib:compare', (_e, older: string, newer: string) => store.compareBackups(older, newer));
 ipcMain.handle('lib:logs', () => store.listLogs());
 ipcMain.handle('wizard:defaults', async () => wizardDefaults((await store.parts()).parts));
@@ -455,6 +491,13 @@ ipcMain.handle('logs:analyze', async (_e, name: string) => {
   reportCache.set(name, reports);
   await journal('log', `Analyzed ${name}: ${reports.map((r) => `${r.flyingS}s flying`).join(', ')}`, name);
   return reports;
+});
+ipcMain.handle('logs:viewer', async (_e, name: string, part: number) => {
+  const buf = await store.readLog(String(name));
+  const logs = parseBlackboxFile(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)).filter((l) => l.frames.length > 1000);
+  const log = logs[Number(part) || 0];
+  if (!log) throw new Error('That flight is not in the log.');
+  return viewerData(log);
 });
 ipcMain.handle('lib:journal', () => store.journal());
 // ---- Presets tab ----
