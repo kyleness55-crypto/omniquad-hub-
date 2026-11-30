@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-29",
+  "updated": "2026-11-30",
   "parts": [
     {
       "id": "readytosky-250-5in",
@@ -154,8 +154,28 @@
         "size": "nano",
         "packetRateHz": 250
       },
-      "notes": "Weight not confirmed (nano ELRS receivers are typically under 1 g).",
+      "notes": "Not confirmed which receiver is on the quad (EP1 or RadioMaster RP1); switch it in the 3D Build if it's the RP1. Weight not confirmed (nano ELRS receivers are typically under 1 g).",
       "source": "Kyle, 2026-11-29 (Amazon listing title)",
+      "verified": false
+    },
+    {
+      "id": "radiomaster-rp1",
+      "category": "receiver",
+      "brand": "RadioMaster",
+      "model": "RP1 ExpressLRS 2.4 GHz nano receiver",
+      "specs": {
+        "protocol": "ExpressLRS (CRSF)",
+        "band": "2.4 GHz",
+        "size": "nano"
+      },
+      "links": [
+        {
+          "store": "Amazon (search)",
+          "url": "https://www.amazon.com/s?k=RadioMaster+RP1+ExpressLRS+2.4GHz+receiver"
+        }
+      ],
+      "notes": "The other receiver Kyle may have on the quad. Weight not confirmed (nano ELRS receivers are typically under 1 g).",
+      "source": "Kyle, 2026-11-29 (named as possibly on the quad)",
       "verified": false
     },
     {
