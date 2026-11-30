@@ -19,6 +19,7 @@ import { PID_COLUMNS, PID_TABLE, SECTIONS, TUNING_SETTINGS, isLocked, optionsFor
 import { listPorts, openPort } from './serial';
 import { Store } from './store';
 import { ClaudePanel, AskInput } from './claude-panel';
+import { FirmwareService } from './firmware-flash';
 import { buildBugReport, bugReportFileName } from '../core/bugreport';
 import { PRESETS_BASE, Preset, PresetIndexEntry, checkPresetLines, defaultChoices, ownPresetText, parsePreset, presetLines } from '../core/presets';
 import { readFile, readdir, stat } from 'node:fs/promises';
@@ -436,6 +437,37 @@ ipcMain.handle('claude:addPart', async (_e, id: string) => {
   journal('log', `Added ${part.brand} ${part.model} to my parts list (from the Claude panel)`);
   return part;
 });
+// ---- Firmware tab (Betaflight flasher) ----
+const fw = new FirmwareService({
+  conn: () => conn,
+  practice: () => !!practice,
+  send: (ch, payload) => win?.webContents.send(ch, payload),
+  journal: (kind, text, file) => journal(kind, text, file),
+  appVersion: app.getVersion(),
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+});
+ipcMain.handle('fw:status', () => fw.status());
+ipcMain.handle('fw:targets', () => fw.targets());
+ipcMain.handle('fw:releases', (_e, target: string) => fw.releases(String(target)));
+ipcMain.handle('fw:options', (_e, target: string, release: string) => fw.options(String(target), String(release)));
+ipcMain.handle('fw:cloudBuild', async (_e, target: string, release: string, chosen: string[]) => {
+  const f = await fw.cloudBuild(String(target), String(release), Array.isArray(chosen) ? chosen.map(String) : []);
+  return { name: f.name, bytes: f.hex.bytesTotal, checks: fw.checks() };
+});
+ipcMain.handle('fw:loadFile', async () => {
+  if (!win) return undefined;
+  const pick = await dialog.showOpenDialog(win, { title: 'Pick a Betaflight .hex file', filters: [{ name: 'Firmware', extensions: ['hex'] }], properties: ['openFile'] });
+  if (pick.canceled || !pick.filePaths[0]) return undefined;
+  const f = await fw.loadFile(pick.filePaths[0]);
+  return { name: f.name, bytes: f.hex.bytesTotal, checks: fw.checks() };
+});
+ipcMain.handle('fw:checks', () => fw.checks());
+ipcMain.handle('fw:flash', async (_e, opts: { wholeChip?: boolean; acceptWarnings?: boolean }) => {
+  const r = await fw.flash({ wholeChip: !!opts?.wholeChip, acceptWarnings: !!opts?.acceptWarnings });
+  return { ...r, state: state() };
+});
+ipcMain.handle('fw:stop', () => fw.stop());
+ipcMain.handle('fw:restore', async () => ({ ...(await fw.restore()), state: state() }));
 ipcMain.handle('bug:report', async (_e, description: string) => {
   const at = new Date();
   const text = buildBugReport({

@@ -171,3 +171,11 @@ textarea.mono { width: 100%; font-family: ui-monospace, Consolas, monospace; bac
 .profile-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .profile-bar label { display: flex; gap: 8px; align-items: center; font-weight: 600; }
 .profile-bar .problem { flex-basis: 100%; }
+.fw-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 6px 0; }
+.fw-row label { display: flex; flex-direction: column; gap: 4px; }
+.fw-row input[list] { min-width: 280px; }
+.fw-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; max-height: 150px; overflow-y: auto; }
+label.chk { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+.card progress { width: 100%; height: 16px; }
+button.danger { background: var(--stop); color: #fff; border-color: var(--stop); }
+.fw-row label.chk { flex-direction: row; }

@@ -42,6 +42,9 @@ interface CfgData { values: Record<string, string>; features: { enabled: string[
 type ApplyResult = { applied: string[]; errors: string[]; state: AppState };
 interface ImportResult { file: string; kind: string; savedAs?: string }
 
+interface FwCheck { level: 'stop' | 'warn'; text: string }
+interface FwLoaded { name: string; bytes: number; checks: FwCheck[] }
+interface FwStatus { connected: boolean; board?: string; target?: string; firmware?: string; unsaved: boolean; fcOptions?: string[]; dfu: boolean; firmwareLoaded?: { source: string; name: string; target?: string; release?: string; bytes: number }; lastBackup?: { path: string; at: string }; busy: boolean; practice: boolean }
 interface ClaudeSpend { month: string; usd: number; capUsd: number }
 interface ClaudeStatus { hasKey: boolean; canEncrypt: boolean; spend: ClaudeSpend; busy: boolean; turns: number; model: string }
 interface ClaudePart { id: string; category: string; brand: string; model: string; weightG?: number; specs: Record<string, unknown>; links?: Array<{ store: string; url: string; priceUsd?: [number, number] }>; notes?: string; source: string }
@@ -115,12 +118,24 @@ interface Window {
       claudeAsk(input: { question: string; tab: string; screen: string }): Promise<ClaudeAnswer>;
       claudeAddPart(id: string): Promise<{ brand: string; model: string }>;
       onClaudeDelta(cb: (t: string) => void): void;
+      fwStatus(): Promise<FwStatus>;
+      fwTargets(): Promise<string[]>;
+      fwReleases(target: string): Promise<Array<{ release: string; label?: string }>>;
+      fwOptions(target: string, release: string): Promise<{ detail: { target: string; release: string; cloudBuild: boolean }; groups: Record<string, Array<{ name: string; value: string }>>; chosen: string[]; fromFc: boolean }>;
+      fwCloudBuild(target: string, release: string, chosen: string[]): Promise<FwLoaded>;
+      fwLoadFile(): Promise<FwLoaded | undefined>;
+      fwChecks(): Promise<FwCheck[]>;
+      fwFlash(opts: { wholeChip: boolean; acceptWarnings: boolean }): Promise<{ ok: true; backup?: string; bytes: number; state: AppState }>;
+      fwStop(): Promise<void>;
+      fwRestore(): Promise<{ applied: number; skipped: string[]; errors: string[]; state: AppState }>;
+      onFwProgress(cb: (p: { stage: string; percent: number; text: string }) => void): void;
     };
 }
 
 // Same tab order as Betaflight Configurator, plus the OmniQuad extras.
 const TABS: Array<{ id: string; label: string; phase?: string; isNew?: boolean } | 'sep'> = [
   { id: 'home', label: 'Home', isNew: true },
+  { id: 'firmware', label: 'Firmware Flasher' },
   'sep',
   { id: 'setup', label: 'Setup' },
   { id: 'ports', label: 'Ports' },
@@ -597,7 +612,7 @@ function render() {
     osd: () => settingsTab('osdsettings'),
     ports: portsTab,
     modes: modesTab,
-    pid: pidTab, home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, build3d: build3dTab, presets: presetsTab, logs: logsTab };
+    pid: pidTab, home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, build3d: build3dTab, presets: presetsTab, logs: logsTab, firmware: firmwareTab };
   if (asyncTabs[tab.id]) {
     const want = tab.id;
     $('content').innerHTML = `<h2>${esc(tab.label)}</h2><p class="muted">Loading…</p>`;
@@ -612,6 +627,7 @@ function render() {
         wireLive();
         wire3d();
         wirePresets();
+        wireFirmware();
       })
       .catch((err) => {
         if (activeTab === want) $('content').innerHTML = `<h2>${esc(tab.label)}</h2><div class="problem stop">${esc(String(err?.message ?? err))}</div>`;
@@ -2390,3 +2406,195 @@ async function initClaude() {
 }
 
 init();
+
+// ---------------- Firmware Flasher (mirrors Configurator's Firmware Flasher tab) ----------------
+
+const fwState: {
+  status?: FwStatus;
+  targets?: string[];
+  board: string;
+  releases?: Array<{ release: string; label?: string }>;
+  release: string;
+  opts?: Awaited<ReturnType<Window['omni']['fwOptions']>>;
+  chosen: Set<string>;
+  loaded?: FwLoaded;
+  ticked: boolean;
+  wholeChip: boolean;
+  progress?: { stage: string; percent: number; text: string };
+  working: boolean;
+  msg?: { kind: 'ok' | 'stop'; text: string };
+  flashed?: { backup?: string };
+  restored?: { applied: number; errors: string[] };
+  autoTried?: boolean;
+} = { board: '', release: '', chosen: new Set(), ticked: false, wholeChip: false, working: false };
+
+const fwErr = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+async function firmwareTab(): Promise<string> {
+  const s = (fwState.status = await window.omni.fwStatus());
+  if (!fwState.board && s.board) fwState.board = s.board;
+  if (!fwState.targets) window.omni.fwTargets().then((t) => { fwState.targets = t; if (activeTab === 'firmware') render(); }).catch((e) => { fwState.msg = { kind: 'stop', text: `Couldn't reach the Betaflight build server: ${fwErr(e)}. You can still flash a .hex file.` }; if (activeTab === 'firmware') render(); });
+  const msg = fwState.msg ? `<div class="${fwState.msg.kind === 'ok' ? 'ok' : 'problem stop'}">${esc(fwState.msg.text)}</div>` : '';
+  const dis = fwState.working || s.busy ? 'disabled' : '';
+  const now = `<div class="card"><h3>Your board</h3>
+    ${s.practice ? '<div class="problem stop">Practice mode can\'t flash. Stop practice and connect the real quad.</div>' : ''}
+    <table class="kv"><tr><td>Board</td><td>${s.board ? esc(s.board) : '<span class="muted">connect in Betaflight mode to read it</span>'}</td></tr>
+    <tr><td>Firmware now</td><td>${s.firmware ? esc(s.firmware) : '<span class="muted">unknown</span>'}</td></tr>
+    <tr><td>Bootloader (DFU)</td><td>${s.dfu ? '<b>a board is in bootloader mode right now</b>' : '<span class="muted">none plugged in (normal)</span>'}</td></tr></table>
+    <p class="muted small-text">You don't need to flash to use the app. Flash only to change Betaflight version or build options. Your quad runs 4.5, which the whole app is built for.</p></div>`;
+
+  const boards = fwState.targets ? `<datalist id="fw-boards">${fwState.targets.map((t) => `<option value="${esc(t)}">`).join('')}</datalist>` : '';
+  const relOpts = (fwState.releases ?? []).map((r) => `<option value="${esc(r.release)}" ${r.release === fwState.release ? 'selected' : ''}>${esc(r.release)}${r.label ? ` [${esc(r.label)}]` : ''}</option>`).join('');
+  const pick = `<div class="card"><h3>1. Choose firmware</h3>
+    <div class="fw-row"><label>Board<input id="fw-board" list="fw-boards" value="${esc(fwState.board)}" placeholder="${fwState.targets ? 'Type to search, e.g. SPEEDYBEEF405V4' : 'Loading board list…'}" ${dis}></label>${boards}
+    <label>Version<select id="fw-release" ${dis || !fwState.releases ? 'disabled' : ''}><option value="">${fwState.releases ? 'Pick a 4.5 release' : 'Pick a board first'}</option>${relOpts}</select></label></div>
+    ${s.board && fwState.board && fwState.board !== s.board ? `<div class="problem">Your connected board is ${esc(s.board)}, not ${esc(fwState.board)}.</div>` : ''}
+    ${fwOptionsHtml(dis)}
+    <p><button id="fw-online" class="primary" ${dis || !fwState.opts ? 'disabled' : ''}>Load firmware [Online]</button>
+    <button id="fw-local" ${dis}>Load firmware [Local]</button></p></div>`;
+
+  const ld = fwState.loaded;
+  const flashCard = ld ? `<div class="card"><h3>2. Flash</h3>
+    <p>Loaded <b>${esc(ld.name)}</b> (${Math.round(ld.bytes / 1024)} KB, checksum OK).</p>
+    ${ld.checks.map((c) => `<div class="${c.level === 'stop' ? 'problem stop' : 'problem'}">${esc(c.text)}</div>`).join('')}
+    <label class="chk"><input type="checkbox" id="fw-whole" ${fwState.wholeChip ? 'checked' : ''} ${dis}> Full chip erase <span class="muted small-text">(also wipes the settings area; the app still restores your backup afterwards. Leave off unless asked.)</span></label>
+    ${ld.checks.some((c) => c.level === 'warn') ? `<label class="chk"><input type="checkbox" id="fw-tick" ${fwState.ticked ? 'checked' : ''} ${dis}> I've read the warnings above</label>` : ''}
+    <p class="muted small-text">What happens: the app backs up your settings (diff all), restarts the board into its bootloader, erases, writes, reads everything back to check it, and restarts the board. Don't unplug USB until it says done.</p>
+    <p><button id="fw-flash" class="danger" ${dis || ld.checks.some((c) => c.level === 'stop') || (ld.checks.some((c) => c.level === 'warn') && !fwState.ticked) ? 'disabled' : ''}>Flash firmware</button>
+    ${fwState.working ? '<button id="fw-stop">Stop</button>' : ''}</p>
+    ${fwState.progress ? `<progress max="100" value="${fwState.progress.percent}"></progress><div class="small-text">${esc(fwState.progress.text)}</div>` : ''}</div>` : '';
+
+  const after = fwState.flashed || s.lastBackup ? `<div class="card"><h3>3. Put your settings back</h3>
+    <ol class="small-text"><li>Unplug USB. Plug the <b>battery in first</b>, then USB.</li><li>Press Connect (Betaflight mode).</li><li>Press Restore. Your settings from ${esc(s.lastBackup?.path ?? fwState.flashed?.backup ?? 'the backup')} go back in, without saving.</li><li>Check the tabs, then Save.</li></ol>
+    <p><button id="fw-restore" class="primary" ${dis || state.mode !== 'betaflight' ? 'disabled' : ''}>Restore my settings</button>
+    ${fwState.restored ? `<button id="fw-save" ${state.unsaved ? '' : 'disabled'}>Save</button>` : ''}</p>
+    ${fwState.restored ? `<div class="${fwState.restored.errors.length ? 'problem' : 'ok'}">Put back ${fwState.restored.applied} lines${fwState.restored.errors.length ? `. These were refused:<br>${fwState.restored.errors.slice(0, 12).map(esc).join('<br>')}` : '. Nothing refused.'} Not saved yet.</div>` : ''}</div>` : '';
+
+  return `<h2>Firmware Flasher</h2>${msg}${now}${pick}${flashCard}${after}`;
+}
+
+function fwOptionsHtml(dis: string): string {
+  const o = fwState.opts;
+  if (!o) return '';
+  if (!o.detail.cloudBuild) return '<p class="muted small-text">This release is a ready-made build for the board, so there are no options to pick.</p>';
+  const groups: Array<[string, string, boolean]> = [['radioProtocols', 'Radio protocol', true], ['telemetryProtocols', 'Telemetry', false], ['osdProtocols', 'OSD', true], ['motorProtocols', 'Motor protocol', true], ['generalOptions', 'Other options', false]];
+  const radio = o.groups.radioProtocols?.find((x) => fwState.chosen.has(x.value))?.value ?? '';
+  const telemetryBuiltIn = ['USE_SERIALRX_CRSF', 'USE_SERIALRX_FPORT', 'USE_SERIALRX_GHST', 'USE_SERIALRX_JETIEXBUS'].includes(radio);
+  return `<div class="fw-opts"><p class="muted small-text">${o.fromFc ? 'Options copied from what your FC was built with.' : 'The app could not read what your FC was built with, so it picked your setup: ELRS (CRSF), analog OSD and DShot. Check them.'}</p>
+    ${groups
+      .map(([key, label, one]) => {
+        const list = o.groups[key] ?? [];
+        if (!list.length) return '';
+        if (key === 'telemetryProtocols' && telemetryBuiltIn) return `<div class="fw-row"><b>${label}</b> <span class="muted small-text">built into ${esc(radio.replace('USE_SERIALRX_', ''))}</span></div>`;
+        if (one) return `<div class="fw-row"><label>${label}<select data-fwone="${key}" ${dis}><option value="">None</option>${list.map((x) => `<option value="${esc(x.value)}" ${fwState.chosen.has(x.value) ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>`;
+        return `<div class="fw-row"><b>${label}</b><div class="fw-checks">${list.map((x) => `<label class="chk"><input type="checkbox" data-fwopt="${esc(x.value)}" ${fwState.chosen.has(x.value) ? 'checked' : ''} ${dis}> ${esc(x.name)}</label>`).join('')}</div></div>`;
+      })
+      .join('')}</div>`;
+}
+
+function wireFirmware() {
+  if (activeTab !== 'firmware') return;
+  const guard = (f: () => Promise<void>) => async () => {
+    fwState.msg = undefined;
+    try {
+      await f();
+    } catch (e) {
+      fwState.msg = { kind: 'stop', text: fwErr(e) };
+    }
+    fwState.working = false;
+    render();
+  };
+  const board = document.getElementById('fw-board') as HTMLInputElement | null;
+  board?.addEventListener('change', guard(async () => {
+    fwState.board = board.value.trim().toUpperCase();
+    fwState.releases = undefined;
+    fwState.release = '';
+    fwState.opts = undefined;
+    if (fwState.board) fwState.releases = await window.omni.fwReleases(fwState.board);
+    if (fwState.releases && !fwState.releases.length) fwState.msg = { kind: 'stop', text: `No Betaflight 4.5 builds for ${fwState.board}.` };
+  }));
+  if (board && fwState.board && !fwState.releases && !fwState.autoTried && fwState.targets?.includes(fwState.board)) {
+    fwState.autoTried = true;
+    board.dispatchEvent(new Event('change'));
+  }
+  const rel = document.getElementById('fw-release') as HTMLSelectElement | null;
+  rel?.addEventListener('change', guard(async () => {
+    fwState.release = rel.value;
+    fwState.opts = undefined;
+    if (!fwState.release) return;
+    fwState.opts = await window.omni.fwOptions(fwState.board, fwState.release);
+    fwState.chosen = new Set(fwState.opts.chosen);
+  }));
+  document.querySelectorAll<HTMLSelectElement>('[data-fwone]').forEach((sel) =>
+    sel.addEventListener('change', () => {
+      for (const x of fwState.opts?.groups[sel.dataset.fwone!] ?? []) fwState.chosen.delete(x.value);
+      if (sel.value) fwState.chosen.add(sel.value);
+      render();
+    }),
+  );
+  document.querySelectorAll<HTMLInputElement>('[data-fwopt]').forEach((c) => c.addEventListener('change', () => (c.checked ? fwState.chosen.add(c.dataset.fwopt!) : fwState.chosen.delete(c.dataset.fwopt!))));
+  document.getElementById('fw-online')?.addEventListener('click', () => {
+    fwState.working = true;
+    fwState.progress = undefined;
+    render();
+    guard(async () => {
+      fwState.loaded = await window.omni.fwCloudBuild(fwState.board, fwState.release, [...fwState.chosen]);
+      fwState.ticked = false;
+    })();
+  });
+  document.getElementById('fw-local')?.addEventListener('click', guard(async () => {
+    const r = await window.omni.fwLoadFile();
+    if (r) {
+      fwState.loaded = r;
+      fwState.ticked = false;
+    }
+  }));
+  const tick = document.getElementById('fw-tick') as HTMLInputElement | null;
+  tick?.addEventListener('change', () => ((fwState.ticked = tick.checked), render()));
+  const whole = document.getElementById('fw-whole') as HTMLInputElement | null;
+  whole?.addEventListener('change', () => (fwState.wholeChip = whole.checked));
+  document.getElementById('fw-flash')?.addEventListener('click', () => {
+    const ld = fwState.loaded!;
+    if (!confirm(`Flash ${ld.name} to your flight controller?\n\nThe app backs up your settings first, then the board restarts into its bootloader and is rewritten. Keep USB plugged in until it says done.`)) return;
+    fwState.working = true;
+    fwState.progress = { stage: 'backup', percent: 0, text: 'Starting' };
+    fwState.restored = undefined;
+    render();
+    guard(async () => {
+      const r = await window.omni.fwFlash({ wholeChip: fwState.wholeChip, acceptWarnings: fwState.ticked });
+      state = r.state;
+      fwState.flashed = { backup: r.backup };
+      fwState.loaded = undefined;
+      fwState.msg = { kind: 'ok', text: `Flashed and checked (${Math.round(r.bytes / 1024)} KB). Now put your settings back below.` };
+    })();
+  });
+  document.getElementById('fw-stop')?.addEventListener('click', () => void window.omni.fwStop());
+  document.getElementById('fw-restore')?.addEventListener('click', () => {
+    if (!confirm('Put your settings from the backup back on the flight controller? Nothing is saved until you press Save.')) return;
+    fwState.working = true;
+    render();
+    guard(async () => {
+      const r = await window.omni.fwRestore();
+      state = r.state;
+      fwState.restored = { applied: r.applied, errors: r.errors };
+    })();
+  });
+  document.getElementById('fw-save')?.addEventListener('click', guard(async () => {
+    if (!confirm('Save the restored settings? The FC restarts.')) return;
+    const r = await window.omni.run('save', true);
+    state = r.state;
+    fwState.msg = { kind: 'ok', text: 'Saved. The FC restarts; connect again to check everything.' };
+    fwState.flashed = undefined;
+    fwState.restored = undefined;
+  }));
+}
+
+window.omni.onFwProgress?.((p) => {
+  fwState.progress = p;
+  const bar = document.querySelector<HTMLProgressElement>('#content progress');
+  if (bar && activeTab === 'firmware') {
+    bar.value = p.percent;
+    const t = bar.nextElementSibling;
+    if (t) t.textContent = p.text;
+  } else if (activeTab === 'firmware') render();
+});
