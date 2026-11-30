@@ -1,0 +1,2 @@
+# Catalog files are hashed byte for byte: keep LF on every OS.
+catalog/** text eol=lf
