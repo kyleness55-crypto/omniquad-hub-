@@ -149,6 +149,17 @@ interface Window {
       fwChecks(): Promise<FwCheck[]>;
       fwFlash(opts: { wholeChip: boolean; acceptWarnings: boolean }): Promise<{ ok: true; backup?: string; bytes: number; state: AppState }>;
       fwStop(): Promise<void>;
+      radioState(): Promise<RadioStateR>;
+      radioConnect(pickFolder: boolean): Promise<{ ok: boolean; message?: string; state: RadioStateR }>;
+      radioDisconnect(): Promise<RadioStateR>;
+      radioModel(file: string, links: RadioLinks): Promise<{ text: string; view: ModelViewR }>;
+      radioFcLinks(): Promise<RadioLinks>;
+      radioPreview(file: string, edits: RadioEdit[], links: RadioLinks): Promise<RadioPreviewR>;
+      radioWrite(file: string, edits: RadioEdit[], expected: string): Promise<{ backup: string; text: string }>;
+      radioBackups(): Promise<string[]>;
+      radioRestore(file: string, backup: string): Promise<{ before: string }>;
+      radioOpenBackups(): Promise<void>;
+      radioOpenElrs(): Promise<void>;
       fwRestore(): Promise<{ applied: number; skipped: string[]; errors: string[]; state: AppState }>;
       onFwProgress(cb: (p: { stage: string; percent: number; text: string }) => void): void;
     };
@@ -179,6 +190,7 @@ const TABS: Array<{ id: string; label: string; phase?: string; isNew?: boolean }
   'sep',
   { id: 'logs', label: 'Logs', isNew: true },
   { id: 'esc', label: 'ESC', isNew: true },
+  { id: 'radio', label: 'Radio', isNew: true },
   { id: 'backups', label: 'Backups', isNew: true },
   { id: 'journal', label: 'Journal', isNew: true },
   { id: 'build', label: 'Build & Parts', isNew: true },
@@ -243,6 +255,15 @@ function renderTopbar() {
     st.textContent = `Practice: ${state.mode === 'esc' ? 'ESC mode' : 'Betaflight'}`;
     st.className = 'status practice';
     btn.textContent = busy ? 'Working…' : 'Stop practice';
+  }
+  const rchip = $('radio-chip');
+  rchip.hidden = !radioUi.st.connected;
+  if (radioUi.st.connected) rchip.textContent = `Radio: ${radioUi.st.radio?.boardName ?? 'EdgeTX'}`;
+  if (!on && sel.value === 'radio') {
+    btn.textContent = busy || radioUi.busy ? 'Working…' : radioUi.st.connected ? 'Disconnect radio' : 'Connect';
+    btn.className = 'connect-btn' + (radioUi.st.connected ? ' on' : '');
+    st.textContent = radioUi.st.connected ? 'Radio connected (SD card)' : 'Radio not connected';
+    st.className = 'status' + (radioUi.st.connected ? ' on' : '');
   }
   renderPracticeBanner();
 }
@@ -825,12 +846,13 @@ function render() {
       });
     return;
   }
-  const html = tab.id === 'setup' ? setupTab() : tab.id === 'sensors' ? sensorsTab() : tab.id === 'esc' ? escTab() : tab.id === 'cli' ? cliTab() : placeholder(tab.label, tab.phase);
+  const html = tab.id === 'setup' ? setupTab() : tab.id === 'sensors' ? sensorsTab() : tab.id === 'esc' ? escTab() : tab.id === 'radio' ? radioTab() : tab.id === 'cli' ? cliTab() : placeholder(tab.label, tab.phase);
   $('content').innerHTML = html;
   wireLive();
   wireExtraTabs();
   document.getElementById('open-backups')?.addEventListener('click', () => window.omni.openBackups());
   wireEsc();
+  wireRadio();
   const send = document.getElementById('cli-send');
   const input = document.getElementById('cli-line') as HTMLInputElement | null;
   if (send && input) {
@@ -919,6 +941,7 @@ function drawGraph(id: string, series: number[][], range: number, colors: string
 const AXIS_COLORS = ['#e5534b', '#57ab5a', '#539bf5'];
 
 function onLiveSample(tab: string, s: LiveSampleT) {
+  if (tab === 'radio') radioLive(s);
   if (tab === 'sensors') {
     const push = (arr: number[][], v: number[]) => {
       for (let k = 0; k < 3; k++) {
@@ -1800,6 +1823,7 @@ function wireLive() {
 /** What each live screen reads, and how often (ms). */
 const LIVE_TABS: Record<string, { parts: string[]; every: number }> = {
   receiver: { parts: ['rc', 'modes'], every: 100 },
+  radio: { parts: ['rc', 'modes'], every: 100 },
   modes: { parts: ['rc', 'modes'], every: 100 },
   sensors: { parts: ['imu', 'altitude'], every: 50 },
   setup: { parts: ['attitude'], every: 50 },
@@ -3023,6 +3047,12 @@ async function onConnectClick() {
       if (state.unsaved && !confirm('You have unsaved changes. Disconnecting reboots the FC and throws them away. Continue?')) return;
       state = await window.omni.disconnect();
       lastResult = undefined;
+    } else if ($<HTMLSelectElement>('mode').value === 'radio') {
+      activeTab = 'radio';
+      if (radioUi.st.connected) {
+        if (radioUi.edits.length && !confirm('Throw away the radio changes you have not written?')) return;
+        await radioDisconnect();
+      } else await radioConnect(false);
     } else if ($<HTMLSelectElement>('mode').value === 'practice') {
       const r = await window.omni.practiceStart();
       if (!r.ok) alert(r.message);
@@ -3052,7 +3082,22 @@ async function onModeChange() {
     sel.value = state.practice ? 'practice' : state.mode;
     return;
   }
-  if (state.mode === 'disconnected' || sel.value === state.mode) return;
+  if (sel.value === 'radio') {
+    activeTab = 'radio';
+    if (state.mode !== 'disconnected') {
+      sel.value = state.practice ? 'practice' : state.mode;
+      if (!radioUi.st.connected) {
+        render();
+        await radioConnect(false);
+      }
+    }
+    render();
+    return;
+  }
+  if (state.mode === 'disconnected' || sel.value === state.mode) {
+    renderTopbar();
+    return;
+  }
   const to = sel.value;
   if (to === 'esc' && !confirm('Switching to ESC mode reboots the FC. Props off and battery in. Continue?')) {
     sel.value = state.mode;
@@ -3531,3 +3576,382 @@ window.omni.onFwProgress?.((p) => {
     if (t) t.textContent = p.text;
   } else if (activeTab === 'firmware') render();
 });
+
+// ---- Radio tab (EdgeTX over USB Storage) ----
+interface RadioSwitchR { id: string; kind: '2pos' | '3pos' | 'momentary'; name?: string }
+interface RadioStateR { connected: boolean; root?: string; radio?: { board?: string; boardName: string; semver?: string; currentModel?: string; switches: RadioSwitchR[]; switchesKnown: boolean; internalElrs?: boolean }; models?: Array<{ file: string; name: string; current: boolean }> }
+interface CrossR { rows: Array<{ ch: number; aux: number; source: string; uses: string[]; positions?: Array<{ label: string; us: number; active: string[] }> }>; problems: Array<{ level: 'stop' | 'warn' | 'info'; text: string }> }
+interface ModelViewR {
+  name: string;
+  mixes: Array<{ index: number; ch: number; src: string; label: string; weight: number; when: string; stick: boolean }>;
+  inputs: Array<{ index: number; name: string; src: string; weight: number; expo: number | undefined; custom: boolean }>;
+  timers: Array<{ index: number; name: string; start: number; startLabel: string; swtch: string; swLabel: string }>;
+  modules: Array<{ index: number; where: string; type: string; isElrs: boolean; channels: string }>;
+  sources: Array<{ id: string; label: string }>;
+  switchPositions: Array<{ id: string; label: string }>;
+  cross: CrossR;
+}
+type RadioEdit =
+  | { kind: 'mixSource'; mix: number; src: string }
+  | { kind: 'addMix'; ch: number; src: string }
+  | { kind: 'removeMix'; mix: number }
+  | { kind: 'inputWeight'; input: number; weight: number }
+  | { kind: 'inputExpo'; input: number; expo: number }
+  | { kind: 'timerSwitch'; timer: number; swtch: string }
+  | { kind: 'timerStart'; timer: number; seconds: number }
+  | { kind: 'modelName'; name: string };
+interface RadioLinks { source: string; aux: Array<{ modeId: number; channel: number; start: number; end: number }>; vtx: Array<{ auxChannel: number; start: number; end: number; power: number }>; modeNames: Record<number, string> }
+interface RadioPreviewR { errors: string[]; warnings: string[]; lines: string[]; notes: string[]; problems: CrossR['problems'] }
+
+const radioUi: {
+  st: RadioStateR;
+  loaded: boolean;
+  file?: string;
+  text?: string;
+  view?: ModelViewR;
+  links?: RadioLinks;
+  edits: RadioEdit[];
+  preview?: RadioPreviewR;
+  msg?: { kind: 'ok' | 'warn' | 'stop' | 'info'; html: string };
+  busy: boolean;
+  backups?: string[];
+  pad: boolean;
+  padRaf?: number;
+} = { st: { connected: false }, loaded: false, edits: [], busy: false, pad: false };
+
+async function radioRefreshModel() {
+  if (!radioUi.st.connected || !radioUi.file) return;
+  radioUi.links ??= await window.omni.radioFcLinks();
+  const r = await window.omni.radioModel(radioUi.file, radioUi.links);
+  radioUi.text = r.text;
+  radioUi.view = r.view;
+  radioUi.edits = [];
+  radioUi.preview = undefined;
+}
+
+async function radioConnect(pickFolder: boolean): Promise<boolean> {
+  radioUi.busy = true;
+  radioUi.msg = undefined;
+  try {
+    const r = await window.omni.radioConnect(pickFolder);
+    radioUi.st = r.state;
+    if (!r.ok) {
+      if (r.message) radioUi.msg = { kind: 'stop', html: esc(r.message) };
+      return false;
+    }
+    radioUi.file = radioUi.st.models?.find((m) => m.current)?.file ?? radioUi.st.models?.[0]?.file;
+    radioUi.links = undefined;
+    await radioRefreshModel();
+    return true;
+  } finally {
+    radioUi.busy = false;
+  }
+}
+
+async function radioDisconnect() {
+  radioUi.st = await window.omni.radioDisconnect();
+  radioUi.view = undefined;
+  radioUi.text = undefined;
+  radioUi.edits = [];
+  radioUi.preview = undefined;
+  radioUi.msg = undefined;
+}
+
+/** Applies the pending edits to the view so the screen shows what will be written. */
+function radioPendingView(): ModelViewR | undefined {
+  const v = radioUi.view;
+  if (!v) return undefined;
+  const out: ModelViewR = JSON.parse(JSON.stringify(v));
+  const label = (id: string) => v.sources.find((s) => s.id === id)?.label ?? id;
+  for (const e of radioUi.edits) {
+    if (e.kind === 'mixSource') {
+      const m = out.mixes.find((x) => x.index === e.mix);
+      if (m) Object.assign(m, { src: e.src, label: label(e.src) });
+    } else if (e.kind === 'inputWeight') out.inputs[e.input].weight = e.weight;
+    else if (e.kind === 'inputExpo') out.inputs[e.input].expo = e.expo;
+    else if (e.kind === 'timerStart') {
+      const t = out.timers.find((x) => x.index === e.timer);
+      if (t) t.start = e.seconds;
+    } else if (e.kind === 'timerSwitch') {
+      const t = out.timers.find((x) => x.index === e.timer);
+      if (t) t.swtch = e.swtch;
+    } else if (e.kind === 'modelName') out.name = e.name;
+  }
+  return out;
+}
+
+function radioSetEdit(e: RadioEdit) {
+  const same = (x: RadioEdit) =>
+    x.kind === e.kind &&
+    ((x.kind === 'mixSource' && e.kind === 'mixSource' && x.mix === e.mix) ||
+      ((x.kind === 'inputWeight' || x.kind === 'inputExpo') && (e.kind === 'inputWeight' || e.kind === 'inputExpo') && x.input === e.input) ||
+      ((x.kind === 'timerStart' || x.kind === 'timerSwitch') && (e.kind === 'timerStart' || e.kind === 'timerSwitch') && x.timer === e.timer) ||
+      (x.kind === 'modelName' && e.kind === 'modelName'));
+  radioUi.edits = radioUi.edits.filter((x) => !same(x));
+  const v = radioUi.view!;
+  const unchanged =
+    (e.kind === 'mixSource' && v.mixes.find((m) => m.index === e.mix)?.src === e.src) ||
+    (e.kind === 'inputWeight' && v.inputs[e.input].weight === e.weight) ||
+    (e.kind === 'inputExpo' && (v.inputs[e.input].expo ?? 0) === e.expo) ||
+    (e.kind === 'timerStart' && v.timers.find((t) => t.index === e.timer)?.start === e.seconds) ||
+    (e.kind === 'timerSwitch' && v.timers.find((t) => t.index === e.timer)?.swtch === e.swtch) ||
+    (e.kind === 'modelName' && v.name === e.name);
+  if (!unchanged) radioUi.edits.push(e);
+  radioUi.preview = undefined;
+}
+
+const problemList = (ps: CrossR['problems']) => ps.map((p) => `<div class="problem ${p.level}">${esc(p.text)}</div>`).join('');
+
+function radioCrossHtml(c: CrossR): string {
+  const src = radioUi.links?.source ?? 'none';
+  const head = src === 'none'
+    ? '<p class="muted">No Betaflight settings to compare with yet. Connect the quad once (that makes a backup), then come back.</p>'
+    : `<p class="muted small-text">Betaflight modes from ${esc(src)}. AUX1 is radio CH5, AUX2 is CH6, and so on.${liveOn ? ' Flip a switch: the position it is in lights up.' : ''}</p>`;
+  const rows = c.rows
+    .map((r) => `<tr><td>CH${r.ch + 1}</td><td>AUX${r.aux}</td><td>${esc(r.source)}</td><td>${r.uses.length ? esc(r.uses.join(', ')) : '<span class="muted">not used</span>'}</td>
+      <td>${r.positions ? r.positions.map((p) => `<span class="rpos" data-rch="${r.ch}" data-us="${p.us}"><b>${esc(p.label)}</b> ${p.us}: ${p.active.length ? esc(p.active.join(', ')) : '<span class="muted">nothing on</span>'}</span>`).join('') : '<span class="muted">see the mixes</span>'}</td></tr>`)
+    .join('');
+  return `${head}<table class="grid radio-cross"><tr><th>Radio</th><th>Betaflight</th><th>Comes from</th><th>Betaflight uses it for</th><th>Each switch position</th></tr>${rows}</table>${problemList(c.problems)}`;
+}
+
+function radioTab(): string {
+  const s = radioUi.st;
+  const msg = radioUi.msg ? `<div class="problem ${radioUi.msg.kind}">${radioUi.msg.html}</div>` : '';
+  if (!s.connected) {
+    return `<h2>Radio</h2>${msg}
+      <div class="card"><h3>Connect your radio</h3>
+      <ol class="steps"><li>Turn the radio on.</li><li>Plug the USB cable into the radio and the PC.</li><li>On the radio screen pick <b>USB Storage (SD)</b>.</li><li>Click <b>Connect radio</b>. The app finds the radio's SD card by itself.</li></ol>
+      <p><button id="radio-connect" class="primary" ${radioUi.busy ? 'disabled' : ''}>${radioUi.busy ? 'Looking…' : 'Connect radio'}</button> <button id="radio-pick" ${radioUi.busy ? 'disabled' : ''}>Pick the drive myself…</button></p>
+      <p class="muted small-text">Works with EdgeTX 2.6 or newer: RadioMaster TX12, Zorro, Boxer, Pocket, MT12, GX12, TX16S, Jumper T-Pro, T-Lite, T20, T14, T15, BetaFPV LiteRadio 3 Pro and other EdgeTX radios. It reads the same files EdgeTX Companion does. Nothing is written to the radio unless you press Write and confirm.</p></div>
+      ${radioJoystickCard()}${radioElrsCard(undefined)}`;
+  }
+  const r = s.radio!;
+  const v = radioPendingView();
+  const models = (s.models ?? []).map((m) => `<option value="${esc(m.file)}" ${m.file === radioUi.file ? 'selected' : ''}>${esc(m.name)}${m.current ? ' (selected on the radio)' : ''}</option>`).join('');
+  const top = `<div class="card"><h3>${esc(r.boardName)}${r.semver ? ` <span class="muted small-text">EdgeTX ${esc(r.semver)}</span>` : ''}</h3>
+    <p>Model <select id="radio-model">${models}</select> <button id="radio-reload" class="small">Reload</button> <button id="radio-disc" class="small">Disconnect radio</button> <span class="muted small-text">SD card: ${esc(s.root ?? '')}</span></p>
+    <p class="muted small-text">Switches: ${r.switches.map((x) => `${x.id} ${x.kind === 'momentary' ? 'button' : x.kind === '3pos' ? '3-pos' : '2-pos'}`).join(', ') || 'unknown'}${r.switchesKnown ? '' : ' (guessed from your models; this EdgeTX does not list them)'}</p></div>`;
+  if (!v) return `<h2>Radio</h2>${msg}${top}<div class="card"><p class="muted">Loading the model…</p></div>`;
+  const opts = (sel: string, list: Array<{ id: string; label: string }>) => list.map((o) => `<option value="${esc(o.id)}" ${o.id === sel ? 'selected' : ''}>${esc(o.label)}</option>`).join('') + (list.some((o) => o.id === sel) ? '' : `<option value="${esc(sel)}" selected>${esc(sel)}</option>`);
+  const removed = new Set(radioUi.edits.filter((e): e is Extract<RadioEdit, { kind: 'removeMix' }> => e.kind === 'removeMix').map((e) => e.mix));
+  const added = radioUi.edits.filter((e): e is Extract<RadioEdit, { kind: 'addMix' }> => e.kind === 'addMix');
+  const mixRows = v.mixes
+    .map((m) => {
+      const ch = `CH${m.ch + 1}${m.ch >= 4 ? ` <span class="muted">AUX${m.ch - 3}</span>` : ` <span class="muted">${['Roll', 'Pitch', 'Throttle', 'Yaw'][m.ch]}</span>`}`;
+      const changed = radioUi.edits.some((e) => e.kind === 'mixSource' && e.mix === m.index);
+      if (m.stick || m.ch < 4) return `<tr><td>${ch}</td><td>${esc(m.label)}</td><td>${m.weight}%</td><td>${esc(m.when || 'always')}</td><td class="muted small-text">stick: locked</td></tr>`;
+      return `<tr class="${removed.has(m.index) ? 'rm' : ''}"><td>${ch}</td><td><select class="tune${changed ? ' changed' : ''}" data-rmix="${m.index}" ${removed.has(m.index) ? 'disabled' : ''}>${opts(m.src, v.sources)}</select></td><td>${m.weight}%</td><td>${esc(m.when || 'always')}</td>
+        <td><button class="small" data-rrm="${m.index}">${removed.has(m.index) ? 'Keep' : 'Remove'}</button></td></tr>`;
+    })
+    .join('') + added.map((a, k) => `<tr class="added"><td>CH${a.ch + 1} <span class="muted">AUX${a.ch - 3}</span></td><td>${esc(v.sources.find((s2) => s2.id === a.src)?.label ?? a.src)}</td><td>100%</td><td>always</td><td><button class="small" data-radd-undo="${k}">Undo</button></td></tr>`).join('');
+  const freeCh = Array.from({ length: 12 }, (_, i) => i + 4).filter((c) => !v.mixes.some((m) => m.ch === c && !removed.has(m.index)) && !added.some((a) => a.ch === c));
+  const addRow = freeCh.length
+    ? `<p>Add a channel: <select id="radio-add-ch">${freeCh.map((c) => `<option value="${c}">CH${c + 1} (AUX${c - 3})</option>`).join('')}</select> from <select id="radio-add-src">${opts(v.sources[0]?.id ?? 'SA', v.sources)}</select> <button id="radio-add" class="small">Add</button></p>`
+    : '';
+  const inputRows = v.inputs
+    .map((i) => `<tr><td>${esc(i.name)}</td><td>${esc(i.src)}</td><td><input type="number" class="tune num${radioUi.edits.some((e) => e.kind === 'inputWeight' && e.input === i.index) ? ' changed' : ''}" min="0" max="100" value="${i.weight}" data-rinw="${i.index}">%</td>
+      <td>${i.custom ? '<span class="muted">custom curve</span>' : `<input type="number" class="tune num${radioUi.edits.some((e) => e.kind === 'inputExpo' && e.input === i.index) ? ' changed' : ''}" min="0" max="100" value="${i.expo ?? 0}" data-rinx="${i.index}">%`}</td></tr>`)
+    .join('');
+  const timerRows = v.timers
+    .map((t) => `<tr><td>${esc(t.name)}</td><td><input type="number" class="tune num" min="0" max="60" value="${Math.floor(t.start / 60)}" data-rtm="${t.index}"> min <input type="number" class="tune num" min="0" max="59" value="${t.start % 60}" data-rts="${t.index}"> s</td>
+      <td><select class="tune" data-rtsw="${t.index}">${opts(t.swtch, v.switchPositions)}</select></td></tr>`)
+    .join('');
+  const n = radioUi.edits.length;
+  const pv = radioUi.preview;
+  const review = n
+    ? `<div class="card radio-pending"><h3>${n} change${n === 1 ? '' : 's'} not written to the radio yet</h3>
+        ${pv ? '' : '<button id="radio-review" class="primary">Review changes</button>'} <button id="radio-discard">Discard</button>
+        ${pv ? `<div class="radio-review"><ul>${pv.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+          ${pv.errors.map((e) => `<div class="problem stop">${esc(e)}</div>`).join('')}${pv.warnings.map((e) => `<div class="problem warn">${esc(e)}</div>`).join('')}
+          ${pv.notes.map((e) => `<div class="problem info">${esc(e)}</div>`).join('')}
+          ${pv.errors.length ? '' : `<p class="small-text">After this change, checked against your Betaflight modes:</p>${problemList(pv.problems)}<button id="radio-write" class="primary" ${radioUi.busy ? 'disabled' : ''}>Write to radio</button>`}</div>` : ''}</div>`
+    : '';
+  const mods = v.modules.map((m) => `${m.where}: ${m.isElrs ? 'CRSF / ExpressLRS' : esc(m.type)} (${m.channels})`).join(' · ') || 'none set';
+  return `<h2>Radio</h2>${msg}${top}
+    <div class="card"><h3>Model: <input id="radio-name" class="tune${radioUi.edits.some((e) => e.kind === 'modelName') ? ' changed' : ''}" maxlength="15" value="${esc(v.name)}"></h3><p class="muted small-text">RF modules: ${mods}</p></div>
+    <div class="card"><h3>Channel mapping (mixes)</h3>
+      <p class="muted small-text">Which switch drives which channel. CH1-4 are your sticks and stay locked. Betaflight sees CH5 as AUX1, CH6 as AUX2 and so on, so moving a switch here moves what it does on the quad.</p>
+      <table class="grid"><tr><th>Channel</th><th>Comes from</th><th>Weight</th><th>Active</th><th></th></tr>${mixRows}</table>${addRow}</div>
+    ${review}
+    <div class="card"><h3>Check against Betaflight</h3>${radioCrossHtml(v.cross)}${state.mode === 'betaflight' ? liveCard('receiver') : '<p class="muted small-text">Connect the quad in Betaflight mode (radio bound and on) to see live channels here.</p>'}</div>
+    <div class="card"><h3>Sticks: rates and expo on the radio</h3>
+      <p class="muted small-text">With Betaflight, most pilots leave these at 100% rate and 0% expo, and set rates in Betaflight's PID Tuning tab instead.</p>
+      <table class="grid"><tr><th>Input</th><th>From</th><th>Rate (weight)</th><th>Expo</th></tr>${inputRows}</table></div>
+    <div class="card"><h3>Timers</h3><table class="grid"><tr><th>Timer</th><th>Countdown from</th><th>Runs when</th></tr>${timerRows}</table>
+      <p class="muted small-text">0 min 0 s means it counts up. A countdown of about 3:00-3:30 suits your 1100 mAh packs.</p></div>
+    <div class="card"><h3>Model backups</h3><p class="muted small-text">The app copies the model file here before every write.</p>
+      <p>${(radioUi.backups ?? []).filter((b) => radioUi.file && b.includes(`_${radioUi.file.replace(/\.yml$/i, '')}_`)).slice(0, 8).map((b) => `<span class="rbk">${esc(b)} <button class="small" data-rrest="${esc(b)}">Put back</button></span>`).join('') || '<span class="muted">None yet for this model.</span>'}</p>
+      <p><button id="radio-open-bk" class="small">Open radio backups folder</button></p></div>
+    ${radioJoystickCard()}${radioElrsCard(v)}`;
+}
+
+function radioElrsCard(v: ModelViewR | undefined): string {
+  const elrs = v?.modules.find((m) => m.isElrs);
+  return `<div class="card"><h3>ExpressLRS settings</h3>
+    <p class="muted small-text">Packet rate, power and telemetry are stored inside the ELRS module, not in the model file, so they're changed from the radio's ELRS script. ${elrs ? `This model uses the ${elrs.where.toLowerCase()} module.` : ''}</p>
+    <ol class="steps">
+      <li>On the radio press <b>SYS</b>, open <b>Tools</b>, pick <b>ExpressLRS</b>.</li>
+      <li><b>Packet Rate</b>: 250Hz is a good start for park flying (longer range). 500Hz feels a bit sharper. For 500Hz or more the radio's serial speed must be at least 921k: <b>MDL</b> &rsaquo; External RF &rsaquo; Baud rate.</li>
+      <li><b>Telem Ratio</b>: leave on Std.</li>
+      <li><b>Switch Mode</b>: Wide gives every AUX channel more positions. Hybrid is the default: CH5 (ARM) is on/off only.</li>
+      <li><b>TX Power</b>: Max Power 250mW and Dynamic on. The module turns power down when the quad is close.</li>
+      <li><b>Bind</b>: only if the quad shows no link. With a bind phrase set on both sides, it binds by itself.</li>
+    </ol>
+    <p class="muted small-text">Module web page (firmware updates, bind phrase): in the ELRS script pick <b>WiFi Connectivity &rsaquo; Enable WiFi</b>, join the <b>ExpressLRS TX</b> WiFi network from this PC (password <b>expresslrs</b>), then <button id="radio-elrs-web" class="small">Open the module page</button></p></div>`;
+}
+
+function radioJoystickCard(): string {
+  return `<div class="card"><h3>Live sticks and switches (radio as joystick)</h3>
+    <p class="muted small-text">No quad needed. Unplug and plug the USB again and pick <b>USB Joystick (HID)</b> on the radio (this disconnects the SD card view). Move the sticks and switches.</p>
+    <p><button id="radio-pad">${radioUi.pad ? 'Stop joystick view' : 'Start joystick view'}</button></p>
+    ${radioUi.pad ? '<div id="radio-pad-out" class="muted">Move a stick or a switch on the radio…</div>' : ''}</div>`;
+}
+
+function radioPadLoop() {
+  const out = document.getElementById('radio-pad-out');
+  if (!radioUi.pad || activeTab !== 'radio' || !out) {
+    radioUi.pad = activeTab === 'radio' && radioUi.pad && !!out;
+    return;
+  }
+  const pads = Array.from(navigator.getGamepads?.() ?? []).filter((p): p is Gamepad => !!p);
+  if (!pads.length) out.innerHTML = 'No joystick seen yet. Pick USB Joystick on the radio, then move a stick (Windows only shows it after the first movement).';
+  else {
+    const p = pads[0];
+    out.innerHTML = `<div class="small-text muted">${esc(p.id)}</div>` + p.axes
+      .map((a, i) => `<div class="livebar"><span class="lb-name">Axis ${i + 1}</span><div class="lb-track"><i style="width:${Math.round(((a + 1) / 2) * 100)}%"></i></div><span class="lb-val">${Math.round(1500 + a * 500)}</span></div>`)
+      .join('') + `<p class="small-text">Buttons on: ${p.buttons.map((b, i) => (b.pressed ? i + 1 : 0)).filter(Boolean).join(', ') || 'none'}</p><p class="muted small-text">EdgeTX "Classic" joystick sends CH1-8 on the axes; the axis order Windows shows can differ from the channel order.</p>`;
+  }
+  radioUi.padRaf = requestAnimationFrame(radioPadLoop);
+}
+
+function radioLive(s: LiveSampleT) {
+  document.querySelectorAll<HTMLElement>('.rpos[data-rch]').forEach((el) => {
+    const v = s.channels[Number(el.dataset.rch)];
+    el.classList.toggle('on', v !== undefined && Math.abs(v - Number(el.dataset.us)) < 150);
+  });
+}
+
+function wireRadio() {
+  if (activeTab !== 'radio') return;
+  const run = (fn: () => Promise<void>) => async () => {
+    try {
+      await fn();
+    } catch (e) {
+      radioUi.msg = { kind: 'stop', html: esc(String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')) };
+    } finally {
+      radioUi.busy = false;
+      render();
+    }
+  };
+  document.getElementById('radio-connect')?.addEventListener('click', run(async () => {
+    const p = radioConnect(false);
+    render();
+    await p;
+  }));
+  document.getElementById('radio-pick')?.addEventListener('click', run(async () => void (await radioConnect(true))));
+  document.getElementById('radio-disc')?.addEventListener('click', run(async () => {
+    if (radioUi.edits.length && !confirm('Throw away the changes you have not written?')) return;
+    await radioDisconnect();
+  }));
+  document.getElementById('radio-reload')?.addEventListener('click', run(async () => {
+    radioUi.links = undefined;
+    radioUi.msg = undefined;
+    await radioRefreshModel();
+  }));
+  document.getElementById('radio-model')?.addEventListener('change', run(async () => {
+    if (radioUi.edits.length && !confirm('Throw away the changes you have not written?')) return;
+    radioUi.file = (document.getElementById('radio-model') as HTMLSelectElement).value;
+    radioUi.msg = undefined;
+    await radioRefreshModel();
+  }));
+  document.querySelectorAll<HTMLSelectElement>('[data-rmix]').forEach((el) => el.addEventListener('change', () => {
+    radioSetEdit({ kind: 'mixSource', mix: Number(el.dataset.rmix), src: el.value });
+    render();
+  }));
+  document.querySelectorAll<HTMLButtonElement>('[data-rrm]').forEach((el) => el.addEventListener('click', () => {
+    const mix = Number(el.dataset.rrm);
+    const had = radioUi.edits.some((e) => e.kind === 'removeMix' && e.mix === mix);
+    radioUi.edits = radioUi.edits.filter((e) => !((e.kind === 'removeMix' || e.kind === 'mixSource') && e.mix === mix));
+    if (!had) radioUi.edits.push({ kind: 'removeMix', mix });
+    radioUi.preview = undefined;
+    render();
+  }));
+  document.querySelectorAll<HTMLButtonElement>('[data-radd-undo]').forEach((el) => el.addEventListener('click', () => {
+    const adds = radioUi.edits.filter((e) => e.kind === 'addMix');
+    const gone = adds[Number(el.dataset.raddUndo)];
+    radioUi.edits = radioUi.edits.filter((e) => e !== gone);
+    radioUi.preview = undefined;
+    render();
+  }));
+  document.getElementById('radio-add')?.addEventListener('click', () => {
+    radioUi.edits.push({ kind: 'addMix', ch: Number((document.getElementById('radio-add-ch') as HTMLSelectElement).value), src: (document.getElementById('radio-add-src') as HTMLSelectElement).value });
+    radioUi.preview = undefined;
+    render();
+  });
+  const numIn = (sel: string, make: (el: HTMLInputElement) => RadioEdit | undefined) =>
+    document.querySelectorAll<HTMLInputElement>(sel).forEach((el) => el.addEventListener('change', () => {
+      const e = make(el);
+      if (e) radioSetEdit(e);
+      render();
+    }));
+  numIn('[data-rinw]', (el) => ({ kind: 'inputWeight', input: Number(el.dataset.rinw), weight: Math.round(Number(el.value)) }));
+  numIn('[data-rinx]', (el) => ({ kind: 'inputExpo', input: Number(el.dataset.rinx), expo: Math.round(Number(el.value)) }));
+  const timerSecs = (t: string) => Math.round(Number((document.querySelector(`[data-rtm="${t}"]`) as HTMLInputElement).value) * 60 + Number((document.querySelector(`[data-rts="${t}"]`) as HTMLInputElement).value));
+  numIn('[data-rtm]', (el) => ({ kind: 'timerStart', timer: Number(el.dataset.rtm), seconds: timerSecs(el.dataset.rtm!) }));
+  numIn('[data-rts]', (el) => ({ kind: 'timerStart', timer: Number(el.dataset.rts), seconds: timerSecs(el.dataset.rts!) }));
+  document.querySelectorAll<HTMLSelectElement>('[data-rtsw]').forEach((el) => el.addEventListener('change', () => {
+    radioSetEdit({ kind: 'timerSwitch', timer: Number(el.dataset.rtsw), swtch: el.value });
+    render();
+  }));
+  document.getElementById('radio-name')?.addEventListener('change', (ev) => {
+    radioSetEdit({ kind: 'modelName', name: (ev.target as HTMLInputElement).value.trim() });
+    render();
+  });
+  document.getElementById('radio-discard')?.addEventListener('click', () => {
+    radioUi.edits = [];
+    radioUi.preview = undefined;
+    render();
+  });
+  document.getElementById('radio-review')?.addEventListener('click', run(async () => {
+    radioUi.links ??= await window.omni.radioFcLinks();
+    radioUi.preview = await window.omni.radioPreview(radioUi.file!, radioUi.edits, radioUi.links);
+  }));
+  document.getElementById('radio-write')?.addEventListener('click', run(async () => {
+    const pv = radioUi.preview!;
+    const stops = pv.problems.filter((p) => p.level === 'stop');
+    const text = `Write these changes to "${radioUi.view?.name}" on the radio?\n\n${pv.lines.map((l) => `- ${l}`).join('\n')}${stops.length ? `\n\nWARNING:\n${stops.map((p) => `- ${p.text}`).join('\n')}` : ''}\n\nThe app backs up the model file first.`;
+    if (!confirm(text)) return;
+    radioUi.busy = true;
+    const r = await window.omni.radioWrite(radioUi.file!, radioUi.edits, radioUi.text!);
+    await radioRefreshModel();
+    radioUi.backups = await window.omni.radioBackups();
+    radioUi.msg = { kind: 'ok', html: `Written and read back. Backup: <b>${esc(r.backup)}</b>.<br>Now unplug the USB cable: the radio loads the change. Check the mixes on the radio screen, then with the quad connected (props off) check ARM and your switches in the Modes tab before flying.` };
+  }));
+  document.querySelectorAll<HTMLButtonElement>('[data-rrest]').forEach((el) => el.addEventListener('click', run(async () => {
+    const b = el.dataset.rrest!;
+    if (!confirm(`Put back ${b} over "${radioUi.view?.name}" on the radio? The current file is backed up first.`)) return;
+    const r = await window.omni.radioRestore(radioUi.file!, b);
+    await radioRefreshModel();
+    radioUi.backups = await window.omni.radioBackups();
+    radioUi.msg = { kind: 'ok', html: `Put back. The file it replaced is saved as <b>${esc(r.before)}</b>. Unplug the USB so the radio loads it.` };
+  })));
+  document.getElementById('radio-open-bk')?.addEventListener('click', () => void window.omni.radioOpenBackups());
+  document.getElementById('radio-elrs-web')?.addEventListener('click', () => void window.omni.radioOpenElrs());
+  document.getElementById('radio-pad')?.addEventListener('click', () => {
+    radioUi.pad = !radioUi.pad;
+    if (radioUi.padRaf) cancelAnimationFrame(radioUi.padRaf);
+    render();
+    if (radioUi.pad) radioPadLoop();
+  });
+  if (!radioUi.loaded) {
+    radioUi.loaded = true;
+    void window.omni.radioState().then((st) => {
+      radioUi.st = st;
+      return window.omni.radioBackups();
+    }).then((b) => {
+      radioUi.backups = b;
+      if (activeTab === 'radio') render();
+    }).catch(() => undefined);
+  }
+  if (radioUi.pad) radioPadLoop();
+}

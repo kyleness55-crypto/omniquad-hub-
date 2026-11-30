@@ -1,0 +1,23 @@
+semver: 2.10.5
+board: tx12
+currModelFilename: "model00.yml"
+manuallyEdited: 0
+switchConfig:
+  SA:
+    type: 2pos
+    name: ""
+  SB:
+    type: 3pos
+    name: ""
+  SC:
+    type: 3pos
+    name: ""
+  SD:
+    type: 2pos
+    name: ""
+  SE:
+    type: toggle
+    name: ""
+  SF:
+    type: toggle
+    name: ""

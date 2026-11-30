@@ -1,0 +1,249 @@
+semver: 2.10.5
+header:
+  name: "Whoop"
+  bitmap: ""
+  labels: ""
+timers:
+  0:
+    start: 210
+    value: 0
+    mode: ON
+    countdownBeep: 1
+    minuteBeep: 1
+    persistent: 0
+    countdownStart: 0
+    showElapsed: 0
+    extraHaptic: 0
+    swtch: "SA1"
+    name: "Flight"
+telemetryProtocol: 0
+thrTrim: 0
+noGlobalFunctions: 0
+mixData:
+  - destCh: 0
+    srcRaw: I0
+    weight: 100
+    swtch: "NONE"
+    curve:
+      type: 0
+      value: 0
+    delayPrec: 0
+    delayUp: 0
+    delayDown: 0
+    speedUp: 0
+    speedDown: 0
+    carryTrim: 0
+    mixWarn: 0
+    mltpx: ADD
+    speedPrec: 0
+    offset: 0
+    flightModes: 000000000
+    name: ""
+  - destCh: 1
+    srcRaw: I1
+    weight: 100
+    swtch: "NONE"
+    curve:
+      type: 0
+      value: 0
+    delayPrec: 0
+    delayUp: 0
+    delayDown: 0
+    speedUp: 0
+    speedDown: 0
+    carryTrim: 0
+    mixWarn: 0
+    mltpx: ADD
+    speedPrec: 0
+    offset: 0
+    flightModes: 000000000
+    name: ""
+  - destCh: 2
+    srcRaw: I2
+    weight: 100
+    swtch: "NONE"
+    curve:
+      type: 0
+      value: 0
+    delayPrec: 0
+    delayUp: 0
+    delayDown: 0
+    speedUp: 0
+    speedDown: 0
+    carryTrim: 0
+    mixWarn: 0
+    mltpx: ADD
+    speedPrec: 0
+    offset: 0
+    flightModes: 000000000
+    name: ""
+  - destCh: 3
+    srcRaw: I3
+    weight: 100
+    swtch: "NONE"
+    curve:
+      type: 0
+      value: 0
+    delayPrec: 0
+    delayUp: 0
+    delayDown: 0
+    speedUp: 0
+    speedDown: 0
+    carryTrim: 0
+    mixWarn: 0
+    mltpx: ADD
+    speedPrec: 0
+    offset: 0
+    flightModes: 000000000
+    name: ""
+  - destCh: 4
+    srcRaw: SA
+    weight: 100
+    swtch: "NONE"
+    curve:
+      type: 0
+      value: 0
+    delayPrec: 0
+    delayUp: 0
+    delayDown: 0
+    speedUp: 0
+    speedDown: 0
+    carryTrim: 0
+    mixWarn: 0
+    mltpx: ADD
+    speedPrec: 0
+    offset: 0
+    flightModes: 000000000
+    name: ""
+  - destCh: 5
+    srcRaw: SB
+    weight: 100
+    swtch: "NONE"
+    curve:
+      type: 0
+      value: 0
+    delayPrec: 0
+    delayUp: 0
+    delayDown: 0
+    speedUp: 0
+    speedDown: 0
+    carryTrim: 0
+    mixWarn: 0
+    mltpx: ADD
+    speedPrec: 0
+    offset: 0
+    flightModes: 000000000
+    name: ""
+  - destCh: 6
+    srcRaw: SE
+    weight: 100
+    swtch: "NONE"
+    curve:
+      type: 0
+      value: 0
+    delayPrec: 0
+    delayUp: 0
+    delayDown: 0
+    speedUp: 0
+    speedDown: 0
+    carryTrim: 0
+    mixWarn: 0
+    mltpx: ADD
+    speedPrec: 0
+    offset: 0
+    flightModes: 000000000
+    name: ""
+  - destCh: 7
+    srcRaw: SC
+    weight: 100
+    swtch: "NONE"
+    curve:
+      type: 0
+      value: 0
+    delayPrec: 0
+    delayUp: 0
+    delayDown: 0
+    speedUp: 0
+    speedDown: 0
+    carryTrim: 0
+    mixWarn: 0
+    mltpx: ADD
+    speedPrec: 0
+    offset: 0
+    flightModes: 000000000
+    name: ""
+expoData:
+  - mode: 3
+    scale: 0
+    trimSource: 0
+    srcRaw: Ail
+    chn: 0
+    swtch: "NONE"
+    flightModes: 000000000
+    weight: 100
+    offset: 0
+    curve:
+      type: 1
+      value: 0
+    name: "Ail"
+  - mode: 3
+    scale: 0
+    trimSource: 0
+    srcRaw: Ele
+    chn: 1
+    swtch: "NONE"
+    flightModes: 000000000
+    weight: 100
+    offset: 0
+    curve:
+      type: 1
+      value: 0
+    name: "Ele"
+  - mode: 3
+    scale: 0
+    trimSource: 0
+    srcRaw: Thr
+    chn: 2
+    swtch: "NONE"
+    flightModes: 000000000
+    weight: 100
+    offset: 0
+    curve:
+      type: 1
+      value: 0
+    name: "Thr"
+  - mode: 3
+    scale: 0
+    trimSource: 0
+    srcRaw: Rud
+    chn: 3
+    swtch: "NONE"
+    flightModes: 000000000
+    weight: 100
+    offset: 0
+    curve:
+      type: 1
+      value: 0
+    name: "Rud"
+inputNames:
+  0:
+    val: "Ail"
+  1:
+    val: "Ele"
+  2:
+    val: "Thr"
+  3:
+    val: "Rud"
+moduleData:
+  0:
+    type: TYPE_NONE
+    subType: 0
+    channelsStart: 0
+    channelsCount: 8
+    failsafeMode: NOT_SET
+  1:
+    type: TYPE_CROSSFIRE
+    subType: 0
+    channelsStart: 0
+    channelsCount: 16
+    failsafeMode: NOT_SET

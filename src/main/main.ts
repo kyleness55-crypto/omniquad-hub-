@@ -27,6 +27,9 @@ import { FirmwareService } from './firmware-flash';
 import { buildBugReport, bugReportFileName } from '../core/bugreport';
 import { PRESETS_BASE, Preset, PresetIndexEntry, checkPresetLines, defaultChoices, ownPresetText, parsePreset, presetLines } from '../core/presets';
 import { readFile, readdir, stat } from 'node:fs/promises';
+import { RadioService } from './radio';
+import { ModelEdit, checkEdits, crossCheck, describeEdit, parseModel, applyModelEdits, remapNotes, modelView, RADIOS, BfAux, BfVtx } from '../core/edgetx';
+import { parseDiff } from '../core/diff';
 import os from 'node:os';
 
 // ---- recent errors, for bug reports ----
@@ -474,6 +477,87 @@ ipcMain.handle('lib:restoreBackup', async (_e, name: string) => {
     return { ok: false, applied: 0, skipped: [], errors: [], kept: [], message: (e as Error).message, state: state() };
   }
 });
+// ---- radio (EdgeTX over USB Storage) ----
+const radio = new RadioService(path.join(app.getPath('documents'), 'OmniQuad Hub', 'radio-backups'));
+const radioState = () => (radio.conn ? { connected: true, root: radio.conn.root, radio: radio.conn.radio, models: radio.conn.models } : { connected: false });
+ipcMain.handle('radio:state', () => radioState());
+ipcMain.handle('radio:list', () => RADIOS);
+ipcMain.handle('radio:connect', async (_e, pickFolder: boolean) => {
+  try {
+    let root: string | undefined;
+    if (pickFolder) {
+      const pick = await dialog.showOpenDialog(win!, { title: "Pick the radio's SD card drive", properties: ['openDirectory'] });
+      if (pick.canceled || !pick.filePaths[0]) return { ok: false, message: '', state: radioState() };
+      root = pick.filePaths[0];
+    }
+    const c = await radio.connect(root);
+    await store.addJournal({ kind: 'connect', text: `Radio connected: ${c.radio.boardName}${c.radio.semver ? ` (EdgeTX ${c.radio.semver})` : ''}, ${c.models.length} models` }).catch(() => undefined);
+    return { ok: true, state: radioState() };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message, state: radioState() };
+  }
+});
+ipcMain.handle('radio:disconnect', () => {
+  radio.disconnect();
+  return radioState();
+});
+ipcMain.handle('radio:model', async (_e, file: string, links: { aux: BfAux[]; vtx: BfVtx[] }) => {
+  const { text, model } = await radio.readModel(String(file));
+  return { text, view: modelView(model, radio.conn?.radio, links?.aux ?? [], links?.vtx ?? [], MODE_NAMES) };
+});
+/** Betaflight modes for the cross-check: from the connected quad, else the newest backup. */
+ipcMain.handle('radio:fcLinks', async () => {
+  let entries: Array<{ key: string; line: string }> | undefined;
+  let source = 'none';
+  if (conn.mode === 'betaflight') {
+    try {
+      entries = (await conn.readConfig()).entries;
+      source = practice ? 'practice quad' : 'your quad (live)';
+    } catch {
+      /* fall back */
+    }
+  }
+  if (!entries) {
+    const b = await store.latestBackup().catch(() => undefined);
+    if (b) {
+      entries = parseDiff(b.text).entries;
+      source = `your last backup (${b.name})`;
+    }
+  }
+  const aux: BfAux[] = (entries ?? []).map((e) => (e.key.startsWith('aux ') ? parseAux(e.line) : undefined)).filter((a): a is AuxRange => !!a).map((a) => ({ modeId: a.modeId, channel: a.channel, start: a.start, end: a.end }));
+  const vtx: BfVtx[] = (entries ?? []).map((e) => (e.key.split(' ')[0] === 'vtx' ? parseVtxRange(e.line) : undefined)).filter((v): v is VtxRange => !!v).map((v) => ({ auxChannel: v.auxChannel, start: v.start, end: v.end, power: v.power }));
+  return { source, aux, vtx, modeNames: MODE_NAMES };
+});
+ipcMain.handle('radio:preview', async (_e, file: string, edits: ModelEdit[], links: { aux: BfAux[]; vtx: BfVtx[] }) => {
+  const { text, model } = await radio.readModel(String(file));
+  const chk = checkEdits(model, edits);
+  const lines = edits.map((x) => describeEdit(x, model, radio.conn?.radio));
+  if (chk.errors.length) return { ...chk, lines, notes: [], problems: [] };
+  const after = parseModel(applyModelEdits(text, edits));
+  const r = radio.conn?.radio;
+  const before = crossCheck(model, r, links.aux, links.vtx, MODE_NAMES);
+  const now = crossCheck(after, r, links.aux, links.vtx, MODE_NAMES);
+  return { ...chk, lines, notes: remapNotes(before, now), problems: now.problems };
+});
+ipcMain.handle('radio:write', async (_e, file: string, edits: ModelEdit[], expected: string) => {
+  const r = await radio.writeModel(String(file), edits, String(expected));
+  const lines = edits.map((x) => describeEdit(x, parseModel(String(expected)), radio.conn?.radio));
+  await store.addJournal({ kind: 'change', text: `Radio model ${file}: ${lines.join('; ')} (backup ${path.basename(r.backup)})` }).catch(() => undefined);
+  return { backup: path.basename(r.backup), text: r.text };
+});
+ipcMain.handle('radio:backups', () => radio.listBackups());
+ipcMain.handle('radio:restore', async (_e, file: string, backup: string) => {
+  const before = await radio.restoreModel(String(file), String(backup));
+  await store.addJournal({ kind: 'change', text: `Radio model ${file}: put back ${backup} (current file saved as ${path.basename(before)})` }).catch(() => undefined);
+  return { before: path.basename(before) };
+});
+ipcMain.handle('radio:openBackups', async () => {
+  const dir = path.join(app.getPath('documents'), 'OmniQuad Hub', 'radio-backups');
+  await mkdir(dir, { recursive: true });
+  await shell.openPath(dir);
+});
+ipcMain.handle('radio:openElrs', () => shell.openExternal('http://10.0.0.1/'));
+
 ipcMain.handle('lib:compare', (_e, older: string, newer: string) => store.compareBackups(older, newer));
 ipcMain.handle('lib:logs', () => store.listLogs());
 ipcMain.handle('wizard:defaults', async () => wizardDefaults((await store.parts()).parts));
