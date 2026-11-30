@@ -4,6 +4,11 @@
 - **Mixer and output:** quad X, motor direction ("props in" or "props out"), output protocol. Motor direction and `motor_output_reordering` are protected.
 - **Throttle:** idle (dynamic idle in rpm), and the throttle limit. `motor_output_limit` is protected.
 
+## Motor order and direction wizard
+Like Configurator's reorder wizard. Props off, battery in, live view on.
+1. **Find motor order:** each motor spins slowly (10 %) in turn; click the corner that's spinning. If the order is wrong, **Apply new order** takes a full backup and sets `motor_output_reordering`. Press **Save** (the FC reboots).
+2. **Check spin direction:** each corner spins in turn and the app shows which way it should turn (props in or props out, from `yaw_motors_reversed`). Answer right or wrong; for wrong ones it tells you to reverse that motor on the ESC tab.
+
 ## Motor test
 Use it to check each motor spins, in the right place and the right direction.
 

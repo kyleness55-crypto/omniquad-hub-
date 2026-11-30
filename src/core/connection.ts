@@ -244,12 +244,22 @@ export class ConnectionManager {
     return this.sendLines(lines, false);
   }
 
+  /** Full `diff all` backup before a risky change (resource remap, motor order). Returns the file name. */
+  async backupBefore(label: string): Promise<string> {
+    if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
+    const all = await this.cli.run('diff all', 10000);
+    const d = this.deps.now();
+    const name = backupFileName(d).replace(/\.txt$/, `_before-${label}.txt`);
+    await this.deps.saveBackup(name, backupHeader(d, `Before ${label}. ${this.identity?.summary ?? ''}`) + all + '\n');
+    return name;
+  }
+
   /** Apply serial / aux / feature lines the user confirmed in the app. */
   async applyConfigLines(lines: string[]): Promise<{ applied: string[]; errors: string[] }> {
     const cfg = await this.readConfig();
     const aux3 = new Set(cfg.entries.map((e) => parseAux(e.line)).filter((a): a is NonNullable<typeof a> => !!a && a.end > a.start && isProtectedAux(a.channel)).map((a) => a.slot));
     for (const l of lines) {
-      if (!/^(serial|aux|feature|map|adjrange|led|color|mode_color|vtxtable|vtx)\s/.test(l)) return { applied: [], errors: [`"${l}" isn't a change these tabs can make.`] };
+      if (!/^(serial|aux|feature|map|adjrange|led|color|mode_color|vtxtable|vtx|beeper|beacon|resource)\s/.test(l)) return { applied: [], errors: [`"${l}" isn't a change these tabs can make.`] };
       const a = checkAuxAgainstCurrent(l, aux3);
       if (a.verdict === 'deny') return { applied: [], errors: [a.reason] };
     }
@@ -760,9 +770,12 @@ export class ConnectionManager {
   }
 
   motorTestOn = false;
+  /** Highest value setMotors sends in this motor test (picked when it starts). */
+  motorTestMax = 1350;
 
   /** Start motor test: live view on and battery plugged in. Values are sent with setMotors. */
-  async motorTestStart(): Promise<BatteryState> {
+  async motorTestStart(max = 1350): Promise<BatteryState> {
+    this.motorTestMax = Math.max(1000, Math.min(2000, Math.round(max)));
     if (!this.live || !this.transport) throw new Error('Start the live view first.');
     const rx = new Receiver(this.transport);
     try {
@@ -778,7 +791,7 @@ export class ConnectionManager {
     if (!this.motorTestOn || !this.live || !this.transport) throw new Error('Motor test is off.');
     const rx = new Receiver(this.transport);
     try {
-      await this.msp(rx, MSP.SET_MOTOR, encodeSetMotor(clampMotorValues(values, motorCount)));
+      await this.msp(rx, MSP.SET_MOTOR, encodeSetMotor(clampMotorValues(values, motorCount, this.motorTestMax)));
     } finally {
       rx.dispose();
     }

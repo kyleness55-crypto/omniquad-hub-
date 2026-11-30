@@ -56,7 +56,10 @@ export function parseDiff(text: string): DiffDoc {
     }
     const parts = line.split(/\s+/);
     const cmd = parts[0];
-    if ((cmd === 'vtxtable' && parts[1] === 'band') || cmd === 'mode_color') {
+    if ((cmd === 'beeper' || cmd === 'beacon') && parts[1]) {
+      // One entry per condition: "beeper -RX_LOST" (off) and "beeper RX_LOST" (on) share a key.
+      upsert(doc, { scope: 'global', key: `${cmd} ${parts[1].replace(/^-/, '')}`, value: parts[1].startsWith('-') ? 'off' : 'on', line });
+    } else if ((cmd === 'vtxtable' && parts[1] === 'band') || cmd === 'mode_color' || ((cmd === 'resource' || cmd === 'dma') && parts.length > 3)) {
       // Two indexes: "vtxtable band <n> ..." and "mode_color <mode> <function> <color>".
       upsert(doc, { scope: 'global', key: parts.slice(0, 3).join(' '), value: parts.slice(3).join(' '), line });
     } else if (INDEXED.has(cmd) && parts.length > 1) {

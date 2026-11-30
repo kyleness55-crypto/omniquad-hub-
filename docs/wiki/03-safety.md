@@ -13,7 +13,7 @@ On the **Home** tab, open the **My quad** card to choose what the app must never
 - **Locked switches**, for example the AUX channel your camera control uses.
 - **Motor direction** on the ESC tab and in ESC restores.
 
-Locked items are never changed by the app, a preset, a restore or Claude. A new install starts with nothing locked; your profile is saved in `Documents\OmniQuad Hub\my-quad.json` and applies only to your copy of the app.
+Locked items are never changed by the app, a preset, a restore or Claude. Where a locked item shows (🔒), an **Unlock** button lifts that one lock after a warning; lock it again on Home > My quad. A new install starts with nothing locked; your profile is saved in `Documents\OmniQuad Hub\my-quad.json` and applies only to your copy of the app.
 
 ## Unlocked, with a warning
 These are allowed, but only after you tick a box and confirm, because a mistake makes the quad fly wrong:
@@ -36,7 +36,7 @@ Motors only spin when all of these are true:
 - The live view is running.
 
 On top of that:
-- Motors are capped at **35%** (1350).
+- Motors are capped at **35%** (1350) by default. You can pick 50, 75 or 100 % before starting, with an extra warning.
 - A **watchdog** stops them if the app stops sending for 0.6 s.
 - They stop when you leave the Motors tab, switch to another window, or stop the live view.
 

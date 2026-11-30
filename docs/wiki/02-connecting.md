@@ -11,6 +11,7 @@ At the top right:
 | Mode | Use it for |
 |---|---|
 | **Betaflight** | All the flight controller tabs: setup, tuning, modes, OSD, CLI and more |
+| **Betaflight (Bluetooth)** | The same tabs over the FC's Bluetooth (for example a SpeedyBee F405 V4), no cable. Plug the battery in (the Bluetooth module needs power) and close the SpeedyBee phone app first. The app picks the first flight controller it finds. Slower than USB, so reading settings takes longer. ESC mode and flashing need USB. |
 | **ESC** | Reading and writing ESC settings, startup songs and Bluejay flashing (through the flight controller) |
 | **Radio (EdgeTX)** | Your radio's models over USB Storage. See [Radio tab](14-radio.md) |
 | **Practice (no quad)** | A pretend quad made from your real settings, so you can explore safely |

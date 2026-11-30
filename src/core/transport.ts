@@ -5,6 +5,8 @@ export interface Transport {
   onData(cb: (chunk: Uint8Array) => void): () => void;
   close(): Promise<void>;
   isOpen(): boolean;
+  /** Slow link (Bluetooth): waits are stretched this many times. */
+  slowFactor?: number;
 }
 
 /** Collects incoming bytes so callers can wait for a pattern or a byte count. */

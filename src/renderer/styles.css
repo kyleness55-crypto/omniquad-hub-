@@ -197,11 +197,11 @@ canvas.sensor-graph { width: 100%; height: auto; background: rgba(0, 0, 0, 0.25)
 /* Setup model */
 .model-wrap { perspective: 700px; height: 260px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .quad-model { transform-style: preserve-3d; transition: transform 60ms linear; }
-.quad-model svg .arm, .mt-diagram svg .arm { stroke: #888; stroke-width: 10; stroke-linecap: round; }
-.quad-model svg .prop, .mt-diagram svg .prop { fill: rgba(255, 193, 7, 0.18); stroke: #ffc107; stroke-width: 2; }
-.quad-model svg .propn, .mt-diagram svg .propn { fill: #fff; font: bold 18px sans-serif; }
-.quad-model svg .body, .mt-diagram svg .body { fill: #333; stroke: #aaa; stroke-width: 2; }
-.quad-model svg .nose, .mt-diagram svg .nose { fill: #e5534b; }
+.quad-model svg .arm, .mt-diagram svg .arm, .wz-quad .arm { stroke: #888; stroke-width: 10; stroke-linecap: round; }
+.quad-model svg .prop, .mt-diagram svg .prop, .wz-quad .prop { fill: rgba(255, 193, 7, 0.18); stroke: #ffc107; stroke-width: 2; }
+.quad-model svg .propn, .mt-diagram svg .propn, .wz-quad .propn { fill: #fff; font: bold 18px sans-serif; }
+.quad-model svg .body, .mt-diagram svg .body, .wz-quad .body { fill: #333; stroke: #aaa; stroke-width: 2; }
+.quad-model svg .nose, .mt-diagram svg .nose, .wz-quad .nose { fill: #e5534b; }
 
 /* LED strip */
 .led-wrap { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
@@ -333,3 +333,9 @@ a { color: var(--info); }
 .tabs .mitem.active::before { box-shadow: 0 0 6px var(--g, var(--accent)); }
 .brand span { background: linear-gradient(90deg, var(--accent), color-mix(in srgb, #ff8a1c var(--dim, 100%), var(--bg))); -webkit-background-clip: text; background-clip: text; }
 .adj-table input.num { width: 74px; } .adj-table td { white-space: nowrap; } .adj-table select { max-width: 150px; }
+.unlock { margin-left: 4px; padding: 1px 7px !important; font-size: 11px !important; }
+.wz-wrap { display: flex; justify-content: center; margin: 8px 0; }
+.wz-corner { cursor: pointer; }
+.wz-corner:hover .prop { stroke: var(--accent); stroke-width: 3; }
+.wz-quad .prop.spin { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 12 8; animation: wzspin 0.6s linear infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes wzspin { to { transform: rotate(360deg); } }

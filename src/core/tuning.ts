@@ -153,6 +153,8 @@ export const SECTIONS: Section[] = [
       { name: 'rpm_filter_q', label: 'RPM filter Q' },
       { name: 'rpm_filter_min_hz', label: 'RPM filter min (Hz)' },
       { name: 'rpm_filter_weights', label: 'RPM filter weights (harmonic 1, 2, 3 in %)' },
+      { name: 'rpm_filter_fade_range_hz', label: 'RPM filter fade range (Hz)' },
+      { name: 'rpm_filter_lpf_hz', label: 'RPM filter smoothing (Hz)' },
     ],
   },
 ];

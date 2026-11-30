@@ -41,12 +41,14 @@ interface TabSpec { id: string; title: string; intro?: string; sections: Array<{
 interface PortCfg { id: number; name: string; mask: number; mspBaud: number; gpsBaud: number; telemetryBaud: number; blackboxBaud: number }
 interface AuxRange { slot: number; modeId: number; channel: number; start: number; end: number; logic: number; linkedTo: number }
 interface OsdItem { name: string; raw: number; x: number; y: number; visible: boolean }
-interface CfgLayout { tabs: TabSpec[]; featureLabels: Record<string, string>; modeNames: Record<string, string>; portGroups: Record<string, { label: string; options: Record<string, number> }>; bauds: number[]; adjFunctions: string[]; ledFunctions: Array<{ code: string; label: string }>; ledOverlays: Array<{ code: string; label: string }> }
+interface CfgLayout { tabs: TabSpec[]; featureLabels: Record<string, string>; modeNames: Record<string, string>; portGroups: Record<string, { label: string; options: Record<string, number> }>; bauds: number[]; adjFunctions: string[]; ledFunctions: Array<{ code: string; label: string }>; ledOverlays: Array<{ code: string; label: string }>; osdWarnings: string[]; osdStats: string[]; timerSources: string[]; timerPrecisions: string[]; beeperLabels: Record<string, string> }
 interface VtxTableT { bands: Array<{ number: number; name: string; letter: string; factory: boolean; freqs: number[] }>; channels: number; powerValues: number[]; powerLabels: string[] }
 interface AdjRangeT { index: number; rangeChannel: number; start: number; end: number; fn: number; adjustChannel: number; center: number; scale: number }
 interface LedT { index: number; x: number; y: number; dirs: string; fn: string; overlays: string; color: number }
 type VtxRangeT = { index: number; auxChannel: number; band: number; channel: number; power: number; start: number; end: number };
-interface CfgExtra { vtxTable: VtxTableT; vtxRanges: VtxRangeT[]; adj: AdjRangeT[]; leds: LedT[]; colors: Array<{ index: number; h: number; s: number; v: number }> }
+type BeepT = { name: string; label: string; on: boolean };
+type ResT = { fn: string; index: number; pin: string };
+interface CfgExtra { vtxTable: VtxTableT; vtxRanges: VtxRangeT[]; beepers: BeepT[]; beacons: BeepT[]; resources: ResT[]; adj: AdjRangeT[]; leds: LedT[]; colors: Array<{ index: number; h: number; s: number; v: number }> }
 interface LiveSampleT { channels: number[]; activeModes: number[]; imu?: { acc: number[]; gyro: number[]; mag: number[] }; attitude?: { roll: number; pitch: number; yaw: number }; altitude?: { altitudeM: number; varioCms: number }; gps?: { fix: boolean; sats: number; lat: number; lon: number; altM: number; speedMs: number; courseDeg: number }; motors?: number[]; telemetry?: Array<{ rpm: number; invalidPct: number; tempC: number }>; battery?: { voltage: number; cellCount: number } }
 interface CfgData { values: Record<string, string>; features: { enabled: string[]; available: string[] }; activeProfile: number; ports: PortCfg[]; aux: AuxRange[]; map?: string; osd: OsdItem[]; extra?: CfgExtra; status?: Identity['status'] }
 type ApplyResult = { applied: string[]; errors: string[]; state: AppState };
@@ -62,7 +64,13 @@ interface ClaudeAnswer { text: string; cli: string[][]; proposals: Array<{ id: s
 interface Window {
     omni: {
       state(): Promise<AppState>;
-      connect(mode: string): Promise<{ result: ConnectResult; state: AppState }>;
+      connect(mode: string, viaBluetooth?: boolean): Promise<{ result: ConnectResult; state: AppState }>;
+      bleDevices(): Promise<Array<{ name: string; service: string; write: string; notify: string }>>;
+      bleData(bytes: number[]): void;
+      bleAck(id: number, err?: string): void;
+      bleDropped(): void;
+      onBleWrite(cb: (id: number, bytes: number[]) => void): void;
+      onBleClose(cb: () => void): void;
       switchMode(mode: string, discardUnsaved?: boolean): Promise<{ result: ConnectResult; state: AppState }>;
       disconnect(): Promise<AppState>;
       practiceStart(): Promise<{ ok: boolean; message?: string; result?: ConnectResult; state?: AppState }>;
@@ -106,10 +114,13 @@ interface Window {
       liveStart(): Promise<{ ok: boolean; message?: string; state: AppState }>;
       liveSample(parts?: string[]): Promise<LiveSampleT>;
       calibrateAcc(): Promise<boolean>;
-      motorStart(propsOff: boolean): Promise<{ ok: boolean; problems: string[]; battery: { voltage: number; cellCount: number }; max?: number }>;
+      motorApplyOrder(seen: number[]): Promise<ApplyResult & { same?: boolean; backup?: string; value?: string }>;
+      motorStart(propsOff: boolean, limitPct?: number): Promise<{ ok: boolean; problems: string[]; battery: { voltage: number; cellCount: number }; max?: number }>;
       motorSet(values: number[]): Promise<boolean>;
       motorStop(): Promise<void>;
       applyAdjustments(a: AdjRangeT[]): Promise<ApplyResult>;
+      applyBeeper(c: { beeper?: Record<string, boolean>; beacon?: Record<string, boolean> }): Promise<ApplyResult>;
+      applyResources(r: ResT[]): Promise<ApplyResult & { backup?: string }>;
       applyVtx(r: VtxRangeT[], power?: { values: number[]; labels: string[] }): Promise<ApplyResult>;
       applyLeds(l: LedT[]): Promise<ApplyResult>;
       vtxInfo(): Promise<string>;
@@ -309,7 +320,7 @@ function renderTopbar() {
     chip.title = good ? 'The PID profile the FC is using now.' : `The FC picks the profile from the battery when it powers up (auto_profile_cell_count). Unplug everything, plug the battery in first, then USB.`;
   }
   const sel = $<HTMLSelectElement>('mode');
-  if (on && !state.practice) sel.value = state.mode;
+  if (on && !state.practice) sel.value = state.mode === 'betaflight' && state.port === 'bluetooth' ? 'betaflight-ble' : state.mode;
   if (state.practice) {
     st.textContent = `Practice: ${state.mode === 'esc' ? 'ESC mode' : 'Betaflight'}`;
     st.className = 'status practice';
@@ -450,7 +461,7 @@ function escTab(): string {
           const differs = new Set(vals).size > 1;
           const edited = s.name in escCommon;
           const v = escCommon[s.name] ?? s.shown;
-          return `<tr class="${differs && !edited ? 'differs' : ''}${edited ? ' changed' : ''}"><td>${esc(s.label)}${s.lockReason ? ' 🔒' : ''}</td><td>${escControl(s, v, `data-common="${s.name}"`)}</td>
+          return `<tr class="${differs && !edited ? 'differs' : ''}${edited ? ' changed' : ''}"><td>${esc(s.label)}${s.lockReason ? ` 🔒${s.name === 'MOTOR_DIRECTION' && myQuad?.lockMotorDirection ? unlockBtn('escdir:1') : ''}` : ''}</td><td>${escControl(s, v, `data-common="${s.name}"`)}</td>
             <td class="muted small-text">${differs && !edited ? esc(infos.map((e, k) => `ESC ${e.index + 1}: ${e.settings.find((x) => x.name === s.name)?.text}`).join(', ')) : ''}</td></tr>`;
         })
         .join('');
@@ -920,6 +931,7 @@ function render() {
         wireParts();
         wireMyQuad();
         wireLook();
+        wireMotorWizard();
         wirePresets();
         wireFirmware();
         wireExtraTabs();
@@ -1267,8 +1279,8 @@ function adjPending(): number {
 }
 
 // ---- Motor test ----
-const mt: { active: boolean; propsOff: boolean; values: number[]; master: number; max: number; timer?: ReturnType<typeof setInterval>; msg?: { kind: 'ok' | 'warn' | 'stop'; text: string } } = {
-  active: false, propsOff: false, values: [1000, 1000, 1000, 1000], master: 1000, max: 1350,
+const mt: { active: boolean; propsOff: boolean; values: number[]; master: number; max: number; limit: number; timer?: ReturnType<typeof setInterval>; msg?: { kind: 'ok' | 'warn' | 'stop'; text: string } } = {
+  active: false, propsOff: false, values: [1000, 1000, 1000, 1000], master: 1000, max: 1350, limit: 35,
 };
 
 async function stopMotorTest(msg?: string) {
@@ -1294,12 +1306,149 @@ function motorTestCard(): string {
   return `<div class="card"><h3>Motor test</h3>
     <div class="problem stop"><b>Props off.</b> Motors will spin. Keep fingers, cables and loose things clear.</div>
     <div class="row"><label class="chk"><input type="checkbox" id="mt-props" ${mt.propsOff ? 'checked' : ''} ${mt.active ? 'disabled' : ''}> Props are off</label>
+    <label>Speed limit <select id="mt-limit" ${mt.active ? 'disabled' : ''}>${[35, 50, 75, 100].map((p) => `<option value="${p}" ${p === mt.limit ? 'selected' : ''}>${p} %${p === 35 ? ' (enough to check order and direction)' : ''}</option>`).join('')}</select></label>
     ${mt.active ? '<button id="mt-stop" class="danger">STOP ALL MOTORS</button>' : `<button id="mt-start" ${mt.propsOff ? '' : 'disabled'}>Start motor test</button>`}</div>
     <div class="mt-wrap"><div class="mt-diagram">${quadSvg()}</div>
     <div class="mt-sliders">${[0, 1, 2, 3].map(slider).join('')}
     <div class="mt-col master"><div class="small-text"><b>All</b></div><input type="range" class="mt-slider" orient="vertical" min="1000" max="${mt.max}" step="5" value="${mt.master}" id="mt-master" ${mt.active ? '' : 'disabled'}><div class="small-text" id="mt-master-val">${pct(mt.master)}%</div></div></div></div>
     <p class="muted small-text">Capped at ${pct(mt.max)} % throttle. Motors stop as soon as you press Stop, leave this tab, switch windows or unplug. Motor numbers are Betaflight's (top view, front up): 1 rear right, 2 front right, 3 rear left, 4 front left.</p>
     ${mt.msg ? `<div class="problem ${mt.msg.kind === 'ok' ? 'info' : mt.msg.kind}">${esc(mt.msg.text)}</div>` : ''}</div>`;
+}
+
+// ---- Motor order wizard (like Configurator's): spin each motor, click where it is, then check direction ----
+const CORNER_NAMES = ['Rear right', 'Front right', 'Rear left', 'Front left'];
+const WZ_SPIN = 1100;
+const wz: { step: 'idle' | 'order' | 'result' | 'dir' | 'dirdone'; i: number; seen: number[]; wrong: number[]; msg?: { kind: 'ok' | 'warn' | 'stop'; text: string } } = { step: 'idle', i: 0, seen: [], wrong: [] };
+
+function wizardSpin(motor: number | undefined) {
+  mt.values = [1000, 1000, 1000, 1000].map((v, k) => (k === motor ? WZ_SPIN : v));
+  sendMotors();
+}
+async function wizardStart(next: 'order' | 'dir') {
+  if (!mt.propsOff) {
+    wz.msg = { kind: 'stop', text: 'Tick "Props are off" in the motor test above first.' };
+    return;
+  }
+  if (!mt.active) {
+    const r = await window.omni.motorStart(true, 35);
+    if (!r.ok) {
+      wz.msg = { kind: 'stop', text: r.problems.join(' ') };
+      return;
+    }
+    mt.active = true;
+    mt.max = r.max ?? 1350;
+    if (mt.timer) clearInterval(mt.timer);
+    mt.timer = setInterval(sendMotors, 150);
+  }
+  Object.assign(wz, { step: next, i: 0, seen: [], wrong: [], msg: undefined });
+  wizardSpin(0);
+}
+function cornerSvg(clickable: boolean, spinning?: number): string {
+  const spot = [[160, 160], [160, 40], [40, 160], [40, 40]];
+  return `<svg viewBox="0 0 200 200" width="240" height="240" class="wz-quad">
+    <line x1="40" y1="40" x2="160" y2="160" class="arm"/><line x1="160" y1="40" x2="40" y2="160" class="arm"/>
+    ${spot.map(([x, y], c) => `<g ${clickable ? `data-corner="${c}" class="wz-corner"` : ''}><circle cx="${x}" cy="${y}" r="34" class="prop${spinning === c ? ' spin' : ''}"/><text x="${x}" y="${y + 6}" text-anchor="middle" class="propn">${wz.seen.includes(c) && wz.step === 'order' ? '✓' : clickable ? '?' : c + 1}</text></g>`).join('')}
+    <rect x="78" y="72" width="44" height="56" rx="6" class="body"/><path d="M100 50 L112 74 L88 74 Z" class="nose"/></svg>`;
+}
+function motorWizardCard(): string {
+  if (state.mode !== 'betaflight' || !cfg.data) return '';
+  const order = cfg.edits.motor_output_reordering ?? cfg.data.values.motor_output_reordering ?? '';
+  const locked = cfg.meta.motor_output_reordering?.locked || !!myQuad?.protectedSettings.includes('motor_output_reordering');
+  const propsOut = (cfg.data.values.yaw_motors_reversed ?? 'OFF').toUpperCase() === 'ON';
+  const msg = wz.msg ? `<div class="problem ${wz.msg.kind === 'ok' ? 'info' : wz.msg.kind}">${esc(wz.msg.text)}</div>` : '';
+  if ((wz.step === 'order' || wz.step === 'dir') && !mt.active) Object.assign(wz, { step: 'idle', i: 0, seen: [], wrong: [], msg: { kind: 'warn', text: 'Wizard stopped because the motor test stopped. Start it again when ready.' } });
+  let body = '';
+  if (wz.step === 'idle') {
+    body = `<p>Finds which motor is which, like Configurator's motor reorder wizard. Each motor spins slowly in turn and you click where it is. Then it can check each motor spins the right way.</p>
+      <p class="muted small-text">Motor order now: <code>${esc(order || 'default')}</code>. Props off, battery in, live view on (above).</p>
+      ${locked ? `<div class="problem">Motor order is locked in your My quad profile. ${unlockBtn('set:motor_output_reordering')}</div>` : ''}
+      <div class="row"><button id="wz-order" ${locked || !liveOn ? 'disabled' : ''}>Find motor order</button>
+      <button id="wz-dir" ${!liveOn ? 'disabled' : ''}>Check spin direction</button></div>`;
+  } else if (wz.step === 'order') {
+    body = `<p><b>Motor ${wz.i + 1} of 4 is spinning.</b> Click the corner that's spinning (top view, front up).</p>
+      <div class="wz-wrap">${cornerSvg(true)}</div>
+      <div class="row"><button id="wz-cancel" class="danger">Stop</button></div>`;
+  } else if (wz.step === 'result') {
+    const same = wz.seen.every((c, i) => c === i);
+    body = same
+      ? `<div class="ok">Motor order is already right. Nothing to change.</div><div class="row"><button id="wz-done">Done</button><button id="wz-dir">Check spin direction</button></div>`
+      : `<p>You saw: ${wz.seen.map((c, i) => `motor ${i + 1} at ${CORNER_NAMES[c].toLowerCase()}`).join(', ')}.</p>
+        <p>The app will set <code>motor_output_reordering</code> so motor 1 is rear right, 2 front right, 3 rear left and 4 front left. A full backup is taken first. Then <b>Save</b> (the FC reboots) and run <b>Check spin direction</b>.</p>
+        <div class="row"><button id="wz-apply" class="primary">Apply new order</button><button id="wz-done">Cancel</button></div>`;
+  } else if (wz.step === 'dir') {
+    const want = (c: number) => ((c === 0 || c === 3) !== propsOut ? 'clockwise ↻' : 'counter-clockwise ↺');
+    body = `<p><b>${CORNER_NAMES[wz.i]} motor is spinning.</b> Seen from above it should turn <b>${want(wz.i)}</b> (${propsOut ? 'props out' : 'props in'}, from <code>yaw_motors_reversed</code>).</p>
+      <div class="wz-wrap">${cornerSvg(false, wz.i)}</div>
+      <div class="row"><button id="wz-right">Spins the right way</button><button id="wz-wrong">Spins the wrong way</button><button id="wz-cancel" class="danger">Stop</button></div>
+      <p class="muted small-text">Tip: hold a strip of paper or tape gently against the bell, or watch the bell's markings.</p>`;
+  } else {
+    body = wz.wrong.length
+      ? `<div class="problem">Wrong way: ${wz.wrong.map((c) => CORNER_NAMES[c].toLowerCase()).join(', ')}. Reverse ${wz.wrong.length === 1 ? 'that motor' : 'those motors'} on the <a href="#" data-go="esc">ESC</a> tab (Motor direction, per ESC), or swap two of its three motor wires. ${wz.wrong.length === 4 ? 'All four wrong usually means props-out: set yaw_motors_reversed ON on the Motors settings instead.' : ''}</div>`
+      : '<div class="ok">All four motors spin the right way.</div>';
+    body += '<div class="row"><button id="wz-done">Done</button></div>';
+  }
+  return `<div class="card"><h3>Motor order and direction wizard</h3>${body}${msg}</div>`;
+}
+function wireMotorWizard() {
+  const go = async (next: 'order' | 'dir') => {
+    if (!confirm(`${next === 'order' ? 'Find motor order' : 'Check spin direction'}?\n\nProps OFF. Each motor spins slowly (10 %) in turn.`)) return;
+    await wizardStart(next);
+    render();
+  };
+  document.getElementById('wz-order')?.addEventListener('click', () => void go('order'));
+  document.getElementById('wz-dir')?.addEventListener('click', () => void go('dir'));
+  document.querySelectorAll<SVGGElement>('[data-corner]').forEach((g) => g.addEventListener('click', () => {
+    const c = Number(g.dataset.corner);
+    if (wz.step !== 'order') return;
+    if (wz.seen.includes(c)) {
+      wz.msg = { kind: 'warn', text: `${CORNER_NAMES[c]} was already picked for another motor. Pick the corner that's spinning now.` };
+      render();
+      return;
+    }
+    wz.seen.push(c);
+    wz.msg = undefined;
+    wz.i++;
+    if (wz.i < 4) wizardSpin(wz.i);
+    else {
+      wizardSpin(undefined);
+      void stopMotorTest();
+      wz.step = 'result';
+    }
+    render();
+  }));
+  const dirNext = (ok: boolean) => {
+    if (!ok) wz.wrong.push(wz.i);
+    wz.i++;
+    if (wz.i < 4) wizardSpin(wz.i);
+    else {
+      wizardSpin(undefined);
+      void stopMotorTest();
+      wz.step = 'dirdone';
+    }
+    render();
+  };
+  document.getElementById('wz-right')?.addEventListener('click', () => dirNext(true));
+  document.getElementById('wz-wrong')?.addEventListener('click', () => dirNext(false));
+  document.getElementById('wz-cancel')?.addEventListener('click', async () => {
+    await stopMotorTest('Wizard stopped.');
+    Object.assign(wz, { step: 'idle', i: 0, seen: [], wrong: [] });
+    render();
+  });
+  document.getElementById('wz-done')?.addEventListener('click', () => {
+    Object.assign(wz, { step: 'idle', i: 0, seen: [], wrong: [], msg: undefined });
+    render();
+  });
+  document.getElementById('wz-apply')?.addEventListener('click', async () => {
+    const r = await window.omni.motorApplyOrder(wz.seen);
+    if (r.errors.length) wz.msg = { kind: 'stop', text: r.errors.join(' ') };
+    else {
+      wz.msg = { kind: 'ok', text: r.same ? 'Motor order was already right.' : `Motor order set to ${r.value} (backup: ${r.backup}). Press Save (the FC reboots), then run Check spin direction.` };
+      wz.step = 'idle';
+      state = r.state;
+      cfg.data = undefined;
+    }
+    render();
+  });
 }
 
 function sendMotors() {
@@ -1378,6 +1527,46 @@ function wireExtraTabs() {
     if (last) Object.assign(last, { x: 0, y: 0, dirs: '', fn: 'C', overlays: '', color: 0 });
     render();
   });
+  // Beeper, resources, OSD bitmasks and timers
+  document.querySelectorAll<HTMLInputElement>('[data-beep]').forEach((el) => el.addEventListener('change', () => {
+    const cmd = el.dataset.beep as 'beeper' | 'beacon';
+    cfg.beep ??= { beeper: {}, beacon: {} };
+    const was = (cmd === 'beeper' ? cfg.data!.extra!.beepers : cfg.data!.extra!.beacons).find((b) => b.name === el.value)?.on;
+    if (el.checked === was) delete cfg.beep[cmd][el.value];
+    else cfg.beep[cmd][el.value] = el.checked;
+    cfg.msg = undefined;
+    render();
+  }));
+  document.querySelectorAll<HTMLInputElement>('[data-bit]').forEach((el) => el.addEventListener('change', () => {
+    const n = el.dataset.bit!;
+    const m = Number(cfg.edits[n] ?? cfg.data!.values[n] ?? 0) >>> 0;
+    const bit = 1 << Number(el.value);
+    cfg.edits[n] = String((el.checked ? m | bit : m & ~bit) >>> 0);
+    cfg.msg = undefined;
+    render();
+  }));
+  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-tim]').forEach((el) => el.addEventListener('change', () => {
+    const n = el.dataset.tim!;
+    const raw = Number(cfg.edits[n] ?? cfg.data!.values[n] ?? 0);
+    const t: Record<string, number> = { source: raw & 0x0f, precision: (raw >> 4) & 0x0f, alarm: (raw >> 8) & 0xff };
+    t[el.dataset.k!] = Math.max(0, Math.min(el.dataset.k === 'alarm' ? 255 : 15, Math.round(Number(el.value) || 0)));
+    cfg.edits[n] = String((t.source & 0x0f) | ((t.precision & 0x0f) << 4) | ((t.alarm & 0xff) << 8));
+    cfg.msg = undefined;
+    render();
+  }));
+  document.querySelectorAll<HTMLInputElement>('[data-res]').forEach((el) => el.addEventListener('change', () => {
+    (cfg.res ??= {})[el.dataset.res!] = el.value.trim().toUpperCase();
+    render();
+  }));
+  document.getElementById('res-undo')?.addEventListener('click', () => { cfg.res = undefined; render(); });
+  document.getElementById('res-apply')?.addEventListener('click', async () => {
+    const rs = cfg.data!.extra!.resources;
+    const edits = Object.entries(cfg.res ?? {}).map(([k, pin]) => { const [fn, i] = k.split(' '); return { fn, index: Number(i), pin }; }).filter((e) => rs.find((r) => r.fn === e.fn && r.index === e.index)?.pin !== e.pin);
+    if (!confirm(`Change ${edits.length} pin${edits.length === 1 ? '' : 's'}?\n\n${edits.map((e) => `${e.fn} ${e.index} -> ${e.pin}`).join('\n')}\n\nA full backup is taken first. Props off. Check everything works before you Save.`)) return;
+    const r = await window.omni.applyResources(edits);
+    if (!r.errors.length) cfg.res = undefined;
+    await afterApply(r);
+  });
   // VTX switch rules and power levels
   document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-vtxr]').forEach((el) => el.addEventListener('change', () => {
     const r = vtxRangesNow().find((x) => x.index === Number(el.dataset.vtxr))!;
@@ -1446,12 +1635,14 @@ function wireExtraTabs() {
     await afterApply(r);
   });
   // Motor test
+  document.getElementById('mt-limit')?.addEventListener('change', (e) => { mt.limit = Number((e.target as HTMLSelectElement).value) || 35; render(); });
   document.getElementById('mt-props')?.addEventListener('change', (e) => { mt.propsOff = (e.target as HTMLInputElement).checked; mt.msg = undefined; render(); });
   document.getElementById('mt-start')?.addEventListener('click', async () => {
     if (!mt.propsOff) return;
     if (!confirm('Start the motor test?\n\nProps OFF. Motors will spin when you move a slider.')) return;
+    if (mt.limit > 35 && !confirm(`Speed limit ${mt.limit} %?\n\nAbove 35 % motors get loud and hot quickly, and the quad can move if anything touches a motor. Hold or strap the quad down, keep it short, and keep props off.`)) return;
     try {
-      const r = await window.omni.motorStart(true);
+      const r = await window.omni.motorStart(true, mt.limit);
       if (!r.ok) {
         mt.msg = { kind: 'stop', text: r.problems.join(' ') };
       } else {
@@ -1514,7 +1705,7 @@ function tuneInput(name: string): string {
   const changed = tune.edits[name] !== undefined && tune.edits[name] !== cur ? ' changed' : '';
   const title = esc(`${name}${m.min !== undefined ? ` (${m.min}–${m.max})` : ''}${dis ? ` · ${dis}` : ''}`);
   if (cur === undefined) return `<span class="muted" title="${title}">–</span>`;
-  const lock = m.locked ? ' 🔒' : '';
+  const lock = m.locked ? ` 🔒${unlockBtn(`set:${name}`)}` : '';
   if (m.options) {
     return `<select class="tune${changed}" data-tune="${esc(name)}" title="${title}" ${dis ? 'disabled' : ''}>${m.options.map((o) => `<option ${o === val.toUpperCase() ? 'selected' : ''}>${o}</option>`).join('')}</select>${lock}`;
   }
@@ -1798,6 +1989,8 @@ const cfg: {
   ledSel?: number;
   adj?: AdjRangeT[];
   vtxR?: VtxRangeT[];
+  beep?: { beeper: Record<string, boolean>; beacon: Record<string, boolean> };
+  res?: Record<string, string>;
   vtxPow?: { values: number[]; labels: string[] };
   vtxInfo?: string;
 } = { meta: {}, edits: {}, feat: {} };
@@ -1818,6 +2011,8 @@ async function cfgLoad(fresh = false) {
     cfg.adj = undefined;
     cfg.vtxR = undefined;
     cfg.vtxPow = undefined;
+    cfg.beep = undefined;
+    cfg.res = undefined;
   }
 }
 
@@ -1835,7 +2030,7 @@ function cfgInput(name: string): string {
   let dis = '';
   if (m?.locked) dis = 'Locked by your rules';
   const title = esc(`${name}${m?.min !== undefined ? ` (${m.min}–${m.max})` : ''}${dis ? ` · ${dis}` : ''}`);
-  const lock = m?.locked ? ' 🔒' : '';
+  const lock = m?.locked ? ` 🔒${unlockBtn(`set:${name}`)}` : '';
   if (m?.options) return `<select class="tune${changed}" data-cfg="${esc(name)}" title="${title}" ${dis ? 'disabled' : ''}>${m.options.map((o) => `<option ${o.toUpperCase() === val.toUpperCase() ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>${lock}`;
   if (m?.string) return `<input type="text" class="tune${changed}" data-cfg="${esc(name)}" value="${esc(val === '-' ? '' : val)}" maxlength="${m.string.max}" title="${title}" ${dis ? 'disabled' : ''}>${lock}`;
   if (m?.array) return `<input type="text" class="tune num${changed}" data-cfg="${esc(name)}" value="${esc(val)}" title="${title} · ${m.array} numbers, comma separated" ${dis ? 'disabled' : ''}>${lock}`;
@@ -1868,18 +2063,67 @@ async function settingsTab(id: string): Promise<string> {
       <table class="kv tunekv">${sec.fields.map((f) => `<tr><td>${esc(f.label)}${f.help ? `<div class="muted small-text">${esc(f.help)}</div>` : ''}</td><td>${cfgInput(f.name)}</td><td class="muted small-text">${esc(f.name)}</td></tr>`).join('')}</table></div>`)
     .join('');
   let extra = '';
-  if (id === 'configuration') extra = featuresCard();
+  if (id === 'configuration') extra = featuresCard() + beeperCard() + resourceCard();
   if (id === 'receiver') extra = mapCard();
   if (id === 'power') extra = powerLive();
   if (id === 'blackbox') extra = sdCard();
-  if (id === 'osdsettings') extra = osdCard();
+  if (id === 'osdsettings') extra = osdCard() + osdExtrasCard();
   if (id === 'vtx') extra = vtxCard();
   if (id === 'gps') extra = liveCard('gps');
   if (id === 'ledstrip') extra = ledCard();
-  if (id === 'motors') extra = liveCard('motors') + motorTestCard();
-  const pending = Object.entries(cfg.edits).filter(([k, v]) => cfg.data!.values[k] !== v).length + Object.keys(cfg.feat).length + (cfg.map && cfg.map !== cfg.data!.map ? 1 : 0) + osdPending() + ledPending() + vtxPending();
+  if (id === 'motors') extra = liveCard('motors') + motorTestCard() + motorWizardCard();
+  const pending = Object.entries(cfg.edits).filter(([k, v]) => cfg.data!.values[k] !== v).length + Object.keys(cfg.feat).length + (cfg.map && cfg.map !== cfg.data!.map ? 1 : 0) + osdPending() + ledPending() + vtxPending() + beepPending();
   const first = id === 'power' || id === 'osdsettings' || id === 'vtx' || id === 'gps';
   return `<h2>${esc(spec.title)}</h2>${spec.intro ? `<div class="problem info">${esc(spec.intro)}</div>` : ''}${id === 'receiver' ? liveCard('receiver') : ''}${first ? extra + sections : sections + extra}${saveBar(pending, 'cfg-apply')}`;
+}
+
+// ---- Beeper, resources, OSD warnings/stats/timers ----
+function beepPending(): number {
+  return cfg.beep ? Object.keys(cfg.beep.beeper).length + Object.keys(cfg.beep.beacon).length : 0;
+}
+function beeperCard(): string {
+  const x = cfg.data!.extra;
+  if (!x?.beepers?.length) return '';
+  const list = (cmd: 'beeper' | 'beacon', items: BeepT[]) => items.map((b) => {
+    const ch = cfg.beep?.[cmd][b.name];
+    const on = ch ?? b.on;
+    return `<label class="${ch !== undefined ? 'changed' : ''}"><input type="checkbox" data-beep="${cmd}" value="${esc(b.name)}" ${on ? 'checked' : ''}> ${esc(b.label)} <span class="muted small-text">${esc(b.name)}</span></label>`;
+  }).join('');
+  return `<div class="card"><h3>Beeper</h3><p class="muted small-text">When the buzzer beeps, like Configurator's Beeper configuration. Ticked = beeps.</p>
+    <div class="features">${list('beeper', x.beepers)}</div>
+    ${x.beacons?.length ? `<h4>DShot beacon (motors beep)</h4><p class="muted small-text">Used to find a lost quad. Motors beep when these happen.</p><div class="features">${list('beacon', x.beacons)}</div>` : ''}</div>`;
+}
+function resourceCard(): string {
+  const rs = cfg.data!.extra?.resources ?? [];
+  if (!rs.length) return '';
+  const key = (r: ResT) => `${r.fn} ${r.index}`;
+  const changed = Object.entries(cfg.res ?? {}).filter(([k, v]) => rs.find((r) => key(r) === k)?.pin !== v.toUpperCase()).length;
+  return `<div class="card"><details ${cfg.res ? 'open' : ''}><summary><h3 style="display:inline-flex">Resource remap (advanced)</h3> <span class="muted small-text">which pad each function uses</span></summary>
+    <div class="problem">Only change these if you know the pad: a wrong pin can stop motors or the receiver working. A full backup is taken before anything is sent, and nothing is kept until you Save.</div>
+    <table class="kv small-text res-table"><tr><th>Function</th><th>#</th><th>Pin</th></tr>
+    ${rs.map((r) => { const v = cfg.res?.[key(r)] ?? r.pin; return `<tr${v.toUpperCase() !== r.pin ? ' class="changed"' : ''}><td>${esc(r.fn)}</td><td>${r.index}</td><td><input class="num" style="width:80px" maxlength="4" value="${esc(v)}" data-res="${esc(key(r))}"></td></tr>`; }).join('')}</table>
+    <div class="row"><button id="res-apply" ${changed ? '' : 'disabled'}>Apply ${changed || ''} pin change${changed === 1 ? '' : 's'}</button><button id="res-undo" ${changed ? '' : 'disabled'}>Undo pin edits</button></div></details></div>`;
+}
+function osdExtrasCard(): string {
+  const L = cfg.layout!;
+  const v = (n: string) => Number(cfg.edits[n] ?? cfg.data!.values[n] ?? NaN);
+  const chg = (n: string) => (cfg.edits[n] !== undefined && cfg.edits[n] !== cfg.data!.values[n] ? ' changed' : '');
+  const bits = (n: string, labels: string[]) => {
+    const m = v(n);
+    if (Number.isNaN(m)) return '<p class="muted">Not on this firmware.</p>';
+    return `<div class="features${chg(n)}">${labels.map((l, i) => `<label><input type="checkbox" data-bit="${n}" value="${i}" ${(m >>> i) & 1 ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</div>`;
+  };
+  const timer = (n: string, label: string) => {
+    const raw = v(n);
+    if (Number.isNaN(raw)) return '';
+    const t = { source: raw & 0x0f, precision: (raw >> 4) & 0x0f, alarm: (raw >> 8) & 0xff };
+    const sel = (k: string, opts: string[], cur: number) => `<select data-tim="${n}" data-k="${k}">${opts.map((o, i) => `<option value="${i}" ${i === cur ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+    return `<tr class="${chg(n).trim()}"><td>${label}</td><td>${sel('source', L.timerSources, t.source)}</td><td>${sel('precision', L.timerPrecisions, t.precision)}</td>
+      <td>alarm at <input type="number" class="num" style="width:70px" min="0" max="255" value="${t.alarm}" data-tim="${n}" data-k="alarm"> min (0 = none)</td></tr>`;
+  };
+  return `<div class="card"><h3>Warnings</h3><p class="muted small-text">Which warnings the OSD may show (the Warnings element must be on screen).</p>${bits('osd_warn_bitmask', L.osdWarnings)}</div>
+    <div class="card"><h3>Statistics after landing</h3><p class="muted small-text">What the stats screen shows after you disarm.</p>${bits('osd_stat_bitmask', L.osdStats)}</div>
+    <div class="card"><h3>Timers</h3><table class="kv">${timer('osd_tim1', 'Timer 1')}${timer('osd_tim2', 'Timer 2')}</table></div>`;
 }
 
 function featuresCard(): string {
@@ -2101,7 +2345,7 @@ async function modesTab(): Promise<string> {
       const locked = lockedAux(a.channel) && (cfg.data!.aux.find((x) => x.slot === a.slot)?.channel ?? -1) === a.channel;
       const orig = cfg.data!.aux.find((x) => x.slot === a.slot)!;
       const ch = JSON.stringify(orig) !== JSON.stringify(a) ? ' class="changed"' : '';
-      return `<tr${ch} data-mode="${a.modeId}"><td>${modeSel(a, locked)}${locked ? ' 🔒' : ''}</td><td>${chan(a, locked)}</td>
+      return `<tr${ch} data-mode="${a.modeId}"><td>${modeSel(a, locked)}${locked ? ` 🔒${unlockBtn(`aux:${a.channel}`)}` : ''}</td><td>${chan(a, locked)}</td>
         <td class="nowrap"><input type="number" class="num tune" step="25" min="900" max="2100" data-aux="start" data-slot="${a.slot}" value="${a.start}" ${locked ? 'disabled' : ''}> –
         <input type="number" class="num tune" step="25" min="900" max="2100" data-aux="end" data-slot="${a.slot}" value="${a.end}" ${locked ? 'disabled' : ''}></td>
         <td><div class="rangebar"><span style="left:${((a.start - 900) / 1200) * 100}%;width:${((a.end - a.start) / 1200) * 100}%"></span><i data-ch="${a.channel}" hidden></i></div></td>
@@ -2160,6 +2404,8 @@ function wireCfg() {
     cfg.adj = undefined;
     cfg.vtxR = undefined;
     cfg.vtxPow = undefined;
+    cfg.beep = undefined;
+    cfg.res = undefined;
     cfg.msg = undefined;
     render();
   });
@@ -2195,6 +2441,10 @@ function wireCfg() {
     if ((!r || !r.errors.length) && ledPending()) {
       const l = await window.omni.applyLeds(cfg.leds!);
       r = r ? { ...l, applied: [...r.applied, ...l.applied] } : l;
+    }
+    if ((!r || !r.errors.length) && beepPending()) {
+      const b = await window.omni.applyBeeper(cfg.beep!);
+      r = r ? { ...b, applied: [...r.applied, ...b.applied] } : b;
     }
     if ((!r || !r.errors.length) && vtxPending()) {
       const pw = vtxPowChanged() ? cfg.vtxPow : undefined;
@@ -3551,6 +3801,82 @@ async function runCli(line: string) {
   render();
 }
 
+// ---- Bluetooth (BLE): the screen holds the GATT link and passes bytes to the main process ----
+type BleChar = { writeValueWithoutResponse?(v: BufferSource): Promise<void>; writeValueWithResponse?(v: BufferSource): Promise<void>; writeValue(v: BufferSource): Promise<void>; startNotifications(): Promise<unknown>; addEventListener(t: string, cb: (e: Event) => void): void; value?: DataView; properties: { writeWithoutResponse: boolean } };
+const bleLink: { device?: { name?: string; gatt?: { connected: boolean; connect(): Promise<unknown>; disconnect(): void }; addEventListener(t: string, cb: () => void): void }; write?: BleChar; wired?: boolean } = {};
+
+async function bleOpen(): Promise<{ ok: boolean; message: string }> {
+  const nav = navigator as unknown as { bluetooth?: { requestDevice(o: unknown): Promise<NonNullable<typeof bleLink.device>> } };
+  if (!nav.bluetooth) return { ok: false, message: "This PC's Bluetooth isn't available to the app. Turn Bluetooth on in Windows settings and try again." };
+  const known = await window.omni.bleDevices();
+  if (!bleLink.wired) {
+    bleLink.wired = true;
+    window.omni.onBleWrite(async (id, bytes) => {
+      try {
+        const c = bleLink.write;
+        if (!c) throw new Error('Bluetooth link is closed.');
+        const v = Uint8Array.from(bytes);
+        if (c.properties.writeWithoutResponse && c.writeValueWithoutResponse) await c.writeValueWithoutResponse(v);
+        else if (c.writeValueWithResponse) await c.writeValueWithResponse(v);
+        else await c.writeValue(v);
+        window.omni.bleAck(id);
+      } catch (e) {
+        window.omni.bleAck(id, String((e as Error)?.message ?? e));
+      }
+    });
+    window.omni.onBleClose(() => bleClose());
+  }
+  try {
+    const device = await nav.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: known.map((k) => k.service) });
+    const r = await bleAttach(device, known);
+    if (!r.ok) device.gatt?.disconnect();
+    else {
+      bleLink.device = device;
+      // The FC reboots after Save: try to get the link back for the reconnect.
+      device.addEventListener('gattserverdisconnected', () => {
+        bleLink.write = undefined;
+        if (bleLink.device !== device) return;
+        void (async () => {
+          for (let i = 0; i < 8 && bleLink.device === device; i++) {
+            await new Promise((res) => setTimeout(res, 1000));
+            if ((await bleAttach(device, known).catch(() => ({ ok: false }))).ok) return;
+          }
+          window.omni.bleDropped();
+        })();
+      });
+    }
+    return r;
+  } catch (e) {
+    const m = String((e as Error)?.message ?? e);
+    return { ok: false, message: /cancel|not found|no device/i.test(m) ? 'No flight controller found over Bluetooth. Plug the battery in (the Bluetooth module needs power), close the SpeedyBee app on your phone, keep the PC within a few metres, and try again.' : `Bluetooth: ${m}` };
+  }
+}
+async function bleAttach(device: NonNullable<typeof bleLink.device>, known: Array<{ name: string; service: string; write: string; notify: string }>): Promise<{ ok: boolean; message: string }> {
+  const server = (await device.gatt!.connect()) as { getPrimaryService(u: string): Promise<{ getCharacteristic(u: string): Promise<BleChar> }> };
+  let found: (typeof known)[number] | undefined;
+  let svc: Awaited<ReturnType<typeof server.getPrimaryService>> | undefined;
+  for (const k of known) {
+    svc = await server.getPrimaryService(k.service).catch(() => undefined);
+    if (svc) { found = k; break; }
+  }
+  if (!found || !svc) return { ok: false, message: `Found "${device.name ?? 'a device'}" but it doesn't offer a Bluetooth serial link the app knows.` };
+  const write = await svc.getCharacteristic(found.write);
+  const notify = found.notify === found.write ? write : await svc.getCharacteristic(found.notify);
+  notify.addEventListener('characteristicvaluechanged', (e) => {
+    const v = (e.target as unknown as BleChar).value;
+    if (v) window.omni.bleData(Array.from(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
+  });
+  await notify.startNotifications();
+  bleLink.write = write;
+  return { ok: true, message: `Bluetooth: ${device.name ?? found.name}` };
+}
+function bleClose() {
+  const d = bleLink.device;
+  bleLink.device = undefined;
+  bleLink.write = undefined;
+  try { d?.gatt?.disconnect(); } catch { /* already gone */ }
+}
+
 async function onConnectClick() {
   profileSeen = undefined;
   busy = true;
@@ -3564,6 +3890,7 @@ async function onConnectClick() {
       if (state.unsaved && !confirm('You have unsaved changes. Disconnecting reboots the FC and throws them away. Continue?')) return;
       state = await window.omni.disconnect();
       lastResult = undefined;
+      bleClose();
     } else if ($<HTMLSelectElement>('mode').value === 'radio') {
       activeTab = 'radio';
       if (radioUi.st.connected) {
@@ -3577,6 +3904,17 @@ async function onConnectClick() {
         lastResult = r.result;
         state = r.state!;
         activeTab = 'setup';
+      }
+    } else if ($<HTMLSelectElement>('mode').value === 'betaflight-ble') {
+      const opened = await bleOpen();
+      if (!opened.ok) {
+        lastResult = { ok: false, reason: 'no-answer', message: opened.message } as ConnectResult;
+      } else {
+        const r = await window.omni.connect('betaflight', true);
+        lastResult = r.result;
+        state = r.state;
+        if (state.mode === 'disconnected') bleClose();
+        else activeTab = 'setup';
       }
     } else {
       const mode = $<HTMLSelectElement>('mode').value;
@@ -3594,6 +3932,12 @@ async function onConnectClick() {
 
 async function onModeChange() {
   const sel = $<HTMLSelectElement>('mode');
+  const viaBle = state.port === 'bluetooth';
+  if (state.mode !== 'disconnected' && !state.practice && (sel.value === 'betaflight-ble') !== viaBle && (sel.value === 'betaflight' || sel.value === 'betaflight-ble' || viaBle)) {
+    alert(viaBle ? 'Connected over Bluetooth. Disconnect first to use USB or ESC mode (ESC mode needs USB).' : 'Disconnect first, then pick Bluetooth and Connect.');
+    sel.value = viaBle ? 'betaflight-ble' : state.mode;
+    return;
+  }
   if (sel.value === 'practice' && state.mode !== 'disconnected') {
     if (!state.practice) alert('Disconnect your quad first, then pick Practice and click Connect.');
     sel.value = state.practice ? 'practice' : state.mode;
@@ -3641,6 +3985,35 @@ async function onModeChange() {
   }
 }
 
+/** Personal locks (My quad) can be lifted where they show, after a warning. */
+function unlockBtn(key: string): string {
+  return myQuad ? ` <button class="small unlock" data-unlock="${esc(key)}" title="Remove this lock from your My quad profile">Unlock</button>` : '';
+}
+async function unlockFromProfile(key: string) {
+  if (!myQuad) return;
+  const [kind, what] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+  const p: QuadProfileR = JSON.parse(JSON.stringify(myQuad));
+  let text = '';
+  if (kind === 'set') {
+    p.protectedSettings = p.protectedSettings.filter((n) => n !== what);
+    text = `${what} was locked in your My quad profile so it wouldn't be changed by mistake.`;
+  } else if (kind === 'aux') {
+    const a = p.protectedAux.find((x) => x.channel === Number(what));
+    p.protectedAux = p.protectedAux.filter((x) => x.channel !== Number(what));
+    text = `AUX${Number(what) + 1}${a ? ` (${a.label})` : ''} was locked in your My quad profile so its modes wouldn't be changed by mistake.`;
+  } else if (kind === 'escdir') {
+    p.lockMotorDirection = false;
+    text = 'Motor direction was locked in your My quad profile. A wrong direction makes the quad flip on takeoff.';
+  } else return;
+  if (!confirm(`Unlock it?\n\n${text}\n\nAfter unlocking you can edit it here. Changes still need Apply/Write and your confirm, and you can lock it again on Home > My quad.`)) return;
+  myQuad = await window.omni.profileSave(p);
+  mq.draft = undefined;
+  if (kind === 'set') delete cfg.meta[what];
+  tune.layout = undefined;
+  if (kind === 'escdir') escMsg = { kind: 'ok', text: 'Motor direction unlocked. Press Read settings to edit it.' } as typeof escMsg;
+  render();
+}
+
 function lookCard(): string {
   const cur = document.body.dataset.theme ?? 'dark';
   return `<div class="card"><h3>Look</h3><div class="theme-pick">${THEMES.map(([id, l]) => `<button class="${id === cur ? 'on' : ''}" data-theme-pick="${id}">${l}</button>`).join('')}</div>
@@ -3656,6 +4029,10 @@ function wireLook() {
 
 async function init() {
   applyTheme();
+  document.addEventListener('click', (ev) => {
+    const b = (ev.target as HTMLElement | null)?.closest?.('[data-unlock]') as HTMLElement | null;
+    if (b) void unlockFromProfile(b.dataset.unlock!);
+  });
   myQuad = (await window.omni.profileGet().catch(() => undefined))?.profile;
   window.omni.onCatalogUpdated(() => {
     pa.status = undefined;

@@ -11,7 +11,7 @@ export class CliSession {
   private busy = false;
   inCli = false;
 
-  constructor(private transport: Transport, private timeoutMs = 3000) {
+  constructor(private transport: Transport, private timeoutMs = 3000 * (transport.slowFactor ?? 1)) {
     this.rx = new Receiver(transport);
   }
 
@@ -35,6 +35,7 @@ export class CliSession {
    * Policy checks happen in the caller (ConnectionManager); this class only talks to the FC.
    */
   async run(command: string, timeoutMs = this.timeoutMs): Promise<string> {
+    if (this.transport.slowFactor && timeoutMs !== this.timeoutMs) timeoutMs *= this.transport.slowFactor;
     if (!this.inCli) throw new Error('Not in CLI mode');
     if (this.busy) throw new Error('Another CLI command is still running');
     this.busy = true;

@@ -18,11 +18,13 @@ import { ALL_TAB_SETTINGS, FEATURE_LABELS, TAB_SPECS } from '../core/tabs';
 import { BAUDS, MODE_NAMES, PORT_GROUPS, checkAuxEdits, checkPorts, decodeOsdPos, encodeOsdPos, parseAux, parseSerial, serialLine, AuxRange, SerialPortCfg } from '../core/portsmodes';
 import { PID_COLUMNS, PID_TABLE, SECTIONS, TUNING_SETTINGS, isLocked, optionsFor, propFilterSuggestion } from '../core/tuning';
 import { listPorts, openPort } from './serial';
+import { BLE_DEVICES, BLE_PATH, BleBridge, looksLikeFcBle } from '../core/ble';
 import { Store } from './store';
 import { ClaudePanel, AskInput } from './claude-panel';
 import { EscFirmwareService } from './esc-flash';
+import { BEEPER_LABELS, OSD_STATS, OSD_WARNINGS, ResourceLine, TIMER_PRECISIONS, TIMER_SOURCES, beeperLines, beeperStates, checkResourceEdits, parseResource } from '../core/extras';
 import { ADJ_FUNCTIONS, AdjRange, LED_FUNCTIONS, LED_OVERLAYS, Led, VtxRange, checkAdjEdits, checkLedEdits, checkVtxEdits, checkVtxPowerEdits, parseAdjRange, parseColor, parseLed, parseVtxRange, parseVtxTable } from '../core/extratabs';
-import { MOTOR_TEST_MAX, MOTOR_TEST_WATCHDOG_MS, motorTestProblems } from '../core/motortest';
+import { MOTOR_TEST_WATCHDOG_MS, limitToMax, motorTestProblems, parseOrder, remapMotorOrder } from '../core/motortest';
 import { FirmwareService } from './firmware-flash';
 import { buildBugReport, bugReportFileName } from '../core/bugreport';
 import { PRESETS_BASE, Preset, PresetIndexEntry, checkPresetLines, defaultChoices, ownPresetText, parsePreset, presetLines } from '../core/presets';
@@ -65,10 +67,34 @@ const journal = async (kind: Parameters<Store['addJournal']>[0]['kind'], text: s
   await store.addJournal({ kind, text, file }).catch(() => undefined);
 };
 
+/** Bluetooth: the screen holds the GATT link; this bridge is what the connection code talks to. */
+let ble: BleBridge | undefined;
+let bleWriteSeq = 0;
+const bleAcks = new Map<number, (err?: string) => void>();
+function newBleBridge(): BleBridge {
+  ble?.dropped();
+  ble = new BleBridge(
+    (bytes) =>
+      new Promise<void>((resolve, reject) => {
+        if (!win) return reject(new Error('No window.'));
+        const id = ++bleWriteSeq;
+        const t = setTimeout(() => { bleAcks.delete(id); reject(new Error('Bluetooth write timed out.')); }, 3000);
+        bleAcks.set(id, (err) => { clearTimeout(t); if (err) reject(new Error(err)); else resolve(); });
+        win.webContents.send('ble:write', id, Array.from(bytes));
+      }),
+    async () => { win?.webContents.send('ble:close'); },
+  );
+  return ble;
+}
+ipcMain.on('ble:data', (_e, bytes: number[]) => ble?.push(Uint8Array.from(bytes)));
+ipcMain.on('ble:ack', (_e, id: number, err?: string) => bleAcks.get(id)?.(err));
+ipcMain.on('ble:dropped', () => { ble?.dropped(); });
+ipcMain.handle('ble:devices', () => BLE_DEVICES);
+
 const realConn = new ConnectionManager({
   onSnapshot: (part) => store.mergeSnapshot(part as Partial<PracticeSnapshot>),
   listPorts,
-  openPort,
+  openPort: async (p) => (p === BLE_PATH ? newBleBridge() : openPort(p)),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   now: () => new Date(),
   saveBackup: async (name, contents) => {
@@ -142,6 +168,20 @@ function createWindow() {
     },
   });
   win.setMenuBarVisibility(false);
+  // Web Bluetooth: Electron has no device chooser, so pick the first flight controller found (10 s scan).
+  let bleScan: { cb: (id: string) => void; timer: ReturnType<typeof setTimeout> } | undefined;
+  win.webContents.on('select-bluetooth-device', (event, devices, callback) => {
+    event.preventDefault();
+    const hit = devices.find((d) => looksLikeFcBle(d.deviceName));
+    if (bleScan && bleScan.cb !== callback) { clearTimeout(bleScan.timer); bleScan = undefined; }
+    if (hit) {
+      if (bleScan) clearTimeout(bleScan.timer);
+      bleScan = undefined;
+      callback(hit.deviceId);
+      return;
+    }
+    if (!bleScan) bleScan = { cb: callback, timer: setTimeout(() => { bleScan = undefined; callback(''); }, 10000) };
+  });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 
@@ -160,8 +200,8 @@ async function noteResult(r: AnyResult) {
   }
 }
 
-ipcMain.handle('conn:connect', async (_e, mode: Mode) => {
-  const result = await conn.connect(mode);
+ipcMain.handle('conn:connect', async (_e, mode: Mode, viaBluetooth?: boolean) => {
+  const result = await conn.connect(mode, viaBluetooth && !practice ? BLE_PATH : undefined);
   await noteResult(result);
   return { result, state: state() };
 });
@@ -217,7 +257,7 @@ async function noteApplied(applied: string[]) {
   const profile = conn.identity?.profile;
   for (const line of applied) await journal('change', noteForCommand(line, profile) ?? `Ran "${line}", not saved yet`);
 }
-ipcMain.handle('cfg:layout', () => ({ tabs: TAB_SPECS, featureLabels: FEATURE_LABELS, modeNames: MODE_NAMES, portGroups: PORT_GROUPS, bauds: BAUDS, adjFunctions: ADJ_FUNCTIONS, ledFunctions: LED_FUNCTIONS, ledOverlays: LED_OVERLAYS }));
+ipcMain.handle('cfg:layout', () => ({ tabs: TAB_SPECS, featureLabels: FEATURE_LABELS, modeNames: MODE_NAMES, portGroups: PORT_GROUPS, bauds: BAUDS, adjFunctions: ADJ_FUNCTIONS, ledFunctions: LED_FUNCTIONS, ledOverlays: LED_OVERLAYS, osdWarnings: OSD_WARNINGS, osdStats: OSD_STATS, timerSources: TIMER_SOURCES, timerPrecisions: TIMER_PRECISIONS, beeperLabels: BEEPER_LABELS }));
 ipcMain.handle('cfg:read', async (_e, fresh: boolean) => {
   const c = await conn.readConfig(!!fresh);
   const ports = c.entries.map((e) => (e.key.startsWith('serial ') ? parseSerial(e.line) : undefined)).filter((p): p is SerialPortCfg => !!p);
@@ -232,6 +272,9 @@ ipcMain.handle('cfg:read', async (_e, fresh: boolean) => {
     vtxRanges: lines('vtx').map(parseVtxRange).filter((v): v is VtxRange => !!v),
     adj: lines('adjrange').map(parseAdjRange).filter((a): a is AdjRange => !!a),
     leds: lines('led').map(parseLed).filter((l): l is Led => !!l),
+    beepers: beeperStates(c.entries, 'beeper'),
+    beacons: beeperStates(c.entries, 'beacon'),
+    resources: lines('resource').map(parseResource).filter((r): r is ResourceLine => !!r),
     colors: lines('color').map(parseColor).filter((x): x is NonNullable<ReturnType<typeof parseColor>> => !!x),
   };
   return { values: c.values, features: c.features, activeProfile: c.activeProfile, ports, aux, map, osd, extra, status: conn.identity?.status };
@@ -300,6 +343,27 @@ ipcMain.handle('cfg:applyVtx', async (_e, edited: VtxRange[], power?: { values: 
   await noteApplied(r.applied);
   return { ...r, state: state() };
 });
+ipcMain.handle('cfg:applyBeeper', async (_e, changes: { beeper?: Record<string, boolean>; beacon?: Record<string, boolean> }) => {
+  const c = await conn.readConfig();
+  const a = beeperLines('beeper', beeperStates(c.entries, 'beeper'), changes?.beeper ?? {});
+  const b = beeperLines('beacon', beeperStates(c.entries, 'beacon'), changes?.beacon ?? {});
+  const errors = [...a.errors, ...b.errors];
+  if (errors.length) return { applied: [], errors, state: state() };
+  const r = await conn.applyConfigLines([...a.lines, ...b.lines]);
+  await noteApplied(r.applied);
+  return { ...r, state: state() };
+});
+ipcMain.handle('cfg:applyResources', async (_e, edited: ResourceLine[]) => {
+  const c = await conn.readConfig();
+  const cur = c.entries.filter((e) => e.key.startsWith('resource ')).map((e) => parseResource(e.line)).filter((r): r is ResourceLine => !!r);
+  const chk = checkResourceEdits(cur, Array.isArray(edited) ? edited : []);
+  if (chk.errors.length) return { applied: [], errors: chk.errors, state: state() };
+  if (!chk.lines.length) return { applied: [], errors: [], state: state() };
+  const backup = await conn.backupBefore('resource-change');
+  const r = await conn.applyConfigLines(chk.lines);
+  await noteApplied(r.applied);
+  return { ...r, backup, state: state() };
+});
 ipcMain.handle('cfg:vtxInfo', async () => (await conn.runCommand('vtx_info')).output ?? '');
 ipcMain.handle('cfg:applyFeatures', async (_e, changes: Record<string, boolean>) => {
   const lines = Object.entries(changes).filter(([n]) => /^[A-Z0-9_]+$/.test(n)).map(([n, on]) => `feature ${on ? '' : '-'}${n}`);
@@ -358,8 +422,9 @@ async function motorStop() {
   stopMotorWatchdog();
   await conn.motorTestStop().catch(() => undefined);
 }
-ipcMain.handle('motor:start', async (_e, propsOff: boolean) => {
-  const b = await conn.motorTestStart();
+ipcMain.handle('motor:start', async (_e, propsOff: boolean, limitPct?: number) => {
+  const max = limitToMax(Number(limitPct ?? 35));
+  const b = await conn.motorTestStart(max);
   const problems = motorTestProblems({ propsOff: !!propsOff, voltage: b.voltage, cellCount: b.cellCount, usbOnlyVolts: USB_ONLY_VOLTS, practice: !!practice });
   if (problems.length) {
     await conn.motorTestStop();
@@ -370,8 +435,8 @@ ipcMain.handle('motor:start', async (_e, propsOff: boolean) => {
   motorWatchdog = setInterval(() => {
     if (Date.now() - motorLastSent > MOTOR_TEST_WATCHDOG_MS) void motorStop();
   }, 150);
-  await journal('change', 'Motor test started (props off ticked)');
-  return { ok: true, problems: [], battery: b, max: MOTOR_TEST_MAX };
+  await journal('change', `Motor test started (props off ticked, limit ${(max - 1000) / 10} %)`);
+  return { ok: true, problems: [], battery: b, max };
 });
 ipcMain.handle('motor:set', async (_e, values: number[]) => {
   if (!conn.motorTestOn) return false;
@@ -380,6 +445,19 @@ ipcMain.handle('motor:set', async (_e, values: number[]) => {
   return true;
 });
 ipcMain.handle('motor:stop', () => motorStop());
+/** Motor order wizard result: backup, then set motor_output_reordering (not saved until Save). */
+ipcMain.handle('motor:applyOrder', async (_e, seen: number[]) => {
+  await motorStop();
+  const c = await conn.readConfig();
+  const r = remapMotorOrder(parseOrder(c.values.motor_output_reordering), Array.isArray(seen) ? seen.map(Number) : []);
+  if (!r.order) return { applied: [], errors: [r.error ?? 'Wizard result looks wrong.'], state: state() };
+  const value = r.order.join(',');
+  if (value === c.values.motor_output_reordering) return { applied: [], errors: [], same: true, state: state() };
+  const backup = await conn.backupBefore('motor-order');
+  const a = await conn.applySettings({ motor_output_reordering: value });
+  await noteApplied(a.applied);
+  return { ...a, backup, value, state: state() };
+});
 ipcMain.handle('esc:checkMelody', (_e, rtttl: string) => {
   const r = rtttlToMelody(String(rtttl ?? ''));
   return { ok: r.ok, used: r.used, noteCount: r.noteCount, errors: r.errors };

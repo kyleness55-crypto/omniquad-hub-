@@ -10,6 +10,8 @@
 One row per UART, as in Configurator: Serial RX, MSP, telemetry, peripherals (VTX SmartAudio/Tramp, GPS, camera) and baud rates. The app checks for clashes, such as two things on one UART or no Serial RX on an ELRS quad, before applying.
 
 ## Configuration
+- **Beeper** and **DShot beacon:** tick which events beep, like Configurator. Also the beacon tone, and the names of the PID and rate profiles in use.
+- **Resource remap (advanced):** which pad each function uses (`resource` lines). A full backup is taken before any pin change, and a pin can't be used twice.
 Grouped like Configurator:
 - **System configuration:** PID loop rate and gyro update rate.
 - **ESC / Motor features:** DShot protocol, bidirectional DShot (needed for the RPM filter), motor poles, idle.

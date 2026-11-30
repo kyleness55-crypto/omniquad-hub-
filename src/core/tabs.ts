@@ -63,7 +63,11 @@ export const TAB_SPECS: TabSpec[] = [
       },
       {
         title: 'Personalization',
-        fields: [f('craft_name', 'Craft name'), f('pilot_name', 'Pilot name')],
+        fields: [f('craft_name', 'Craft name'), f('pilot_name', 'Pilot name'), f('profile_name', 'PID profile name', 'Name of the PID profile in use now (max 8 characters).'), f('rateprofile_name', 'Rate profile name', 'Name of the rate profile in use now (max 8 characters).')],
+      },
+      {
+        title: 'Beeper',
+        fields: [f('beeper_dshot_beacon_tone', 'DShot beacon tone (1-5)', 'Pitch of the motor beeps used as a lost-quad beacon.'), f('beeper_frequency', 'Beeper frequency (Hz, 0 = default)')],
       },
     ],
   },
@@ -207,7 +211,11 @@ export const TAB_SPECS: TabSpec[] = [
       },
       {
         title: 'Alarms',
-        fields: [f('osd_rssi_alarm', 'RSSI alarm (%)'), f('osd_cap_alarm', 'Capacity alarm (mAh)'), f('osd_alt_alarm', 'Altitude alarm (m)')],
+        fields: [f('osd_rssi_alarm', 'RSSI alarm (%)'), f('osd_cap_alarm', 'Capacity alarm (mAh)'), f('osd_alt_alarm', 'Altitude alarm (m)'), f('osd_link_quality_alarm', 'Link quality alarm (%)'), f('osd_rssi_dbm_alarm', 'RSSI dBm alarm'), f('osd_core_temp_alarm', 'FC temperature alarm (°C)'), f('osd_esc_temp_alarm', 'ESC temperature alarm (°C)'), f('osd_esc_rpm_alarm', 'ESC RPM alarm (-1 = off)'), f('osd_esc_current_alarm', 'ESC current alarm (A, -1 = off)')],
+      },
+      {
+        title: 'More OSD options',
+        fields: [f('osd_logo_on_arming', 'Show logo when arming'), f('osd_logo_on_arming_duration', 'Logo time (tenths of a second)'), f('osd_craftname_msgs', 'Show messages in craft name'), f('osd_stat_avg_cell_value', 'Show average cell voltage in stats'), f('osd_profile', 'OSD profile in use'), f('osd_profile_1_name', 'OSD profile 1 name'), f('osd_profile_2_name', 'OSD profile 2 name'), f('osd_profile_3_name', 'OSD profile 3 name')],
       },
     ],
   },
@@ -284,7 +292,7 @@ export const TAB_SPECS: TabSpec[] = [
   },
 ];
 
-export const ALL_TAB_SETTINGS: string[] = [...new Set([...TAB_SPECS.flatMap((t) => t.sections.flatMap((s) => s.fields.map((x) => x.name))), 'vtx_band', 'vtx_channel', 'vtx_power'])];
+export const ALL_TAB_SETTINGS: string[] = [...new Set([...TAB_SPECS.flatMap((t) => t.sections.flatMap((s) => s.fields.map((x) => x.name))), 'vtx_band', 'vtx_channel', 'vtx_power', 'osd_warn_bitmask', 'osd_stat_bitmask', 'osd_tim1', 'osd_tim2'])];
 
 /** What `get <name>` tells us about a setting. */
 export interface SettingMeta {
