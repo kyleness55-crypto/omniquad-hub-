@@ -9,8 +9,8 @@ export const PROTECTED_SETTINGS = ['motor_output_limit', 'motor_output_reorderin
 /** AUX channel index used by Kyle's camera-control modes (0 = AUX1, so 2 = AUX3). */
 export const PROTECTED_AUX_CHANNEL = 2;
 
-/** The only PID profile the app may tune (profile 0 = 6S). */
-export const TUNABLE_PROFILE = 0;
+/** Kyle's 6S PID profile. Every profile may be tuned (Kyle's choice, 2026-11-30); this one is what he flies on 6S. */
+export const SIX_S_PROFILE = 0;
 
 /** Commands that are safe to run any time (they only read). */
 const READ_ONLY = new Set([
@@ -60,12 +60,6 @@ export function checkCommand(line: string, ctx: PolicyContext): PolicyResult {
     if (m[2].trim() === '') return { verdict: 'allow' };
     if ((PROTECTED_SETTINGS as readonly string[]).includes(name)) {
       return { verdict: 'deny', reason: `${name} is locked by your rules and can't be changed.` };
-    }
-    if (ctx.profileSettings.has(name) && ctx.activeProfile !== TUNABLE_PROFILE) {
-      return {
-        verdict: 'deny',
-        reason: `${name} belongs to the PID profile, and only profile ${TUNABLE_PROFILE} (6S) may be tuned. Profile ${ctx.activeProfile} is active.`,
-      };
     }
     return { verdict: 'allow' };
   }

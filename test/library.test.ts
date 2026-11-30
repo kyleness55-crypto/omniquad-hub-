@@ -127,7 +127,7 @@ describe('settings tabs helpers', () => {
     expect(checkEdit('failsafe_delay', '300', { locked: false, min: 1, max: 200 }, 0).error).toMatch(/higher than 200/);
     expect(checkEdit('failsafe_procedure', 'drop', { locked: false, options: ['AUTO-LAND', 'DROP'] }, 0).line).toBe('set failsafe_procedure = DROP');
     expect(checkEdit('auto_profile_cell_count', '0', undefined, 0).error).toMatch(/locked/);
-    expect(checkEdit('anti_gravity_gain', '80', undefined, 1).error).toMatch(/only profile 0/);
+    expect(checkEdit('anti_gravity_gain', '80', undefined, 1).line).toBe('set anti_gravity_gain = 80');
   });
   it('parses features', () => {
     expect(parseFeatures('Enabled: RX_SERIAL OSD\nAvailable: GPS LED_STRIP').enabled).toEqual(['RX_SERIAL', 'OSD']);

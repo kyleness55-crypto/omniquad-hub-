@@ -172,6 +172,12 @@ function renderTabs() {
   }
 }
 
+/** Active PID profile: the newest reading from PID Tuning or Configuration, else the one seen at connect. */
+let profileSeen: number | undefined;
+function profileNow(): number | undefined {
+  return profileSeen ?? state.identity?.profile;
+}
+
 function renderTopbar() {
   const on = state.mode !== 'disconnected';
   const btn = $<HTMLButtonElement>('connect-btn');
@@ -181,6 +187,14 @@ function renderTopbar() {
   const st = $('conn-status');
   st.textContent = on ? `${state.mode === 'esc' ? 'ESC mode' : 'Betaflight'} on ${state.port ?? ''}` : 'Disconnected';
   st.className = 'status' + (on ? ' on' : '');
+  const chip = $('profile-chip');
+  const prof = state.mode === 'betaflight' ? profileNow() : undefined;
+  chip.hidden = prof === undefined;
+  if (prof !== undefined) {
+    chip.textContent = prof === 0 ? 'PID profile 0 (6S)' : `PID profile ${prof}, not your 6S tune`;
+    chip.className = 'profile-chip' + (prof === 0 ? ' good' : ' bad');
+    chip.title = prof === 0 ? 'Your 6S tune is active.' : 'The FC picks the profile from the battery when it powers up. Unplug everything, plug the battery in first, then USB, and the FC picks profile 0 for 6S.';
+  }
   const sel = $<HTMLSelectElement>('mode');
   if (on && !state.practice) sel.value = state.mode;
   if (state.practice) {
@@ -591,6 +605,7 @@ function render() {
       .then((html) => {
         if (activeTab !== want) return;
         $('content').innerHTML = html;
+        renderTopbar();
         wireLibrary();
         wireTune();
         wireCfg();
@@ -646,7 +661,6 @@ const tune: { layout?: TuneLayout; values?: Record<string, string>; activeProfil
 function tuneDisabled(name: string): string | undefined {
   const m = tune.layout!.meta[name];
   if (m?.locked) return 'Locked by your rules';
-  if (m?.scope === 'profile' && tune.activeProfile !== 0) return `Only profile 0 (6S) may be tuned; profile ${tune.activeProfile} is active`;
   const mode = (tune.edits.simplified_pids_mode ?? tune.values?.simplified_pids_mode ?? 'OFF').toUpperCase();
   const pidCell = /^(p|i|d|d_min|f)_(roll|pitch|yaw)$/.exec(name);
   if (pidCell && mode !== 'OFF' && (pidCell[2] !== 'yaw' || mode === 'RPY')) return 'Set by the sliders (slider mode is on)';
@@ -695,7 +709,7 @@ function feelCard(): string {
     }
     if (r.notes.length) body += `<ul class="small-text">${r.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`;
   }
-  return `<div class="card feel"><div class="row"><b>Change the feel</b> <span class="muted small-text">One small, safe step from your current 6S tune. Pick one, Apply, fly a pack, decide.</span></div>
+  return `<div class="card feel"><div class="row"><b>Change the feel</b> <span class="muted small-text">One small, safe step from the tune in the profile shown above. Pick one, Apply, fly a pack, decide.</span></div>
     <p>${btns}</p>${body}</div>`;
 }
 
@@ -739,12 +753,18 @@ async function pidTab(): Promise<string> {
     const r = await window.omni.tuneRead();
     tune.values = r.values;
     tune.activeProfile = r.activeProfile;
+    profileSeen = r.activeProfile;
     tune.port = state.port;
     tune.edits = {};
   }
   const L = tune.layout;
   const subs: Array<[typeof tune.sub, string]> = [['pid', 'PID Settings'], ['rates', 'Rateprofile Settings'], ['filters', 'Filter Settings']];
-  const nav = `<div class="subtabs">${subs.map(([id, label]) => `<button data-sub="${id}" class="${tune.sub === id ? 'active' : ''}">${label}</button>`).join('')}</div>`;
+  const ap = tune.activeProfile ?? 0;
+  const profileBar = `<div class="card profile-bar"><label>PID profile
+      <select id="tune-profile">${PROFILE_LABELS.map((l, i) => `<option value="${i}" ${i === ap ? 'selected' : ''}>${i}: ${esc(l)}</option>`).join('')}</select></label>
+    <span class="muted small-text">Picks which profile you are looking at and editing. Which one you <b>fly</b> on is still chosen by the battery when the quad powers up (6S picks 0, 4S picks 1, 5S picks 2), so plug the battery in before USB.</span>
+    ${ap !== 0 ? `<div class="problem">You are editing profile ${ap}, not your 6S profile 0.</div>` : ''}</div>`;
+  const subnav = `<div class="subtabs">${subs.map(([id, label]) => `<button data-sub="${id}" class="${tune.sub === id ? 'active' : ''}">${label}</button>`).join('')}</div>`;
   const pidTable = `<div class="card"><h3>PID profile ${tune.activeProfile}${tune.activeProfile === 0 ? ' (6S)' : ''}</h3>
     <table class="pidtable"><tr><th></th>${L.columns.map((c) => `<th>${esc(c.label)}</th>`).join('')}</tr>
     ${L.table.map((row, i) => `<tr><td>${['Roll', 'Pitch', 'Yaw'][i]}</td>${row.map((n) => `<td>${tuneInput(n)}</td>`).join('')}</tr>`).join('')}</table></div>`;
@@ -762,7 +782,7 @@ async function pidTab(): Promise<string> {
     <button id="tune-reload">Reload from FC</button>
     <button id="tune-save" ${state.unsaved ? '' : 'disabled'}>Save to FC</button>
     <span class="muted small-text">${state.unsaved ? 'Applied but not saved: the FC forgets them on reboot until you Save.' : 'Apply sends changes to the FC; Save keeps them (and reboots it).'}</span></div></div>`;
-  return `<h2>PID Tuning</h2>${feelCard()}${wizardCard()}${nav}${tune.sub === 'pid' ? pidTable : ''}${sections}${bar}`;
+  return `<h2>PID Tuning</h2>${profileBar}${feelCard()}${wizardCard()}${subnav}${tune.sub === 'pid' ? pidTable : ''}${sections}${bar}`;
 }
 
 function readWizardForm(): WizardIn {
@@ -780,7 +800,24 @@ function readWizardForm(): WizardIn {
   };
 }
 
+/** Kyle's profiles, matched by auto_profile_cell_count. */
+const PROFILE_LABELS = ['6S', '4S', '5S', 'not used by a battery'];
+
 function wireTune() {
+  document.getElementById('tune-profile')?.addEventListener('change', async (e) => {
+    const sel = e.target as HTMLSelectElement;
+    const n = Number(sel.value);
+    if (Object.keys(tune.edits).length && !confirm(`You have changes on this tab that aren't applied yet. Switching to profile ${n} throws them away. Switch anyway?`)) {
+      sel.value = String(tune.activeProfile ?? 0);
+      return;
+    }
+    sel.disabled = true;
+    const r = await window.omni.run(`profile ${n}`);
+    state = r.state;
+    tune.values = undefined;
+    tune.msg = r.policy.verdict === 'deny' ? { kind: 'stop', text: r.policy.reason ?? 'Refused.' } : { kind: 'ok', text: `Now showing PID profile ${n} (${PROFILE_LABELS[n]}).` };
+    render();
+  });
   if (!feel.goals && document.querySelector('.card.feel')) window.omni.feelGoals().then((g) => { feel.goals = g; render(); });
   document.querySelectorAll<HTMLButtonElement>('[data-feel]').forEach((b) => b.addEventListener('click', async () => {
     feel.goal = b.dataset.feel!;
@@ -883,6 +920,7 @@ async function cfgLoad(fresh = false) {
   if (!cfg.layout) cfg.layout = await window.omni.cfgLayout();
   if (fresh || !cfg.data || cfg.port !== state.port) {
     cfg.data = await window.omni.cfgRead(fresh);
+    profileSeen = cfg.data.activeProfile;
     cfg.port = state.port;
     cfg.edits = {};
     cfg.feat = {};
@@ -907,7 +945,6 @@ function cfgInput(name: string): string {
   let dis = '';
   if (m?.locked) dis = 'Locked by your rules';
   else if (m?.array) dis = 'A list: change it in the CLI tab';
-  else if (m?.scope === 'profile' && cfg.data!.activeProfile !== 0) dis = `Only profile 0 (6S) may be changed; profile ${cfg.data!.activeProfile} is active`;
   const title = esc(`${name}${m?.min !== undefined ? ` (${m.min}–${m.max})` : ''}${dis ? ` · ${dis}` : ''}`);
   const lock = m?.locked ? ' 🔒' : '';
   if (m?.options) return `<select class="tune${changed}" data-cfg="${esc(name)}" title="${title}" ${dis ? 'disabled' : ''}>${m.options.map((o) => `<option ${o.toUpperCase() === val.toUpperCase() ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>${lock}`;
@@ -2026,11 +2063,15 @@ async function runCli(line: string) {
   }
   if (r.policy.verdict === 'deny') cliLog.push(`<span class="deny">Refused: ${esc(r.policy.reason ?? '')}</span>`);
   else if (r.output !== undefined) cliLog.push(esc(r.output || (r.state.mode === 'disconnected' ? 'FC is rebooting. Connect again.' : '')));
+  const pm = r.policy.verdict !== 'deny' ? (r.output ?? '').match(/^profile\s+(\d)\s*$/m) ?? line.trim().match(/^profile\s+(\d)$/) : null;
+  if (pm) profileSeen = Number(pm[1]);
+  if (r.state.mode === 'disconnected') profileSeen = undefined;
   state = r.state;
   render();
 }
 
 async function onConnectClick() {
+  profileSeen = undefined;
   busy = true;
   render();
   try {

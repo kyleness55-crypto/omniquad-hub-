@@ -219,6 +219,12 @@ export class FakeFc {
       );
     }
     if (cmd === 'profile') return out(`profile ${o.profile}`);
+    const pr = cmd.match(/^profile\s+(\d+)$/);
+    if (pr) {
+      if (Number(pr[1]) > 3) return out('###ERROR IN profile: INVALID PROFILE###');
+      o.profile = Number(pr[1]);
+      return out(`profile ${o.profile}`);
+    }
     if (cmd === 'diff all') return out(o.diff);
     if (cmd === 'dump master') return out('# master\n' + this.dumpScope('master'));
     if (cmd === 'dump profile') return out(`# profile\nprofile ${o.profile}\n\n` + this.dumpScope('profile'));

@@ -54,6 +54,11 @@ describe('identity check', () => {
     expect(r.problems.map((p) => p.level)).toEqual(['warn']);
     expect(r.batteryOk).toBe(false);
   });
+  it('warns on USB power when a non-6S profile is active', () => {
+    const r = checkIdentity(VERSION, status(480, 0), 'profile 3');
+    expect(r.problems.map((p) => p.message).join(' ')).toMatch(/PID profile 3 is active, not your 6S profile 0/);
+    expect(checkIdentity(VERSION, status(480, 0), 'profile 0').problems.length).toBe(1);
+  });
   it('warns when 6S but profile 1 is active', () => {
     const r = checkIdentity(VERSION, status(2484, 6), 'profile 1');
     expect(r.problems[0].message).toMatch(/profile 1 is active/);
@@ -75,9 +80,10 @@ describe('policy (Kyle\'s rules)', () => {
     expect(checkCommand('get motor_output_limit', ctx).verdict).toBe('allow');
     expect(checkCommand('set motor_output_limit', ctx).verdict).toBe('allow');
   });
-  it('only tunes profile 0', () => {
+  it('tunes any PID profile (Kyle chose this 2026-11-30)', () => {
     expect(checkCommand('set p_roll = 50', ctx).verdict).toBe('allow');
-    expect(checkCommand('set p_roll = 50', { ...ctx, activeProfile: 1 }).verdict).toBe('deny');
+    expect(checkCommand('set p_roll = 50', { ...ctx, activeProfile: 3 }).verdict).toBe('allow');
+    expect(checkCommand('profile 2', ctx).verdict).toBe('allow');
     expect(checkCommand('set gyro_lpf1_static_hz = 250', { ...ctx, activeProfile: 1 }).verdict).toBe('allow'); // global setting
   });
   it('needs a confirm for save, motor spin and msc', () => {

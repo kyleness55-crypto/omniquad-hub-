@@ -275,7 +275,6 @@ export function checkEdit(name: string, value: string, meta: SettingMeta | undef
   if (isLockedSetting(name)) return { error: `${name} is locked by your rules.` };
   const scope = meta?.scope ?? SETTINGS[name]?.scope;
   if (!SETTINGS[name]) return { error: `${name} is not a Betaflight 4.5 setting.` };
-  if (scope === 'profile' && activeProfile !== 0) return { error: `${name} is in the PID profile, and only profile 0 (6S) may be changed. Profile ${activeProfile} is active.` };
   if (meta?.array) return { error: `${name} is a list; change it in the CLI tab.` };
   if (meta?.options) {
     const up = v.toUpperCase();

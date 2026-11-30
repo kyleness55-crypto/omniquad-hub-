@@ -140,7 +140,7 @@ describe('PID Tuning tab', () => {
     expect(fc.sliderApplies).toBe(1);
     expect(mgr.unsaved).toBe(true);
   });
-  it('refuses locked settings, bad ranges and other profiles, sending nothing', async () => {
+  it('refuses locked settings and bad ranges, sending nothing; other profiles may be tuned', async () => {
     const { mgr, fc } = setup();
     await mgr.connect('betaflight');
     const { values } = await mgr.readTuning();
@@ -151,7 +151,8 @@ describe('PID Tuning tab', () => {
     const other = setup({ profile: 1 });
     await other.mgr.connect('betaflight');
     const v1 = (await other.mgr.readTuning()).values;
-    expect((await other.mgr.applyTuning(v1, { ...v1, p_roll: '50' })).errors[0]).toMatch(/only profile 0/);
+    expect((await other.mgr.applyTuning(v1, { ...v1, p_roll: '50' })).errors).toEqual([]);
+    expect(other.fc.settings.p_roll.value).toBe('50');
     expect((await other.mgr.applyTuning(v1, { ...v1, roll_srate: '70' })).errors).toEqual([]);
   });
 });

@@ -204,11 +204,6 @@ export function editsToLines(current: Record<string, string>, edited: Record<str
       errors.push(`${name} is locked by your rules.`);
       continue;
     }
-    const info = SETTINGS[name];
-    if (info?.scope === 'profile' && activeProfile !== 0) {
-      errors.push(`${name} is in the PID profile, and only profile 0 (6S) may be tuned. Profile ${activeProfile} is active.`);
-      continue;
-    }
     const opts = optionsFor(name);
     if (opts) {
       if (!opts.includes(value.toUpperCase())) {

@@ -118,6 +118,12 @@ export function checkIdentity(versionText: string, statusText: string, profileTe
       level: 'warn',
       message: 'No battery plugged in (USB power only). You can read settings, but the profile check and ESC mode need the battery: plug the battery in first, then USB.',
     });
+    if (profile !== undefined && profile !== 0) {
+      problems.push({
+        level: 'warn',
+        message: `PID profile ${profile} is active, not your 6S profile 0. On USB power the FC sees no battery, so it can't pick by cell count. Before flying, unplug everything and plug the battery in first; the FC then picks profile 0 for 6S.`,
+      });
+    }
     batteryOk = false;
   } else if (cells <= 1) {
     problems.push({

@@ -88,7 +88,7 @@ export function systemPrompt(ownedParts: Part[]): string {
     '```',
     'The pilot can press "Put in CLI box", read it, and send it himself. The app checks every line and refuses locked settings. Do not include save in the block; tell him to type save himself once he is happy.',
     '',
-    "His standing rules (never suggest changing these): motor_output_limit stays 92; motor_output_reordering 2,3,0,1 is intentional; the AUX3 camera-control modes are intentional; keep auto_profile_cell_count, and only tune PID profile 0 (6S). Motor direction stays as it is. Do not suggest motor tests or anything that spins the props. Plug the battery in before USB, or the FC reads 1S.",
+    "His standing rules (never suggest changing these): motor_output_limit stays 92; motor_output_reordering 2,3,0,1 is intentional; the AUX3 camera-control modes are intentional; keep auto_profile_cell_count (the FC picks PID profile 0 for 6S, 1 for 4S, 2 for 5S when the battery is plugged in first). Any PID profile may be tuned, but say which profile a change goes to; his 6S flying uses profile 0. Motor direction stays as it is. Do not suggest motor tests or anything that spins the props. Plug the battery in before USB, or the FC reads 1S.",
     '',
     'He buys parts on Amazon. When he asks about a part, you can search the web. When you find a part he may want in his parts list, call propose_part with only numbers you found on a maker or store page, and put that page in source_url. Leave out anything you could not find; never guess numbers. The app shows the part as a card and he decides whether to add it.',
     '',
