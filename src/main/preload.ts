@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('omni', {
   checkMelody: (rtttl: string) => ipcRenderer.invoke('esc:checkMelody', rtttl),
   melodyPresets: () => ipcRenderer.invoke('esc:presets'),
   applyAdjustments: (a: unknown[]) => ipcRenderer.invoke('cfg:applyAdjustments', a),
+  applyVtx: (r: unknown[], power?: { values: number[]; labels: string[] }) => ipcRenderer.invoke('cfg:applyVtx', r, power),
   applyLeds: (l: unknown[]) => ipcRenderer.invoke('cfg:applyLeds', l),
   vtxInfo: () => ipcRenderer.invoke('cfg:vtxInfo'),
   liveStart: () => ipcRenderer.invoke('live:start'),

@@ -21,7 +21,7 @@ import { listPorts, openPort } from './serial';
 import { Store } from './store';
 import { ClaudePanel, AskInput } from './claude-panel';
 import { EscFirmwareService } from './esc-flash';
-import { ADJ_FUNCTIONS, AdjRange, LED_FUNCTIONS, LED_OVERLAYS, Led, VtxRange, checkAdjEdits, checkLedEdits, parseAdjRange, parseColor, parseLed, parseVtxRange, parseVtxTable } from '../core/extratabs';
+import { ADJ_FUNCTIONS, AdjRange, LED_FUNCTIONS, LED_OVERLAYS, Led, VtxRange, checkAdjEdits, checkLedEdits, checkVtxEdits, checkVtxPowerEdits, parseAdjRange, parseColor, parseLed, parseVtxRange, parseVtxTable } from '../core/extratabs';
 import { MOTOR_TEST_MAX, MOTOR_TEST_WATCHDOG_MS, motorTestProblems } from '../core/motortest';
 import { FirmwareService } from './firmware-flash';
 import { buildBugReport, bugReportFileName } from '../core/bugreport';
@@ -34,7 +34,7 @@ import { parseDiff } from '../core/diff';
 import os from 'node:os';
 import { CatalogService, CatalogMode } from './catalog-service';
 import { CATEGORY_LABELS, PART_FIELDS, PartForm, formFromPart, partFromForm, shareIssueUrl } from '../core/catalog';
-import { QuadProfile, SUGGESTED_LOCKS, setQuadProfile } from '../core/quadprofile';
+import { QuadProfile, SUGGESTED_LOCKS, isProtectedAux, setQuadProfile } from '../core/quadprofile';
 
 // ---- recent errors, for bug reports ----
 const recentErrors: Array<{ at: string; where: string; message: string }> = [];
@@ -272,6 +272,31 @@ ipcMain.handle('cfg:applyLeds', async (_e, edited: Led[]) => {
   const chk = checkLedEdits(cur, Array.isArray(edited) ? edited : []);
   if (chk.errors.length) return { applied: [], errors: chk.errors, state: state() };
   const r = await conn.applyConfigLines(chk.lines);
+  await noteApplied(r.applied);
+  return { ...r, state: state() };
+});
+ipcMain.handle('cfg:applyVtx', async (_e, edited: VtxRange[], power?: { values: number[]; labels: string[] }) => {
+  const c = await conn.readConfig();
+  const lines = (cmd: string) => c.entries.filter((e) => e.key.split(' ')[0] === cmd).map((e) => e.line);
+  const t = parseVtxTable(lines('vtxtable'));
+  const cur = lines('vtx').map(parseVtxRange).filter((v): v is VtxRange => !!v);
+  const out: string[] = [];
+  const errors: string[] = [];
+  if (power && Array.isArray(power.values) && Array.isArray(power.labels)) {
+    const p = checkVtxPowerEdits(t, power.values.map(Number), power.labels.map(String));
+    out.push(...p.lines);
+    errors.push(...p.errors);
+    // Rules are checked against the new number of levels.
+    if (!p.errors.length) {
+      t.powerValues = power.values.map(Number);
+      t.powerLabels = power.labels.map(String);
+    }
+  }
+  const chk = checkVtxEdits(cur, Array.isArray(edited) ? edited : [], t, isProtectedAux);
+  out.push(...chk.lines);
+  errors.push(...chk.errors);
+  if (errors.length) return { applied: [], errors, state: state() };
+  const r = await conn.applyConfigLines(out);
   await noteApplied(r.applied);
   return { ...r, state: state() };
 });

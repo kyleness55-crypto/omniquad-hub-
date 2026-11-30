@@ -332,3 +332,4 @@ a { color: var(--info); }
 .mhead .gdot { box-shadow: 0 0 5px var(--g); }
 .tabs .mitem.active::before { box-shadow: 0 0 6px var(--g, var(--accent)); }
 .brand span { background: linear-gradient(90deg, var(--accent), color-mix(in srgb, #ff8a1c var(--dim, 100%), var(--bg))); -webkit-background-clip: text; background-clip: text; }
+.adj-table input.num { width: 74px; } .adj-table td { white-space: nowrap; } .adj-table select { max-width: 150px; }

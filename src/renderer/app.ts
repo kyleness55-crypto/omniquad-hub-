@@ -45,7 +45,8 @@ interface CfgLayout { tabs: TabSpec[]; featureLabels: Record<string, string>; mo
 interface VtxTableT { bands: Array<{ number: number; name: string; letter: string; factory: boolean; freqs: number[] }>; channels: number; powerValues: number[]; powerLabels: string[] }
 interface AdjRangeT { index: number; rangeChannel: number; start: number; end: number; fn: number; adjustChannel: number; center: number; scale: number }
 interface LedT { index: number; x: number; y: number; dirs: string; fn: string; overlays: string; color: number }
-interface CfgExtra { vtxTable: VtxTableT; vtxRanges: Array<{ index: number; auxChannel: number; band: number; channel: number; power: number; start: number; end: number }>; adj: AdjRangeT[]; leds: LedT[]; colors: Array<{ index: number; h: number; s: number; v: number }> }
+type VtxRangeT = { index: number; auxChannel: number; band: number; channel: number; power: number; start: number; end: number };
+interface CfgExtra { vtxTable: VtxTableT; vtxRanges: VtxRangeT[]; adj: AdjRangeT[]; leds: LedT[]; colors: Array<{ index: number; h: number; s: number; v: number }> }
 interface LiveSampleT { channels: number[]; activeModes: number[]; imu?: { acc: number[]; gyro: number[]; mag: number[] }; attitude?: { roll: number; pitch: number; yaw: number }; altitude?: { altitudeM: number; varioCms: number }; gps?: { fix: boolean; sats: number; lat: number; lon: number; altM: number; speedMs: number; courseDeg: number }; motors?: number[]; telemetry?: Array<{ rpm: number; invalidPct: number; tempC: number }>; battery?: { voltage: number; cellCount: number } }
 interface CfgData { values: Record<string, string>; features: { enabled: string[]; available: string[] }; activeProfile: number; ports: PortCfg[]; aux: AuxRange[]; map?: string; osd: OsdItem[]; extra?: CfgExtra; status?: Identity['status'] }
 type ApplyResult = { applied: string[]; errors: string[]; state: AppState };
@@ -109,6 +110,7 @@ interface Window {
       motorSet(values: number[]): Promise<boolean>;
       motorStop(): Promise<void>;
       applyAdjustments(a: AdjRangeT[]): Promise<ApplyResult>;
+      applyVtx(r: VtxRangeT[], power?: { values: number[]; labels: string[] }): Promise<ApplyResult>;
       applyLeds(l: LedT[]): Promise<ApplyResult>;
       vtxInfo(): Promise<string>;
       liveStop(): Promise<void>;
@@ -1106,6 +1108,60 @@ function gpsLiveHtml(g?: LiveSampleT['gps']): string {
 }
 
 // ---- Video Transmitter ----
+function vtxRangesNow(): VtxRangeT[] {
+  if (!cfg.vtxR) cfg.vtxR = (cfg.data!.extra?.vtxRanges ?? []).map((r) => ({ ...r }));
+  return cfg.vtxR;
+}
+function vtxChanged(): VtxRangeT[] {
+  return (cfg.vtxR ?? []).filter((r) => JSON.stringify(r) !== JSON.stringify(cfg.data!.extra?.vtxRanges.find((x) => x.index === r.index)));
+}
+function vtxPowChanged(): boolean {
+  const t = cfg.data?.extra?.vtxTable;
+  return !!cfg.vtxPow && !!t && (cfg.vtxPow.values.join(' ') !== t.powerValues.join(' ') || cfg.vtxPow.labels.join(' ') !== t.powerLabels.join(' '));
+}
+function vtxPending(): number {
+  return vtxChanged().length + (vtxPowChanged() ? 1 : 0);
+}
+
+/** Like the Modes tab, but for `vtx` rules: a switch range picks power (and optionally band/channel). */
+function vtxSwitchCard(t: VtxTableT): string {
+  const all = vtxRangesNow();
+  const labels = cfg.vtxPow?.labels ?? t.powerLabels;
+  const shown = all.filter((r) => r.end > r.start || (cfg.data!.extra?.vtxRanges.find((x) => x.index === r.index)?.end ?? 0) > (cfg.data!.extra?.vtxRanges.find((x) => x.index === r.index)?.start ?? 0));
+  const sel = (k: string, idx: number, v: number, opts: Array<[number, string]>) => `<select data-vtxr="${idx}" data-k="${k}">${opts.map(([n, l]) => `<option value="${n}" ${n === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const rows = shown.map((r) => {
+    const c = cfg.data!.extra?.vtxRanges.find((x) => x.index === r.index);
+    const ch = c && JSON.stringify(c) !== JSON.stringify(r) ? ' class="changed"' : '';
+    const locked = lockedAux(r.auxChannel);
+    const bandOpts: Array<[number, string]> = [[0, 'no change'], ...t.bands.map((b) => [b.number, `${b.letter}: ${b.name}`] as [number, string])];
+    const chOpts: Array<[number, string]> = [[0, 'no change'], ...Array.from({ length: t.channels }, (_, i) => [i + 1, String(i + 1)] as [number, string])];
+    const powOpts: Array<[number, string]> = [[0, 'no change'], ...labels.map((l, i) => [i + 1, l] as [number, string])];
+    return `<tr${ch}><td>#${r.index + 1}</td>
+      <td>When ${sel('auxChannel', r.index, r.auxChannel, AUX_NAMES.map((n, i) => [i, n]))} is between
+        <input type="number" class="num" step="25" min="900" max="2100" value="${r.start}" data-vtxr="${r.index}" data-k="start"> and
+        <input type="number" class="num" step="25" min="900" max="2100" value="${r.end}" data-vtxr="${r.index}" data-k="end"></td>
+      <td>power ${sel('power', r.index, r.power, powOpts)}</td>
+      <td>band ${sel('band', r.index, r.band, bandOpts)} channel ${sel('channel', r.index, r.channel, chOpts)}</td>
+      <td><button class="small" data-vtxroff="${r.index}">Remove</button>${locked ? ' <span class="deny small-text">locked AUX</span>' : ''}</td></tr>`;
+  }).join('');
+  return `<div class="card"><h3>Power on a switch</h3>
+    <p class="muted small-text">These rules change the VTX from a switch in flight (the <code>vtx</code> lines). Pick what each switch range sets: usually just power, with band and channel on "no change". Your radio's switch positions are roughly 1000, 1500 and 2000.</p>
+    ${rows ? `<table class="kv adj-table">${rows}</table>` : '<p class="muted">No switch rules.</p>'}
+    <div class="row"><button id="vtxr-add" ${all.some((r) => !(r.end > r.start)) ? '' : 'disabled'}>Add rule</button></div>
+    ${lockedAuxText() ? `<p class="muted small-text">Locked in your My quad profile: ${esc(lockedAuxText())}. Rules can't use those.</p>` : ''}</div>`;
+}
+
+function vtxPowerEditor(t: VtxTableT): string {
+  const p = cfg.vtxPow ?? { values: [...t.powerValues], labels: [...t.powerLabels] };
+  const n = p.labels.length;
+  return `<h4>Power levels</h4>
+    <p class="muted small-text">Each level has a label (what you see, max 3 characters) and a value (what's sent to the VTX: milliwatts for most SmartAudio 2.1 and Tramp VTXs, a level number for older ones). Only change values to what your VTX's manual or table preset says.</p>
+    <table class="kv small-text${vtxPowChanged() ? ' changed' : ''}"><tr><th>Level</th>${p.labels.map((_, i) => `<th>${i + 1}</th>`).join('')}</tr>
+    <tr><td>Label</td>${p.labels.map((l, i) => `<td><input class="num" style="width:60px" maxlength="3" value="${esc(l)}" data-vtxpow="${i}" data-k="labels"></td>`).join('')}</tr>
+    <tr><td>Value</td>${p.values.map((v, i) => `<td><input type="number" class="num" style="width:70px" min="0" max="65535" value="${v}" data-vtxpow="${i}" data-k="values"></td>`).join('')}</tr></table>
+    <div class="row"><button class="small" id="vtxpow-add" ${n >= 8 ? 'disabled' : ''}>Add level</button><button class="small" id="vtxpow-remove" ${n <= 1 ? 'disabled' : ''}>Remove last level</button></div>`;
+}
+
 function vtxCard(): string {
   const t = cfg.data!.extra?.vtxTable;
   const v = (n: string) => Number(cfg.edits[n] ?? cfg.data!.values[n] ?? 0);
@@ -1126,11 +1182,10 @@ function vtxCard(): string {
     <tr><td>Power</td><td><select class="tune${chg('vtx_power')}" data-cfg="vtx_power">${t.powerLabels.map((l, i) => `<option value="${i + 1}" ${i + 1 === pw ? 'selected' : ''}>${esc(l)}${t.powerValues[i] !== undefined ? ` (${t.powerValues[i]})` : ''}</option>`).join('')}</select></td></tr>
     <tr><td>Frequency</td><td><b>${freq ? `${freq} MHz` : '-'}</b></td></tr></table>
     <p class="muted small-text">Match this on your goggles. For park flying, 25 mW is plenty and keeps you from blocking other pilots.</p></div>
-    <div class="card"><h3>Power on a switch</h3>${ranges.length ? `<table class="kv">${ranges.map((r) => `<tr><td>${AUX_NAMES[r.auxChannel] ?? `AUX${r.auxChannel + 1}`} ${r.start}-${r.end}</td><td>${r.power ? powName(r.power) : ''}${r.band ? ` · band ${r.band}` : ''}${r.channel ? ` · channel ${r.channel}` : ''}</td></tr>`).join('')}</table>` : '<p class="muted">No switch rules.</p>'}
-    <p class="muted small-text">These "vtx" rules change the VTX from a switch in flight. Shown here; change them in the CLI.</p></div>
+    ${vtxSwitchCard(t)}
     <div class="card"><h3>VTX table</h3><table class="kv small-text"><tr><th>Band</th>${Array.from({ length: t.channels }, (_, i) => `<th>${i + 1}</th>`).join('')}</tr>
     ${t.bands.map((b) => `<tr><td>${esc(b.letter)} ${esc(b.name)}</td>${Array.from({ length: t.channels }, (_, i) => `<td>${b.freqs[i] || '-'}</td>`).join('')}</tr>`).join('')}</table>
-    <p class="small-text">Power levels: ${t.powerLabels.map((l, i) => `${esc(l)} = ${t.powerValues[i] ?? '?'}`).join(', ')}</p>
+    ${vtxPowerEditor(t)}
     <div class="row"><button id="vtx-info">Ask the VTX (vtx_info)</button></div>${cfg.vtxInfo !== undefined ? `<pre class="cli-out small-pre">${esc(cfg.vtxInfo)}</pre>` : ''}</div>`;
 }
 
@@ -1321,6 +1376,49 @@ function wireExtraTabs() {
     const used = ledsNow().filter(ledUsed);
     const last = used[used.length - 1];
     if (last) Object.assign(last, { x: 0, y: 0, dirs: '', fn: 'C', overlays: '', color: 0 });
+    render();
+  });
+  // VTX switch rules and power levels
+  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-vtxr]').forEach((el) => el.addEventListener('change', () => {
+    const r = vtxRangesNow().find((x) => x.index === Number(el.dataset.vtxr))!;
+    (r as unknown as Record<string, number>)[el.dataset.k!] = Number(el.value);
+    cfg.msg = undefined;
+    render();
+  }));
+  document.querySelectorAll<HTMLButtonElement>('[data-vtxroff]').forEach((el) => el.addEventListener('click', () => {
+    const r = vtxRangesNow().find((x) => x.index === Number(el.dataset.vtxroff))!;
+    Object.assign(r, { auxChannel: 0, band: 0, channel: 0, power: 0, start: 900, end: 900 });
+    render();
+  }));
+  document.getElementById('vtxr-add')?.addEventListener('click', () => {
+    const r = vtxRangesNow().find((x) => !(x.end > x.start));
+    let ch = 1;
+    while (lockedAux(ch) && ch < 11) ch++;
+    if (r) Object.assign(r, { auxChannel: ch, band: 0, channel: 0, power: 1, start: 900, end: 1300 });
+    render();
+  });
+  const vtxPowNow = () => {
+    const t = cfg.data!.extra!.vtxTable;
+    return (cfg.vtxPow ??= { values: [...t.powerValues], labels: [...t.powerLabels] });
+  };
+  document.querySelectorAll<HTMLInputElement>('[data-vtxpow]').forEach((el) => el.addEventListener('change', () => {
+    const p = vtxPowNow();
+    const i = Number(el.dataset.vtxpow);
+    if (el.dataset.k === 'labels') p.labels[i] = el.value.trim();
+    else p.values[i] = Number(el.value);
+    cfg.msg = undefined;
+    render();
+  }));
+  document.getElementById('vtxpow-add')?.addEventListener('click', () => {
+    const p = vtxPowNow();
+    p.values.push(p.values[p.values.length - 1] ?? 25);
+    p.labels.push('?');
+    render();
+  });
+  document.getElementById('vtxpow-remove')?.addEventListener('click', () => {
+    const p = vtxPowNow();
+    p.values.pop();
+    p.labels.pop();
     render();
   });
   // Adjustments
@@ -1699,6 +1797,8 @@ const cfg: {
   leds?: LedT[];
   ledSel?: number;
   adj?: AdjRangeT[];
+  vtxR?: VtxRangeT[];
+  vtxPow?: { values: number[]; labels: string[] };
   vtxInfo?: string;
 } = { meta: {}, edits: {}, feat: {} };
 
@@ -1716,6 +1816,8 @@ async function cfgLoad(fresh = false) {
     cfg.map = undefined;
     cfg.leds = undefined;
     cfg.adj = undefined;
+    cfg.vtxR = undefined;
+    cfg.vtxPow = undefined;
   }
 }
 
@@ -1732,12 +1834,11 @@ function cfgInput(name: string): string {
   const changed = cfg.edits[name] !== undefined && cfg.edits[name] !== cur ? ' changed' : '';
   let dis = '';
   if (m?.locked) dis = 'Locked by your rules';
-  else if (m?.array) dis = 'A list: change it in the CLI tab';
   const title = esc(`${name}${m?.min !== undefined ? ` (${m.min}–${m.max})` : ''}${dis ? ` · ${dis}` : ''}`);
   const lock = m?.locked ? ' 🔒' : '';
   if (m?.options) return `<select class="tune${changed}" data-cfg="${esc(name)}" title="${title}" ${dis ? 'disabled' : ''}>${m.options.map((o) => `<option ${o.toUpperCase() === val.toUpperCase() ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>${lock}`;
   if (m?.string) return `<input type="text" class="tune${changed}" data-cfg="${esc(name)}" value="${esc(val === '-' ? '' : val)}" maxlength="${m.string.max}" title="${title}" ${dis ? 'disabled' : ''}>${lock}`;
-  if (m?.array) return `<code title="${title}">${esc(val)}</code>${lock}`;
+  if (m?.array) return `<input type="text" class="tune num${changed}" data-cfg="${esc(name)}" value="${esc(val)}" title="${title} · ${m.array} numbers, comma separated" ${dis ? 'disabled' : ''}>${lock}`;
   return `<input type="number" class="tune num${changed}" data-cfg="${esc(name)}" value="${esc(val)}" ${m?.min !== undefined ? `min="${m.min}" max="${m.max}"` : ''} title="${title}" ${dis ? 'disabled' : ''}>${lock}`;
 }
 
@@ -1776,7 +1877,7 @@ async function settingsTab(id: string): Promise<string> {
   if (id === 'gps') extra = liveCard('gps');
   if (id === 'ledstrip') extra = ledCard();
   if (id === 'motors') extra = liveCard('motors') + motorTestCard();
-  const pending = Object.entries(cfg.edits).filter(([k, v]) => cfg.data!.values[k] !== v).length + Object.keys(cfg.feat).length + (cfg.map && cfg.map !== cfg.data!.map ? 1 : 0) + osdPending() + ledPending();
+  const pending = Object.entries(cfg.edits).filter(([k, v]) => cfg.data!.values[k] !== v).length + Object.keys(cfg.feat).length + (cfg.map && cfg.map !== cfg.data!.map ? 1 : 0) + osdPending() + ledPending() + vtxPending();
   const first = id === 'power' || id === 'osdsettings' || id === 'vtx' || id === 'gps';
   return `<h2>${esc(spec.title)}</h2>${spec.intro ? `<div class="problem info">${esc(spec.intro)}</div>` : ''}${id === 'receiver' ? liveCard('receiver') : ''}${first ? extra + sections : sections + extra}${saveBar(pending, 'cfg-apply')}`;
 }
@@ -2057,6 +2158,8 @@ function wireCfg() {
     cfg.map = undefined;
     cfg.leds = undefined;
     cfg.adj = undefined;
+    cfg.vtxR = undefined;
+    cfg.vtxPow = undefined;
     cfg.msg = undefined;
     render();
   });
@@ -2092,6 +2195,12 @@ function wireCfg() {
     if ((!r || !r.errors.length) && ledPending()) {
       const l = await window.omni.applyLeds(cfg.leds!);
       r = r ? { ...l, applied: [...r.applied, ...l.applied] } : l;
+    }
+    if ((!r || !r.errors.length) && vtxPending()) {
+      const pw = vtxPowChanged() ? cfg.vtxPow : undefined;
+      if (pw && !confirm(`Change the VTX power levels to ${pw.labels.join(', ')} (values ${pw.values.join(', ')})?\n\nThe values must be what your VTX expects (check its manual or the VTX table preset).`)) return;
+      const v = await window.omni.applyVtx(vtxChanged(), pw);
+      r = r ? { ...v, applied: [...r.applied, ...v.applied] } : v;
     }
     if ((!r || !r.errors.length) && osdPending()) {
       const o = await window.omni.applyOsd(cfg.osd!.map(({ name, x, y, visible }) => ({ name, x, y, visible })));

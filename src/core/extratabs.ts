@@ -59,6 +59,68 @@ export function parseVtxRange(line: string): VtxRange | undefined {
   return { index, auxChannel, band, channel, power, start, end };
 }
 
+export function vtxRangeLine(v: VtxRange): string {
+  return `vtx ${v.index} ${v.auxChannel} ${v.band} ${v.channel} ${v.power} ${v.start} ${v.end}`;
+}
+
+export function vtxRangeActive(v: VtxRange): boolean {
+  return v.end > v.start;
+}
+
+/**
+ * Checks edited VTX switch rules (`vtx` lines) before sending; returns the lines that changed.
+ * A rule picks band/channel/power (0 = leave as is) while an AUX channel is in its range.
+ */
+export function checkVtxEdits(current: VtxRange[], edited: VtxRange[], t: VtxTable, isLockedAux: (ch: number) => boolean = () => false): { lines: string[]; errors: string[] } {
+  const lines: string[] = [];
+  const errors: string[] = [];
+  for (const e of edited) {
+    const cur = current.find((c) => c.index === e.index);
+    if (!cur) {
+      errors.push(`VTX rule ${e.index + 1} doesn't exist on this FC.`);
+      continue;
+    }
+    const n = `VTX rule ${e.index + 1}`;
+    const ints = [e.auxChannel, e.band, e.channel, e.power, e.start, e.end];
+    if (ints.some((x) => !Number.isInteger(x))) {
+      errors.push(`${n}: values must be whole numbers.`);
+      continue;
+    }
+    const line = vtxRangeLine(e);
+    if (line === vtxRangeLine(cur)) continue;
+    if (e.auxChannel < 0 || e.auxChannel > 13) errors.push(`${n}: channel must be AUX1-AUX14.`);
+    if ((vtxRangeActive(e) && isLockedAux(e.auxChannel)) || (vtxRangeActive(cur) && isLockedAux(cur.auxChannel))) errors.push(`${n}: AUX${(vtxRangeActive(e) ? e.auxChannel : cur.auxChannel) + 1} is locked in your My quad profile.`);
+    if (e.start < 900 || e.end > 2100 || e.start % 25 || e.end % 25) errors.push(`${n}: range must be 900-2100 in steps of 25.`);
+    if (e.band < 0 || (e.band > 0 && !t.bands.some((b) => b.number === e.band))) errors.push(`${n}: band ${e.band} isn't in this FC's VTX table.`);
+    if (e.channel < 0 || e.channel > Math.max(t.channels, 0)) errors.push(`${n}: channel must be 0 (no change) to ${t.channels}.`);
+    if (e.band > 0 && e.channel > 0 && !vtxFrequency(t, e.band, e.channel)) errors.push(`${n}: that band and channel has no frequency in the VTX table.`);
+    if (e.power < 0 || e.power > t.powerLabels.length) errors.push(`${n}: power must be 0 (no change) to ${t.powerLabels.length}.`);
+    lines.push(line);
+  }
+  // Rules left as they were must still point at a power level that exists (e.g. after removing a level).
+  for (const c of current) {
+    if (edited.some((e) => e.index === c.index) || !vtxRangeActive(c)) continue;
+    if (c.power > t.powerLabels.length) errors.push(`VTX rule ${c.index + 1} uses power level ${c.power}, which won't exist any more. Change that rule too.`);
+  }
+  return { lines, errors };
+}
+
+/** Changes to the VTX table's power levels (`vtxtable powerlevels/powervalues/powerlabels`). */
+export function checkVtxPowerEdits(t: VtxTable, values: number[], labels: string[]): { lines: string[]; errors: string[] } {
+  const errors: string[] = [];
+  const n = values.length;
+  if (n < 1 || n > 8) errors.push('A VTX table needs 1 to 8 power levels.');
+  if (labels.length !== n) errors.push('Each power level needs a value and a label.');
+  if (values.some((v) => !Number.isInteger(v) || v < 0 || v > 65535)) errors.push('Power values must be whole numbers 0-65535 (what your VTX expects: mW or a level number).');
+  if (labels.some((l) => !/^[A-Za-z0-9.+-]{1,3}$/.test(l))) errors.push('Power labels must be 1-3 letters or numbers with no spaces (e.g. 25, 200, 1W2).');
+  if (errors.length) return { lines: [], errors };
+  const lines: string[] = [];
+  if (n !== t.powerValues.length || n !== t.powerLabels.length) lines.push(`vtxtable powerlevels ${n}`);
+  if (values.join(' ') !== t.powerValues.join(' ')) lines.push(`vtxtable powervalues ${values.join(' ')}`);
+  if (labels.join(' ') !== t.powerLabels.join(' ')) lines.push(`vtxtable powerlabels ${labels.join(' ')}`);
+  return { lines, errors };
+}
+
 // ---------------- Adjustments ----------------
 
 /** Betaflight 4.5 adjustmentFunction_e, in order, with Configurator-style names. */

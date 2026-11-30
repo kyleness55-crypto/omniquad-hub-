@@ -120,3 +120,29 @@ describe('VTX, adjustments and LED lines', () => {
     expect((await mgr.applyConfigLines(['set motor_output_limit = 100'])).errors[0]).toMatch(/isn't a change/);
   });
 });
+
+describe('VTX switch rules and power levels', () => {
+  it('edits vtx lines and power levels with checks', async () => {
+    const x = await import('../src/core/extratabs');
+    const t = x.parseVtxTable([
+      'vtxtable bands 1', 'vtxtable channels 8', 'vtxtable band 1 RACEBAND R FACTORY 5658 5695 5732 5769 5806 5843 5880 5917',
+      'vtxtable powerlevels 4', 'vtxtable powervalues 25 200 600 1000', 'vtxtable powerlabels 25 200 600 1W2',
+    ]);
+    const cur = ['vtx 0 1 0 0 1 900 1300', 'vtx 1 1 0 0 2 1300 1700', 'vtx 2 1 0 0 4 1700 2100', 'vtx 3 0 0 0 0 900 900'].map((l) => x.parseVtxRange(l)!);
+    // High position: 1W2 -> 600 mW
+    const r = x.checkVtxEdits(cur, [{ ...cur[2], power: 3 }, { ...cur[0] }], t);
+    expect(r).toEqual({ lines: ['vtx 2 1 0 0 3 1700 2100'], errors: [] });
+    // Locked AUX, bad band, bad range
+    expect(x.checkVtxEdits(cur, [{ ...cur[3], auxChannel: 2, power: 1, start: 900, end: 1300 }], t, (c) => c === 2).errors[0]).toMatch(/locked/);
+    expect(x.checkVtxEdits(cur, [{ ...cur[0], band: 5 }], t).errors[0]).toMatch(/band 5/);
+    expect(x.checkVtxEdits(cur, [{ ...cur[0], end: 1310 }], t).errors[0]).toMatch(/steps of 25/);
+    expect(x.checkVtxEdits(cur, [{ ...cur[0], power: 5 }], t).errors[0]).toMatch(/power must be/);
+    // Power levels
+    expect(x.checkVtxPowerEdits(t, [25, 200, 600, 1000], ['25', '200', '600', '1W2']).lines).toEqual([]);
+    expect(x.checkVtxPowerEdits(t, [25, 200, 600], ['25', '200', '600']).lines).toEqual(['vtxtable powerlevels 3', 'vtxtable powervalues 25 200 600', 'vtxtable powerlabels 25 200 600']);
+    expect(x.checkVtxPowerEdits(t, [25, 200], ['25', 'too long']).errors.length).toBeGreaterThan(0);
+    // Removing level 4 while rule 2 still uses it
+    const t3 = { ...t, powerValues: [25, 200, 600], powerLabels: ['25', '200', '600'] };
+    expect(x.checkVtxEdits(cur, [], t3).errors[0]).toMatch(/won't exist/);
+  });
+});

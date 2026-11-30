@@ -346,7 +346,18 @@ export function checkEdit(name: string, value: string, meta: SettingMeta | undef
   if (isLockedSetting(name)) return { error: `${name} is locked by your rules.` };
   const scope = meta?.scope ?? SETTINGS[name]?.scope;
   if (!SETTINGS[name]) return { error: `${name} is not a Betaflight 4.5 setting.` };
-  if (meta?.array) return { error: `${name} is a list; change it in the CLI tab.` };
+  if (meta?.array) {
+    // Lists are comma separated, e.g. "2,3,0,1". Same length as now; each number in range.
+    const parts = v.split(/\s*,\s*/);
+    if (parts.length !== meta.array) return { error: `${name} needs ${meta.array} numbers separated by commas.` };
+    if (parts.some((x) => !/^-?\d+$/.test(x))) return { error: `${name} must be whole numbers separated by commas.` };
+    const nums = parts.map(Number);
+    const lo = meta.min ?? SETTINGS[name]?.min;
+    const hi = meta.max ?? SETTINGS[name]?.max;
+    if (lo !== undefined && nums.some((x) => x < lo)) return { error: `${name}: each number must be at least ${lo}.` };
+    if (hi !== undefined && nums.some((x) => x > hi)) return { error: `${name}: each number must be at most ${hi}.` };
+    return { line: `set ${name} = ${nums.join(',')}` };
+  }
   if (meta?.options) {
     const up = v.toUpperCase();
     const hit = meta.options.find((o) => o.toUpperCase() === up);
