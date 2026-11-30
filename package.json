@@ -18,7 +18,8 @@
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",
     "electron-updater": "6.8.11",
-    "serialport": "13.0.0"
+    "serialport": "13.0.0",
+    "usb": "2.18.0"
   },
   "devDependencies": {
     "@types/node": "22.20.7",
