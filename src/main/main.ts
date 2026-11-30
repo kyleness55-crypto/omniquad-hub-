@@ -18,6 +18,7 @@ import { BAUDS, MODE_NAMES, PORT_GROUPS, checkAuxEdits, checkPorts, decodeOsdPos
 import { PID_COLUMNS, PID_TABLE, SECTIONS, TUNING_SETTINGS, isLocked, optionsFor } from '../core/tuning';
 import { listPorts, openPort } from './serial';
 import { Store } from './store';
+import { ClaudePanel, AskInput } from './claude-panel';
 import { buildBugReport, bugReportFileName } from '../core/bugreport';
 import { PRESETS_BASE, Preset, PresetIndexEntry, checkPresetLines, defaultChoices, ownPresetText, parsePreset, presetLines } from '../core/presets';
 import { readFile, readdir, stat } from 'node:fs/promises';
@@ -418,6 +419,22 @@ ipcMain.handle('presets:saveMine', async (_e, title: string, description: string
   const file = path.join(minePresetsDir(), `${safe}.txt`);
   await writeFile(file, ownPresetText(title, description, lines), 'utf8');
   return { name: path.basename(file) };
+});
+// ---- Claude panel (Kyle's own API key; Claude only suggests, never changes settings) ----
+const claude = new ClaudePanel(store, (ch, payload) => win?.webContents.send(ch, payload));
+ipcMain.handle('claude:status', () => claude.status());
+ipcMain.handle('claude:setKey', (_e, key: string) => claude.setKey(String(key ?? '')));
+ipcMain.handle('claude:clearKey', () => claude.clearKey());
+ipcMain.handle('claude:setCap', (_e, usd: number) => claude.setCap(Number(usd)));
+ipcMain.handle('claude:reset', () => claude.reset());
+ipcMain.handle('claude:stop', () => claude.stop());
+ipcMain.handle('claude:ask', (_e, input: AskInput) =>
+  claude.ask({ question: String(input?.question ?? '').slice(0, 4000), tab: String(input?.tab ?? '').slice(0, 60), screen: String(input?.screen ?? '') }),
+);
+ipcMain.handle('claude:addPart', async (_e, id: string) => {
+  const part = await claude.addPart(String(id));
+  journal('log', `Added ${part.brand} ${part.model} to my parts list (from the Claude panel)`);
+  return part;
 });
 ipcMain.handle('bug:report', async (_e, description: string) => {
   const at = new Date();

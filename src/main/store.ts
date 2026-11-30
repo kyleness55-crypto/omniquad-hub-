@@ -5,12 +5,13 @@
  *   journal.jsonl
  * Parts come from the bundled data/parts.json.
  */
-import { appendFile, copyFile, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { compareDiffs, changesToCli, parseDiff, Change } from '../core/diff';
 import { JournalEntry, parseJournal, serializeEntry } from '../core/journal';
 import { BackupInfo, classifyImport, dateFromBackupName, safeFileName, uniqueName } from '../core/library';
-import { PartsLibrary } from '../core/parts';
+import { Part, PartsLibrary, validateLibrary } from '../core/parts';
+import { mergeParts } from '../core/claude';
 import { PracticeSnapshot } from '../core/practice';
 
 export class Store {
@@ -135,8 +136,68 @@ export class Store {
   // ---- parts ----
   private partsCache?: PartsLibrary;
   async parts(): Promise<PartsLibrary> {
-    if (!this.partsCache) this.partsCache = JSON.parse(await readFile(this.partsFile, 'utf8')) as PartsLibrary;
+    if (!this.partsCache) {
+      const lib = JSON.parse(await readFile(this.partsFile, 'utf8')) as PartsLibrary;
+      this.partsCache = { ...lib, parts: mergeParts(lib.parts, await this.userParts()) };
+    }
     return this.partsCache;
+  }
+
+  private get userPartsFile() {
+    return path.join(this.root, 'user-parts.json');
+  }
+
+  /** Parts Kyle added himself (from the Claude panel). Kept out of the bundled file so updates don't erase them. */
+  async userParts(): Promise<Part[]> {
+    try {
+      const j = JSON.parse(await readFile(this.userPartsFile, 'utf8'));
+      return Array.isArray(j?.parts) ? (j.parts as Part[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async addUserPart(part: Part): Promise<void> {
+    const mine = (await this.userParts()).filter((p) => p.id !== part.id);
+    mine.push(part);
+    const errs = validateLibrary({ version: 1, updated: '', parts: mine });
+    if (errs.length) throw new Error(errs.join('; '));
+    await mkdir(this.root, { recursive: true });
+    await writeFile(this.userPartsFile, JSON.stringify({ version: 1, parts: mine }, null, 1), 'utf8');
+    this.partsCache = undefined;
+  }
+
+  // ---- Claude panel: encrypted key and monthly spend ----
+  get claudeDir() {
+    return path.join(this.root, 'claude');
+  }
+
+  async readJson<T>(name: string): Promise<T | undefined> {
+    try {
+      return JSON.parse(await readFile(path.join(this.claudeDir, name), 'utf8')) as T;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async writeJson(name: string, v: unknown): Promise<void> {
+    await mkdir(this.claudeDir, { recursive: true });
+    await writeFile(path.join(this.claudeDir, name), JSON.stringify(v, null, 1), 'utf8');
+  }
+
+  async readBinary(name: string): Promise<Buffer | undefined> {
+    try {
+      return await readFile(path.join(this.claudeDir, name));
+    } catch {
+      return undefined;
+    }
+  }
+
+  async writeBinary(name: string, b: Buffer | undefined): Promise<void> {
+    await mkdir(this.claudeDir, { recursive: true });
+    const f = path.join(this.claudeDir, name);
+    if (b) await writeFile(f, b);
+    else await rm(f, { force: true });
   }
 
   /** Buy links may only open URLs that are in the parts library. */
