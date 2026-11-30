@@ -185,7 +185,7 @@ describe('settings tabs, ports and modes', () => {
     expect(fc.aux['3']).toBe('aux 3 13 1 1800 2100 0 0');
     expect((await mgr.applyConfigLines(['aux 2 0 0 900 900 0 0'])).errors[0]).toMatch(/camera-control/);
     expect((await mgr.applyConfigLines(['aux 4 13 2 1800 2100 0 0'])).errors[0]).toMatch(/AUX3/);
-    expect((await mgr.applyConfigLines(['defaults'])).errors[0]).toMatch(/isn't a ports/);
+    expect((await mgr.applyConfigLines(['defaults'])).errors[0]).toMatch(/isn't a change/);
     expect(fc.aux['2']).toBe('aux 2 32 2 1900 2100 0 0');
   });
 });

@@ -200,11 +200,60 @@ export class FakeFc {
         const active = this.activeNow;
         this.boxIdsNow.forEach((id, n) => { if (active.includes(id)) p[6 + (n >> 3)] |= 1 << (n & 7); });
         this.send(reply(cmd, p));
+      } else if (cmd === MSP.RAW_IMU || cmd === MSP.ATTITUDE || cmd === MSP.ALTITUDE || cmd === MSP.RAW_GPS || cmd === MSP.MOTOR || cmd === MSP.MOTOR_TELEMETRY) {
+        this.send(reply(cmd, this.sensorReply(cmd)));
+      } else if (cmd === MSP.ACC_CALIBRATION) {
+        this.accCalibrations++;
+        this.send(reply(cmd, new Uint8Array()));
+      } else if (cmd === MSP.SET_MOTOR) {
+        const n = bytes[3];
+        const p = bytes.slice(5, 5 + n);
+        this.motorValues = Array.from({ length: 8 }, (_, i) => p[i * 2] | (p[i * 2 + 1] << 8));
+        this.motorHistory.push(this.motorValues.slice());
+        this.send(reply(cmd, new Uint8Array()));
       } else if (cmd === MSP.SET_PASSTHROUGH) {
         this.state = 'fourway';
         this.send(reply(cmd, new Uint8Array([this.o.escCount])));
       }
     }
+  }
+
+  accCalibrations = 0;
+  motorValues: number[] = new Array(8).fill(1000);
+  motorHistory: number[][] = [];
+
+  /** Pretend sensors: a quad sitting almost level, gently rocking; no GPS fix. */
+  protected sensorReply(cmd: number): Uint8Array {
+    const t = (Date.now() % 100000) / 1000;
+    const out: number[] = [];
+    const w16 = (v: number) => out.push(v & 0xff, (v >> 8) & 0xff);
+    const w32 = (v: number) => out.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff);
+    const roll = 3 * Math.sin(t * 0.7);
+    const pitch = 2 * Math.cos(t * 0.5);
+    if (cmd === MSP.RAW_IMU) {
+      w16(Math.round(2048 * Math.sin((roll * Math.PI) / 180)));
+      w16(Math.round(-2048 * Math.sin((pitch * Math.PI) / 180)));
+      w16(2048);
+      w16(Math.round(2.1 * Math.cos(t * 0.7) + (Math.random() - 0.5) * 2));
+      w16(Math.round(-1 * Math.sin(t * 0.5) + (Math.random() - 0.5) * 2));
+      w16(Math.round((Math.random() - 0.5) * 2));
+      w16(0); w16(0); w16(0);
+    } else if (cmd === MSP.ATTITUDE) {
+      w16(Math.round(roll * 10)); w16(Math.round(pitch * 10)); w16(Math.round((t * 5) % 360));
+    } else if (cmd === MSP.ALTITUDE) {
+      w32(Math.round(20 * Math.sin(t / 4))); w16(0);
+    } else if (cmd === MSP.RAW_GPS) {
+      out.push(0, 0); w32(0); w32(0); w16(0); w16(0); w16(0); w16(0);
+    } else if (cmd === MSP.MOTOR) {
+      for (let i = 0; i < 8; i++) w16(i < 4 ? this.motorValues[i] : 0);
+    } else if (cmd === MSP.MOTOR_TELEMETRY) {
+      out.push(4);
+      for (let i = 0; i < 4; i++) {
+        const v = this.motorValues[i];
+        w32(v > 1000 ? Math.round((v - 1000) * 60) : 0); w16(0); out.push(30); w16(0); w16(0); w16(0);
+      }
+    }
+    return new Uint8Array(out);
   }
 
   private onCli(text: string) {

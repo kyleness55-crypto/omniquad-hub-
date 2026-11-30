@@ -179,3 +179,38 @@ label.chk { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
 .card progress { width: 100%; height: 16px; }
 button.danger { background: var(--stop); color: #fff; border-color: var(--stop); }
 .fw-row label.chk { flex-direction: row; }
+
+/* Sensors */
+canvas.sensor-graph { width: 100%; height: auto; background: rgba(0, 0, 0, 0.25); border-radius: 6px; display: block; margin-top: 6px; }
+.legend .l-x { color: #e5534b; }
+.legend .l-y { color: #57ab5a; }
+.legend .l-z { color: #539bf5; }
+
+/* Setup model */
+.model-wrap { perspective: 700px; height: 260px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.quad-model { transform-style: preserve-3d; transition: transform 60ms linear; }
+.quad-model svg .arm, .mt-diagram svg .arm { stroke: #888; stroke-width: 10; stroke-linecap: round; }
+.quad-model svg .prop, .mt-diagram svg .prop { fill: rgba(255, 193, 7, 0.18); stroke: #ffc107; stroke-width: 2; }
+.quad-model svg .propn, .mt-diagram svg .propn { fill: #fff; font: bold 18px sans-serif; }
+.quad-model svg .body, .mt-diagram svg .body { fill: #333; stroke: #aaa; stroke-width: 2; }
+.quad-model svg .nose, .mt-diagram svg .nose { fill: #e5534b; }
+
+/* LED strip */
+.led-wrap { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.led-grid { display: inline-block; border: 1px solid #555; }
+.led-row { display: flex; }
+.led-cell { width: 20px; height: 20px; border: 1px solid #2c2c2c; font-size: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #fff; text-shadow: 0 0 2px #000; }
+.led-cell.on { border-color: #888; }
+.led-cell.sel { outline: 2px solid #ffc107; }
+.led-table tr.sel td { background: rgba(255, 193, 7, 0.1); }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: middle; border: 1px solid #666; }
+
+/* Motor test */
+.mt-wrap { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+.mt-diagram svg { width: 160px; height: 160px; }
+.mt-sliders { display: flex; gap: 18px; }
+.mt-col { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.mt-col.master { border-left: 1px solid #444; padding-left: 18px; }
+input.mt-slider { writing-mode: vertical-lr; direction: rtl; height: 160px; width: 28px; }
+.led-table td label.chk { display: inline-flex; align-items: center; gap: 2px; margin: 0 6px 2px 0; white-space: nowrap; }
+.led-table td:nth-child(4) { max-width: 300px; }

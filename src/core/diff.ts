@@ -55,7 +55,10 @@ export function parseDiff(text: string): DiffDoc {
     }
     const parts = line.split(/\s+/);
     const cmd = parts[0];
-    if (INDEXED.has(cmd) && parts.length > 1) {
+    if ((cmd === 'vtxtable' && parts[1] === 'band') || cmd === 'mode_color') {
+      // Two indexes: "vtxtable band <n> ..." and "mode_color <mode> <function> <color>".
+      upsert(doc, { scope: 'global', key: parts.slice(0, 3).join(' '), value: parts.slice(3).join(' '), line });
+    } else if (INDEXED.has(cmd) && parts.length > 1) {
       upsert(doc, { scope: 'global', key: `${cmd} ${parts[1]}`, value: parts.slice(2).join(' '), line });
     } else {
       upsert(doc, { scope: 'global', key: cmd, value: parts.slice(1).join(' '), line });

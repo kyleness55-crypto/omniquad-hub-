@@ -37,8 +37,13 @@ interface TabSpec { id: string; title: string; intro?: string; sections: Array<{
 interface PortCfg { id: number; name: string; mask: number; mspBaud: number; gpsBaud: number; telemetryBaud: number; blackboxBaud: number }
 interface AuxRange { slot: number; modeId: number; channel: number; start: number; end: number; logic: number; linkedTo: number }
 interface OsdItem { name: string; raw: number; x: number; y: number; visible: boolean }
-interface CfgLayout { tabs: TabSpec[]; featureLabels: Record<string, string>; modeNames: Record<string, string>; portGroups: Record<string, { label: string; options: Record<string, number> }>; bauds: number[] }
-interface CfgData { values: Record<string, string>; features: { enabled: string[]; available: string[] }; activeProfile: number; ports: PortCfg[]; aux: AuxRange[]; map?: string; osd: OsdItem[]; status?: Identity['status'] }
+interface CfgLayout { tabs: TabSpec[]; featureLabels: Record<string, string>; modeNames: Record<string, string>; portGroups: Record<string, { label: string; options: Record<string, number> }>; bauds: number[]; adjFunctions: string[]; ledFunctions: Array<{ code: string; label: string }>; ledOverlays: Array<{ code: string; label: string }> }
+interface VtxTableT { bands: Array<{ number: number; name: string; letter: string; factory: boolean; freqs: number[] }>; channels: number; powerValues: number[]; powerLabels: string[] }
+interface AdjRangeT { index: number; rangeChannel: number; start: number; end: number; fn: number; adjustChannel: number; center: number; scale: number }
+interface LedT { index: number; x: number; y: number; dirs: string; fn: string; overlays: string; color: number }
+interface CfgExtra { vtxTable: VtxTableT; vtxRanges: Array<{ index: number; auxChannel: number; band: number; channel: number; power: number; start: number; end: number }>; adj: AdjRangeT[]; leds: LedT[]; colors: Array<{ index: number; h: number; s: number; v: number }> }
+interface LiveSampleT { channels: number[]; activeModes: number[]; imu?: { acc: number[]; gyro: number[]; mag: number[] }; attitude?: { roll: number; pitch: number; yaw: number }; altitude?: { altitudeM: number; varioCms: number }; gps?: { fix: boolean; sats: number; lat: number; lon: number; altM: number; speedMs: number; courseDeg: number }; motors?: number[]; telemetry?: Array<{ rpm: number; invalidPct: number; tempC: number }>; battery?: { voltage: number; cellCount: number } }
+interface CfgData { values: Record<string, string>; features: { enabled: string[]; available: string[] }; activeProfile: number; ports: PortCfg[]; aux: AuxRange[]; map?: string; osd: OsdItem[]; extra?: CfgExtra; status?: Identity['status'] }
 type ApplyResult = { applied: string[]; errors: string[]; state: AppState };
 interface ImportResult { file: string; kind: string; savedAs?: string }
 
@@ -89,7 +94,14 @@ interface Window {
       checkMelody(rtttl: string): Promise<{ ok: boolean; used: number; noteCount: number; errors: string[] }>;
       melodyPresets(): Promise<Array<{ name: string; rtttl: string }>>;
       liveStart(): Promise<{ ok: boolean; message?: string; state: AppState }>;
-      liveSample(): Promise<{ channels: number[]; activeModes: number[] }>;
+      liveSample(parts?: string[]): Promise<LiveSampleT>;
+      calibrateAcc(): Promise<boolean>;
+      motorStart(propsOff: boolean): Promise<{ ok: boolean; problems: string[]; battery: { voltage: number; cellCount: number }; max?: number }>;
+      motorSet(values: number[]): Promise<boolean>;
+      motorStop(): Promise<void>;
+      applyAdjustments(a: AdjRangeT[]): Promise<ApplyResult>;
+      applyLeds(l: LedT[]): Promise<ApplyResult>;
+      vtxInfo(): Promise<string>;
       liveStop(): Promise<void>;
       backups(): Promise<BackupInfo[]>;
       readBackup(name: string): Promise<string>;
@@ -147,11 +159,16 @@ const TABS: Array<{ id: string; label: string; phase?: string; isNew?: boolean }
   { id: 'configuration', label: 'Configuration' },
   { id: 'power', label: 'Power & Battery' },
   { id: 'failsafe', label: 'Failsafe' },
+  { id: 'gps', label: 'GPS', isNew: true },
   { id: 'pid', label: 'PID Tuning' },
   { id: 'receiver', label: 'Receiver' },
   { id: 'modes', label: 'Modes' },
+  { id: 'adjustments', label: 'Adjustments', isNew: true },
   { id: 'motors', label: 'Motors' },
   { id: 'osd', label: 'OSD' },
+  { id: 'vtx', label: 'Video Transmitter', isNew: true },
+  { id: 'ledstrip', label: 'LED Strip', isNew: true },
+  { id: 'sensors', label: 'Sensors', isNew: true },
   { id: 'blackbox', label: 'Blackbox' },
   { id: 'cli', label: 'CLI' },
   'sep',
@@ -276,6 +293,7 @@ function setupTab(): string {
       <tr><td>Arming blocked by</td><td>${esc(s.armingDisableFlags.join(', ') || 'nothing')}</td></tr>
       <tr><td>Access</td><td>${id.readOnly ? 'Read only' : 'Read and write (with your confirm for save)'}</td></tr>
     </table></div>
+    ${attitudeCard()}
     <div class="card"><h3>Backup</h3>
       <p>${lastResult?.backupPath ? `Saved your <code>diff all</code> to ${esc(lastResult.backupPath)}` : state.practice ? 'Practice mode never writes backups. Your real backups are untouched.' : 'A backup is saved every time you connect.'}</p>
       <button id="open-backups">Open backups folder</button></div>`;
@@ -708,6 +726,7 @@ function placeholder(label: string, phase?: string): string {
 
 function render() {
   stopLivePolling();
+  if (mt.active && (activeTab !== 'motors' || state.mode !== 'betaflight' || !liveOn)) void stopMotorTest('Motor test stopped: you left the Motors tab.');
   stop3d();
   if (state.mode !== 'betaflight') liveOn = false;
   renderTabs();
@@ -721,6 +740,10 @@ function render() {
     blackbox: () => settingsTab('blackbox'),
     motors: () => settingsTab('motors'),
     osd: () => settingsTab('osdsettings'),
+    gps: () => settingsTab('gps'),
+    vtx: () => settingsTab('vtx'),
+    ledstrip: () => settingsTab('ledstrip'),
+    adjustments: adjustmentsTab,
     ports: portsTab,
     modes: modesTab,
     pid: pidTab, home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, build3d: build3dTab, presets: presetsTab, logs: logsTab, firmware: firmwareTab };
@@ -739,14 +762,17 @@ function render() {
         wire3d();
         wirePresets();
         wireFirmware();
+        wireExtraTabs();
       })
       .catch((err) => {
         if (activeTab === want) $('content').innerHTML = `<h2>${esc(tab.label)}</h2><div class="problem stop">${esc(String(err?.message ?? err))}</div>`;
       });
     return;
   }
-  const html = tab.id === 'setup' ? setupTab() : tab.id === 'esc' ? escTab() : tab.id === 'cli' ? cliTab() : placeholder(tab.label, tab.phase);
+  const html = tab.id === 'setup' ? setupTab() : tab.id === 'sensors' ? sensorsTab() : tab.id === 'esc' ? escTab() : tab.id === 'cli' ? cliTab() : placeholder(tab.label, tab.phase);
   $('content').innerHTML = html;
+  wireLive();
+  wireExtraTabs();
   document.getElementById('open-backups')?.addEventListener('click', () => window.omni.openBackups());
   wireEsc();
   const send = document.getElementById('cli-send');
@@ -778,6 +804,432 @@ function render() {
   document.getElementById('cli-pend-clear')?.addEventListener('click', () => {
     cliPending = [];
     render();
+  });
+}
+
+// ---------------- Sensors, Setup model, GPS, VTX, Adjustments, LED Strip, motor test ----------------
+
+const AUX_NAMES = Array.from({ length: 12 }, (_, i) => `AUX${i + 1}`);
+
+/** Sensor history for the graphs (Configurator's Sensors tab). */
+const sens: { gyro: number[][]; acc: number[][]; alt: number[]; scaleGyro: number; scaleAcc: number } = { gyro: [], acc: [], alt: [], scaleGyro: 500, scaleAcc: 2 };
+const SENS_POINTS = 300;
+let attNow: { roll: number; pitch: number; yaw: number } | undefined;
+let yawOffset = 0;
+let accCalMsg: { kind: 'ok' | 'warn' | 'stop'; text: string } | undefined;
+
+function sensorsTab(): string {
+  if (state.mode !== 'betaflight') return notConnected('Sensors');
+  const graph = (id: string, title: string, unit: string, scaleId: string, scales: number[], cur: number) => `<div class="card"><h3>${title}</h3>
+    <div class="row"><label>Scale: <select id="${scaleId}">${scales.map((x) => `<option value="${x}" ${x === cur ? 'selected' : ''}>±${x} ${unit}</option>`).join('')}</select></label>
+    <span class="small-text" id="${id}-now"></span></div><canvas class="sensor-graph" id="${id}" width="900" height="200"></canvas>
+    <div class="legend small-text"><span class="l-x">■ X (roll)</span> <span class="l-y">■ Y (pitch)</span> <span class="l-z">■ Z (yaw)</span></div></div>`;
+  return `<h2>Sensors</h2>${liveCard('sensors')}
+    ${graph('g-gyro', 'Gyroscope', 'deg/s', 'g-gyro-scale', [50, 100, 250, 500, 1000, 2000], sens.scaleGyro)}
+    ${graph('g-acc', 'Accelerometer', 'g', 'g-acc-scale', [0.5, 1, 2, 4, 8, 16], sens.scaleAcc)}
+    <div class="card"><h3>Barometer (DPS310)</h3><p class="small-text" id="g-alt-now">-</p><canvas class="sensor-graph" id="g-alt" width="900" height="120"></canvas></div>
+    <p class="muted small-text">Same as Configurator's Sensors tab. Sitting still, gyro lines should be flat near 0 and the accelerometer Z near 1 g. Tap the frame to see the gyro react.</p>`;
+}
+
+function drawGraph(id: string, series: number[][], range: number, colors: string[]) {
+  const c = document.getElementById(id) as HTMLCanvasElement | null;
+  if (!c) return;
+  const g = c.getContext('2d')!;
+  const w = c.width;
+  const h = c.height;
+  g.clearRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(128,128,128,0.35)';
+  g.lineWidth = 1;
+  for (const f of [0.25, 0.5, 0.75]) {
+    g.beginPath();
+    g.moveTo(0, h * f);
+    g.lineTo(w, h * f);
+    g.stroke();
+  }
+  g.lineWidth = 2;
+  series.forEach((pts, k) => {
+    g.strokeStyle = colors[k];
+    g.beginPath();
+    pts.forEach((v, i) => {
+      const x = (i / (SENS_POINTS - 1)) * w;
+      const y = h / 2 - (Math.max(-range, Math.min(range, v)) / range) * (h / 2 - 2);
+      if (i) g.lineTo(x, y);
+      else g.moveTo(x, y);
+    });
+    g.stroke();
+  });
+}
+
+const AXIS_COLORS = ['#e5534b', '#57ab5a', '#539bf5'];
+
+function onLiveSample(tab: string, s: LiveSampleT) {
+  if (tab === 'sensors') {
+    const push = (arr: number[][], v: number[]) => {
+      for (let k = 0; k < 3; k++) {
+        (arr[k] ??= []).push(v[k] ?? 0);
+        if (arr[k].length > SENS_POINTS) arr[k].shift();
+      }
+    };
+    if (s.imu) {
+      push(sens.gyro, s.imu.gyro);
+      push(sens.acc, s.imu.acc);
+      drawGraph('g-gyro', sens.gyro, sens.scaleGyro, AXIS_COLORS);
+      drawGraph('g-acc', sens.acc, sens.scaleAcc, AXIS_COLORS);
+      const gn = document.getElementById('g-gyro-now');
+      if (gn) gn.textContent = `X ${s.imu.gyro[0]} · Y ${s.imu.gyro[1]} · Z ${s.imu.gyro[2]} deg/s`;
+      const an = document.getElementById('g-acc-now');
+      if (an) an.textContent = `X ${s.imu.acc[0].toFixed(2)} · Y ${s.imu.acc[1].toFixed(2)} · Z ${s.imu.acc[2].toFixed(2)} g`;
+    }
+    if (s.altitude) {
+      sens.alt.push(s.altitude.altitudeM);
+      if (sens.alt.length > SENS_POINTS) sens.alt.shift();
+      const lo = Math.min(...sens.alt);
+      const hi = Math.max(...sens.alt);
+      const mid = (lo + hi) / 2;
+      drawGraph('g-alt', [sens.alt.map((v) => v - mid)], Math.max(0.5, (hi - lo) / 2 + 0.1), ['#c69026']);
+      const t = document.getElementById('g-alt-now');
+      if (t) t.textContent = `Altitude ${s.altitude.altitudeM.toFixed(2)} m (relative to where it powered up)`;
+    }
+  } else if (tab === 'setup' && s.attitude) {
+    attNow = s.attitude;
+    const m = document.getElementById('quad-model');
+    if (m) m.style.transform = quadTransform(s.attitude);
+    const t = document.getElementById('att-now');
+    if (t) t.textContent = `Roll ${s.attitude.roll.toFixed(1)}° · Pitch ${s.attitude.pitch.toFixed(1)}° · Heading ${Math.round((s.attitude.yaw - yawOffset + 360) % 360)}°`;
+  } else if (tab === 'gps' && s.gps) {
+    const box = document.getElementById('gps-live');
+    if (box) box.outerHTML = gpsLiveHtml(s.gps);
+  } else if (tab === 'motors' && s.motors) {
+    s.motors.slice(0, 4).forEach((v, i) => {
+      const t = document.getElementById(`mt-out-${i}`);
+      if (t) t.textContent = v ? String(v) : '-';
+    });
+  }
+}
+
+function quadTransform(a: { roll: number; pitch: number; yaw: number }): string {
+  // Look from behind and above, like Configurator's model.
+  return `rotateX(60deg) rotateZ(${-(a.yaw - yawOffset)}deg) rotateY(${a.roll}deg) rotateX(${a.pitch}deg)`;
+}
+
+function quadSvg(): string {
+  const prop = (x: number, y: number, n: number) => `<circle cx="${x}" cy="${y}" r="34" class="prop"/><text x="${x}" y="${y + 6}" text-anchor="middle" class="propn">${n}</text>`;
+  return `<svg viewBox="0 0 200 200" width="220" height="220">
+    <line x1="40" y1="40" x2="160" y2="160" class="arm"/><line x1="160" y1="40" x2="40" y2="160" class="arm"/>
+    ${prop(160, 160, 1)}${prop(160, 40, 2)}${prop(40, 160, 3)}${prop(40, 40, 4)}
+    <rect x="78" y="72" width="44" height="56" rx="6" class="body"/><path d="M100 50 L112 74 L88 74 Z" class="nose"/></svg>`;
+}
+
+function attitudeCard(): string {
+  if (state.mode !== 'betaflight') return '';
+  const a = attNow ?? { roll: 0, pitch: 0, yaw: 0 };
+  return `<div class="card"><h3>Quad model and accelerometer</h3>
+    ${liveCard('setup').replace(/^<div class="card"><h3>[^<]*<\/h3>/, '').replace(/<\/div>$/, '')}
+    <div class="model-wrap"><div id="quad-model" class="quad-model" style="transform:${quadTransform(a)}">${quadSvg()}</div></div>
+    <p class="small-text" id="att-now">${liveOn ? '' : 'Start the live model to see the quad move.'}</p>
+    <div class="row"><button id="att-reset" ${liveOn ? '' : 'disabled'}>Reset heading</button>
+    <button id="acc-cal" ${liveOn ? '' : 'disabled'}>Calibrate accelerometer</button></div>
+    <p class="muted small-text">Angle mode uses the accelerometer to know what "level" is. If the quad drifts in Angle mode, put it on a flat, level surface, don't touch it, and calibrate. The FC saves it by itself. Numbers on the props are Betaflight's motor numbers.</p>
+    ${accCalMsg ? `<div class="problem ${accCalMsg.kind === 'ok' ? 'info' : accCalMsg.kind}">${esc(accCalMsg.text)}</div>` : ''}</div>`;
+}
+
+function gpsLiveHtml(g?: LiveSampleT['gps']): string {
+  if (!g) return '<div id="gps-live" class="small-text muted">Waiting for GPS data…</div>';
+  return `<div id="gps-live"><table class="kv"><tr><td>Fix</td><td>${g.fix ? '<b class="good">3D fix</b>' : '<span class="bad">No fix</span>'}</td></tr>
+    <tr><td>Satellites</td><td>${g.sats}</td></tr>
+    <tr><td>Position</td><td>${g.fix ? `${g.lat.toFixed(6)}, ${g.lon.toFixed(6)}` : '-'}</td></tr>
+    <tr><td>Altitude</td><td>${g.altM} m</td></tr><tr><td>Speed</td><td>${(g.speedMs * 3.6).toFixed(1)} km/h</td></tr>
+    <tr><td>Heading</td><td>${g.courseDeg.toFixed(0)}°</td></tr></table>
+    ${!g.fix && g.sats === 0 ? '<p class="muted small-text">No satellites: either no GPS is connected, or it needs open sky for a few minutes.</p>' : ''}</div>`;
+}
+
+// ---- Video Transmitter ----
+function vtxCard(): string {
+  const t = cfg.data!.extra?.vtxTable;
+  const v = (n: string) => Number(cfg.edits[n] ?? cfg.data!.values[n] ?? 0);
+  const band = v('vtx_band');
+  const ch = v('vtx_channel');
+  const pw = v('vtx_power');
+  if (!t || !t.bands.length) {
+    return `<div class="card"><h3>VTX table</h3><p>This FC has no VTX table, so band, channel and power can't be picked by name. Load the VTX table preset for your VTX (Presets tab) or paste it in the CLI.</p></div>`;
+  }
+  const freq = band ? t.bands.find((b) => b.number === band)?.freqs[ch - 1] : v('vtx_freq');
+  const chg = (n: string) => (cfg.edits[n] !== undefined && cfg.edits[n] !== cfg.data!.values[n] ? ' changed' : '');
+  const ranges = (cfg.data!.extra?.vtxRanges ?? []).filter((r) => r.end > r.start);
+  const powName = (p: number) => t.powerLabels[p - 1] ?? (p ? `level ${p}` : 'no change');
+  return `<div class="card"><h3>Band, channel and power</h3>
+    <table class="kv tunekv">
+    <tr><td>Band</td><td><select class="tune${chg('vtx_band')}" data-cfg="vtx_band"><option value="0" ${band === 0 ? 'selected' : ''}>Frequency mode (no band)</option>${t.bands.map((b) => `<option value="${b.number}" ${b.number === band ? 'selected' : ''}>${esc(b.letter)}: ${esc(b.name)}</option>`).join('')}</select></td></tr>
+    <tr><td>Channel</td><td><select class="tune${chg('vtx_channel')}" data-cfg="vtx_channel" ${band ? '' : 'disabled'}>${Array.from({ length: t.channels }, (_, i) => i + 1).map((c) => { const f = t.bands.find((b) => b.number === band)?.freqs[c - 1]; return `<option value="${c}" ${c === ch ? 'selected' : ''} ${band && !f ? 'disabled' : ''}>${c}${f ? ` (${f} MHz)` : ''}</option>`; }).join('')}</select></td></tr>
+    <tr><td>Power</td><td><select class="tune${chg('vtx_power')}" data-cfg="vtx_power">${t.powerLabels.map((l, i) => `<option value="${i + 1}" ${i + 1 === pw ? 'selected' : ''}>${esc(l)}${t.powerValues[i] !== undefined ? ` (${t.powerValues[i]})` : ''}</option>`).join('')}</select></td></tr>
+    <tr><td>Frequency</td><td><b>${freq ? `${freq} MHz` : '-'}</b></td></tr></table>
+    <p class="muted small-text">Match this on your goggles. For park flying, 25 mW is plenty and keeps you from blocking other pilots.</p></div>
+    <div class="card"><h3>Power on a switch</h3>${ranges.length ? `<table class="kv">${ranges.map((r) => `<tr><td>${AUX_NAMES[r.auxChannel] ?? `AUX${r.auxChannel + 1}`} ${r.start}-${r.end}</td><td>${r.power ? powName(r.power) : ''}${r.band ? ` · band ${r.band}` : ''}${r.channel ? ` · channel ${r.channel}` : ''}</td></tr>`).join('')}</table>` : '<p class="muted">No switch rules.</p>'}
+    <p class="muted small-text">These "vtx" rules change the VTX from a switch in flight. Shown here; change them in the CLI.</p></div>
+    <div class="card"><h3>VTX table</h3><table class="kv small-text"><tr><th>Band</th>${Array.from({ length: t.channels }, (_, i) => `<th>${i + 1}</th>`).join('')}</tr>
+    ${t.bands.map((b) => `<tr><td>${esc(b.letter)} ${esc(b.name)}</td>${Array.from({ length: t.channels }, (_, i) => `<td>${b.freqs[i] || '-'}</td>`).join('')}</tr>`).join('')}</table>
+    <p class="small-text">Power levels: ${t.powerLabels.map((l, i) => `${esc(l)} = ${t.powerValues[i] ?? '?'}`).join(', ')}</p>
+    <div class="row"><button id="vtx-info">Ask the VTX (vtx_info)</button></div>${cfg.vtxInfo !== undefined ? `<pre class="cli-out small-pre">${esc(cfg.vtxInfo)}</pre>` : ''}</div>`;
+}
+
+// ---- LED strip ----
+function ledsNow(): LedT[] {
+  if (!cfg.leds) cfg.leds = (cfg.data!.extra?.leds ?? []).map((l) => ({ ...l }));
+  return cfg.leds;
+}
+function ledPending(): number {
+  if (!cfg.leds) return 0;
+  const key = (l: LedT) => `${l.x},${l.y}:${l.dirs}:${l.fn}${l.overlays}:${l.color}`;
+  return cfg.leds.filter((l) => {
+    const c = cfg.data!.extra?.leds.find((x) => x.index === l.index);
+    return !c || key(c) !== key(l);
+  }).length;
+}
+function ledUsed(l: LedT): boolean {
+  return !(l.x === 0 && l.y === 0 && !l.dirs && l.fn === 'C' && !l.overlays && l.color === 0);
+}
+function ledColorCss(i: number): string {
+  const c = cfg.data!.extra?.colors.find((x) => x.index === i);
+  if (!c) return '#444';
+  const white = c.s / 255;
+  return `hsl(${c.h}, ${(100 - white * 100).toFixed(0)}%, ${((c.v / 255) * (50 + 50 * white)).toFixed(0)}%)`;
+}
+function ledCard(): string {
+  const leds = ledsNow();
+  if (!leds.length) return '<div class="card"><h3>LED layout</h3><p class="muted">This firmware has no LED strip support built in.</p></div>';
+  const L = cfg.layout!;
+  const used = leds.filter(ledUsed);
+  const at = new Map(used.map((l) => [`${l.x},${l.y}`, l]));
+  const grid = Array.from({ length: 16 }, (_, y) => `<div class="led-row">${Array.from({ length: 16 }, (_, x) => {
+    const l = at.get(`${x},${y}`);
+    return `<span class="led-cell${l ? ' on' : ''}${l && l.index === cfg.ledSel ? ' sel' : ''}" data-ledxy="${x},${y}" ${l ? `style="background:${ledColorCss(l.color)}"` : ''}>${l ? l.index + 1 : ''}</span>`;
+  }).join('')}</div>`).join('');
+  const rows = used.map((l) => `<tr class="${l.index === cfg.ledSel ? 'sel' : ''}"><td><label><input type="radio" name="ledsel" data-ledsel="${l.index}" ${l.index === cfg.ledSel ? 'checked' : ''}> #${l.index + 1}</label></td>
+    <td>${l.x},${l.y}</td>
+    <td><select data-ledfn="${l.index}">${L.ledFunctions.map((f) => `<option value="${f.code}" ${f.code === l.fn ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select></td>
+    <td>${L.ledOverlays.map((o) => `<label class="chk small-text"><input type="checkbox" data-ledov="${l.index}" value="${o.code}" ${l.overlays.includes(o.code) ? 'checked' : ''}>${esc(o.label)}</label>`).join(' ')}</td>
+    <td>${['N', 'E', 'S', 'W', 'U', 'D'].map((d) => `<label class="chk small-text"><input type="checkbox" data-leddir="${l.index}" value="${d}" ${l.dirs.includes(d) ? 'checked' : ''}>${d}</label>`).join('')}</td>
+    <td><select data-ledcol="${l.index}">${Array.from({ length: 16 }, (_, i) => `<option value="${i}" ${i === l.color ? 'selected' : ''}>${i}</option>`).join('')}</select> <span class="swatch" style="background:${ledColorCss(l.color)}"></span></td></tr>`).join('');
+  return `<div class="card"><h3>LED layout</h3>
+    <p class="muted small-text">Like Configurator's LED grid. LEDs are numbered in wire order. Add an LED, then click a grid square to move the selected LED there.</p>
+    <div class="led-wrap"><div class="led-grid">${grid}</div>
+    <div><div class="row"><button id="led-add" ${used.length >= leds.length ? 'disabled' : ''}>Add LED</button><button id="led-remove" ${used.length ? '' : 'disabled'}>Remove last LED</button></div>
+    ${used.length ? `<table class="kv small-text led-table"><tr><th>LED</th><th>x,y</th><th>Function</th><th>Overlays</th><th>Facing</th><th>Color</th></tr>${rows}</table>` : '<p class="muted">No LEDs set up.</p>'}</div></div></div>`;
+}
+
+// ---- Adjustments ----
+async function adjustmentsTab(): Promise<string> {
+  if (state.mode !== 'betaflight') return notConnected('Adjustments');
+  await cfgLoad();
+  if (!cfg.adj) cfg.adj = (cfg.data!.extra?.adj ?? []).map((a) => ({ ...a }));
+  const F = cfg.layout!.adjFunctions;
+  const active = (a: AdjRangeT) => a.fn !== 0 && a.end > a.start;
+  const shown = cfg.adj.filter((a, i) => active(a) || active(cfg.data!.extra!.adj[i] ?? a) || a.end > a.start);
+  const pending = adjPending();
+  const auxSel = (attr: string, v: number) => `<select ${attr}>${AUX_NAMES.map((n, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+  const rows = shown.map((a) => {
+    const c = cfg.data!.extra!.adj.find((x) => x.index === a.index);
+    const ch = c && JSON.stringify(c) !== JSON.stringify(a) ? ' class="changed"' : '';
+    return `<tr${ch}><td>#${a.index + 1}</td>
+      <td>When ${auxSel(`data-adj="${a.index}" data-k="rangeChannel"`, a.rangeChannel)} is between
+        <input type="number" class="num" step="25" min="900" max="2100" value="${a.start}" data-adj="${a.index}" data-k="start"> and
+        <input type="number" class="num" step="25" min="900" max="2100" value="${a.end}" data-adj="${a.index}" data-k="end"></td>
+      <td>change <select data-adj="${a.index}" data-k="fn">${F.map((n, i) => `<option value="${i}" ${i === a.fn ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></td>
+      <td>using ${auxSel(`data-adj="${a.index}" data-k="adjustChannel"`, a.adjustChannel)}</td>
+      <td><button class="small" data-adjoff="${a.index}">Remove</button></td></tr>`;
+  }).join('');
+  return `<h2>Adjustments</h2><div class="problem info">Adjustments let a switch or knob on your radio change a setting while flying, like Configurator's Adjustments tab. Example: "when AUX4 is high, change Pitch & Roll P using AUX5". Most pilots don't need any.</div>
+    <div class="card"><h3>Adjustment ranges</h3>${rows ? `<table class="kv adj-table">${rows}</table>` : '<p class="muted">None set up.</p>'}
+    <div class="row"><button id="adj-add" ${cfg.adj.some((a) => !(a.end > a.start)) ? '' : 'disabled'}>Add adjustment</button></div>
+    <p class="muted small-text">AUX3 is your camera control switch; avoid using it here.</p></div>
+    ${saveBar(pending, 'adj-apply')}`;
+}
+function adjPending(): number {
+  if (!cfg.adj) return 0;
+  return cfg.adj.filter((a) => JSON.stringify(a) !== JSON.stringify(cfg.data!.extra?.adj.find((x) => x.index === a.index))).length;
+}
+
+// ---- Motor test ----
+const mt: { active: boolean; propsOff: boolean; values: number[]; master: number; max: number; timer?: ReturnType<typeof setInterval>; msg?: { kind: 'ok' | 'warn' | 'stop'; text: string } } = {
+  active: false, propsOff: false, values: [1000, 1000, 1000, 1000], master: 1000, max: 1350,
+};
+
+async function stopMotorTest(msg?: string) {
+  if (mt.timer) clearInterval(mt.timer);
+  mt.timer = undefined;
+  const was = mt.active;
+  mt.active = false;
+  mt.values = [1000, 1000, 1000, 1000];
+  mt.master = 1000;
+  mt.propsOff = false;
+  if (was) {
+    await window.omni.motorStop().catch(() => undefined);
+    if (msg) mt.msg = { kind: 'warn', text: msg };
+  }
+}
+
+function motorTestCard(): string {
+  if (!liveOn) return `<div class="card"><h3>Motor test</h3><p class="muted">Start the live view above first.</p>${mt.msg ? `<div class="problem ${mt.msg.kind === 'ok' ? 'info' : mt.msg.kind}">${esc(mt.msg.text)}</div>` : ''}</div>`;
+  const pct = (v: number) => Math.round((v - 1000) / 10);
+  const slider = (i: number) => `<div class="mt-col"><div class="small-text">Motor ${i + 1}</div>
+    <input type="range" class="mt-slider" orient="vertical" min="1000" max="${mt.max}" step="5" value="${mt.values[i]}" data-mt="${i}" ${mt.active ? '' : 'disabled'}>
+    <div class="small-text"><span id="mt-val-${i}">${pct(mt.values[i])}%</span></div><div class="muted small-text">out <span id="mt-out-${i}">-</span></div></div>`;
+  return `<div class="card"><h3>Motor test</h3>
+    <div class="problem stop"><b>Props off.</b> Motors will spin. Keep fingers, cables and loose things clear.</div>
+    <div class="row"><label class="chk"><input type="checkbox" id="mt-props" ${mt.propsOff ? 'checked' : ''} ${mt.active ? 'disabled' : ''}> Props are off</label>
+    ${mt.active ? '<button id="mt-stop" class="danger">STOP ALL MOTORS</button>' : `<button id="mt-start" ${mt.propsOff ? '' : 'disabled'}>Start motor test</button>`}</div>
+    <div class="mt-wrap"><div class="mt-diagram">${quadSvg()}</div>
+    <div class="mt-sliders">${[0, 1, 2, 3].map(slider).join('')}
+    <div class="mt-col master"><div class="small-text"><b>All</b></div><input type="range" class="mt-slider" orient="vertical" min="1000" max="${mt.max}" step="5" value="${mt.master}" id="mt-master" ${mt.active ? '' : 'disabled'}><div class="small-text" id="mt-master-val">${pct(mt.master)}%</div></div></div></div>
+    <p class="muted small-text">Capped at ${pct(mt.max)} % throttle. Motors stop as soon as you press Stop, leave this tab, switch windows or unplug. Motor numbers are Betaflight's (top view, front up): 1 rear right, 2 front right, 3 rear left, 4 front left.</p>
+    ${mt.msg ? `<div class="problem ${mt.msg.kind === 'ok' ? 'info' : mt.msg.kind}">${esc(mt.msg.text)}</div>` : ''}</div>`;
+}
+
+function sendMotors() {
+  if (!mt.active) return;
+  window.omni.motorSet(mt.values).catch((e) => {
+    void stopMotorTest(`Motor test stopped: ${String((e as Error)?.message ?? e)}`);
+    render();
+  });
+}
+
+window.addEventListener('blur', () => {
+  if (mt.active) {
+    void stopMotorTest('Motor test stopped: the app window lost focus.');
+    render();
+  }
+});
+
+function wireExtraTabs() {
+  // Sensors
+  document.getElementById('g-gyro-scale')?.addEventListener('change', (e) => (sens.scaleGyro = Number((e.target as HTMLSelectElement).value)));
+  document.getElementById('g-acc-scale')?.addEventListener('change', (e) => (sens.scaleAcc = Number((e.target as HTMLSelectElement).value)));
+  // Setup model
+  document.getElementById('att-reset')?.addEventListener('click', () => (yawOffset = attNow?.yaw ?? 0));
+  document.getElementById('acc-cal')?.addEventListener('click', async (ev) => {
+    if (!confirm('Calibrate the accelerometer?\n\nPut the quad on a flat, level surface (battery in, props off) and don\'t touch it for 3 seconds.')) return;
+    const b = ev.target as HTMLButtonElement;
+    b.disabled = true;
+    b.textContent = 'Calibrating… hold still';
+    try {
+      await window.omni.calibrateAcc();
+      accCalMsg = { kind: 'ok', text: 'Accelerometer calibrated. The FC saved it.' };
+    } catch (e) {
+      accCalMsg = { kind: 'stop', text: String((e as Error)?.message ?? e) };
+    }
+    render();
+  });
+  // VTX
+  document.getElementById('vtx-info')?.addEventListener('click', async () => {
+    cfg.vtxInfo = await window.omni.vtxInfo().catch((e) => String((e as Error)?.message ?? e));
+    render();
+  });
+  // LED strip
+  const led = (i: number) => cfg.leds!.find((l) => l.index === i)!;
+  document.querySelectorAll<HTMLInputElement>('[data-ledsel]').forEach((el) => el.addEventListener('change', () => { cfg.ledSel = Number(el.dataset.ledsel); render(); }));
+  document.querySelectorAll<HTMLElement>('[data-ledxy]').forEach((el) => el.addEventListener('click', () => {
+    const [x, y] = el.dataset.ledxy!.split(',').map(Number);
+    const here = cfg.leds?.find((l) => ledUsed(l) && l.x === x && l.y === y);
+    if (here) cfg.ledSel = here.index;
+    else if (cfg.ledSel !== undefined) Object.assign(led(cfg.ledSel), { x, y });
+    render();
+  }));
+  document.querySelectorAll<HTMLSelectElement>('[data-ledfn]').forEach((el) => el.addEventListener('change', () => { led(Number(el.dataset.ledfn)).fn = el.value; render(); }));
+  document.querySelectorAll<HTMLSelectElement>('[data-ledcol]').forEach((el) => el.addEventListener('change', () => { led(Number(el.dataset.ledcol)).color = Number(el.value); render(); }));
+  const toggle = (attr: 'ledov' | 'leddir', key: 'overlays' | 'dirs') => document.querySelectorAll<HTMLInputElement>(`[data-${attr}]`).forEach((el) => el.addEventListener('change', () => {
+    const l = led(Number(el.dataset[attr]));
+    l[key] = el.checked ? l[key] + el.value : l[key].replace(el.value, '');
+    render();
+  }));
+  toggle('ledov', 'overlays');
+  toggle('leddir', 'dirs');
+  document.getElementById('led-add')?.addEventListener('click', () => {
+    const leds = ledsNow();
+    const next = leds.find((l) => !ledUsed(l));
+    if (!next) return;
+    const taken = new Set(leds.filter(ledUsed).map((l) => `${l.x},${l.y}`));
+    let spot = 0;
+    while (spot < 256 && taken.has(`${spot % 16},${Math.floor(spot / 16)}`)) spot++;
+    Object.assign(next, { x: spot % 16, y: Math.floor(spot / 16), fn: 'C', color: 1, dirs: '', overlays: '' });
+    if (next.x === 0 && next.y === 0) next.dirs = 'N'; // 0,0 with nothing set means "unused" to Betaflight
+    cfg.ledSel = next.index;
+    render();
+  });
+  document.getElementById('led-remove')?.addEventListener('click', () => {
+    const used = ledsNow().filter(ledUsed);
+    const last = used[used.length - 1];
+    if (last) Object.assign(last, { x: 0, y: 0, dirs: '', fn: 'C', overlays: '', color: 0 });
+    render();
+  });
+  // Adjustments
+  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-adj]').forEach((el) => el.addEventListener('change', () => {
+    const a = cfg.adj!.find((x) => x.index === Number(el.dataset.adj))!;
+    (a as unknown as Record<string, number>)[el.dataset.k!] = Number(el.value);
+    cfg.msg = undefined;
+    render();
+  }));
+  document.querySelectorAll<HTMLButtonElement>('[data-adjoff]').forEach((el) => el.addEventListener('click', () => {
+    const a = cfg.adj!.find((x) => x.index === Number(el.dataset.adjoff))!;
+    Object.assign(a, { fn: 0, start: 900, end: 900, rangeChannel: 0, adjustChannel: 0 });
+    render();
+  }));
+  document.getElementById('adj-add')?.addEventListener('click', () => {
+    const a = cfg.adj!.find((x) => !(x.end > x.start));
+    if (a) Object.assign(a, { rangeChannel: 3, start: 1700, end: 2100, fn: 6, adjustChannel: 4 });
+    render();
+  });
+  document.getElementById('adj-apply')?.addEventListener('click', async () => {
+    const changed = cfg.adj!.filter((a) => JSON.stringify(a) !== JSON.stringify(cfg.data!.extra?.adj.find((x) => x.index === a.index)));
+    if (!confirm(`Apply ${changed.length} adjustment change${changed.length === 1 ? '' : 's'}? These let a switch change settings in flight.`)) return;
+    const r = await window.omni.applyAdjustments(changed);
+    if (!r.errors.length) cfg.adj = undefined;
+    await afterApply(r);
+  });
+  // Motor test
+  document.getElementById('mt-props')?.addEventListener('change', (e) => { mt.propsOff = (e.target as HTMLInputElement).checked; mt.msg = undefined; render(); });
+  document.getElementById('mt-start')?.addEventListener('click', async () => {
+    if (!mt.propsOff) return;
+    if (!confirm('Start the motor test?\n\nProps OFF. Motors will spin when you move a slider.')) return;
+    try {
+      const r = await window.omni.motorStart(true);
+      if (!r.ok) {
+        mt.msg = { kind: 'stop', text: r.problems.join(' ') };
+      } else {
+        mt.active = true;
+        mt.max = r.max ?? 1350;
+        mt.msg = { kind: 'ok', text: `Motor test on. Battery ${r.battery.voltage.toFixed(2)} V.` };
+        if (mt.timer) clearInterval(mt.timer);
+        mt.timer = setInterval(sendMotors, 150);
+      }
+    } catch (e) {
+      mt.msg = { kind: 'stop', text: String((e as Error)?.message ?? e) };
+    }
+    render();
+  });
+  document.getElementById('mt-stop')?.addEventListener('click', async () => {
+    await stopMotorTest();
+    mt.msg = { kind: 'ok', text: 'Motors stopped.' };
+    render();
+  });
+  const pct = (v: number) => `${Math.round((v - 1000) / 10)}%`;
+  document.querySelectorAll<HTMLInputElement>('input[data-mt]').forEach((el) => el.addEventListener('input', () => {
+    const i = Number(el.dataset.mt);
+    mt.values[i] = Number(el.value);
+    const t = document.getElementById(`mt-val-${i}`);
+    if (t) t.textContent = pct(mt.values[i]);
+    sendMotors();
+  }));
+  document.getElementById('mt-master')?.addEventListener('input', (e) => {
+    mt.master = Number((e.target as HTMLInputElement).value);
+    mt.values = mt.values.map(() => mt.master);
+    document.querySelectorAll<HTMLInputElement>('input[data-mt]').forEach((el, i) => {
+      el.value = String(mt.master);
+      const t = document.getElementById(`mt-val-${i}`);
+      if (t) t.textContent = pct(mt.master);
+    });
+    const mv = document.getElementById('mt-master-val');
+    if (mv) mv.textContent = pct(mt.master);
+    sendMotors();
   });
 }
 
@@ -1041,6 +1493,10 @@ const cfg: {
   map?: string;
   msg?: { kind: 'ok' | 'stop'; text: string };
   sd?: string;
+  leds?: LedT[];
+  ledSel?: number;
+  adj?: AdjRangeT[];
+  vtxInfo?: string;
 } = { meta: {}, edits: {}, feat: {} };
 
 async function cfgLoad(fresh = false) {
@@ -1055,6 +1511,8 @@ async function cfgLoad(fresh = false) {
     cfg.aux = undefined;
     cfg.osd = undefined;
     cfg.map = undefined;
+    cfg.leds = undefined;
+    cfg.adj = undefined;
   }
 }
 
@@ -1111,8 +1569,13 @@ async function settingsTab(id: string): Promise<string> {
   if (id === 'power') extra = powerLive();
   if (id === 'blackbox') extra = sdCard();
   if (id === 'osdsettings') extra = osdCard();
-  const pending = Object.entries(cfg.edits).filter(([k, v]) => cfg.data!.values[k] !== v).length + Object.keys(cfg.feat).length + (cfg.map && cfg.map !== cfg.data!.map ? 1 : 0) + osdPending();
-  return `<h2>${esc(spec.title)}</h2>${spec.intro ? `<div class="problem info">${esc(spec.intro)}</div>` : ''}${id === 'receiver' ? liveCard('receiver') : ''}${id === 'power' || id === 'osdsettings' ? extra + sections : sections + extra}${saveBar(pending, 'cfg-apply')}`;
+  if (id === 'vtx') extra = vtxCard();
+  if (id === 'gps') extra = liveCard('gps');
+  if (id === 'ledstrip') extra = ledCard();
+  if (id === 'motors') extra = liveCard('motors') + motorTestCard();
+  const pending = Object.entries(cfg.edits).filter(([k, v]) => cfg.data!.values[k] !== v).length + Object.keys(cfg.feat).length + (cfg.map && cfg.map !== cfg.data!.map ? 1 : 0) + osdPending() + ledPending();
+  const first = id === 'power' || id === 'osdsettings' || id === 'vtx' || id === 'gps';
+  return `<h2>${esc(spec.title)}</h2>${spec.intro ? `<div class="problem info">${esc(spec.intro)}</div>` : ''}${id === 'receiver' ? liveCard('receiver') : ''}${first ? extra + sections : sections + extra}${saveBar(pending, 'cfg-apply')}`;
 }
 
 function featuresCard(): string {
@@ -1225,14 +1688,27 @@ let liveTimer: ReturnType<typeof setTimeout> | undefined;
 let liveMsg = '';
 const CH_NAMES = ['Roll', 'Pitch', 'Throttle', 'Yaw'];
 
-function liveCard(kind: 'receiver' | 'modes'): string {
-  const what = kind === 'receiver' ? 'stick and switch positions' : 'switch positions and which modes are on';
+type LiveKind = 'receiver' | 'modes' | 'sensors' | 'setup' | 'gps' | 'motors';
+const LIVE_WHAT: Record<LiveKind, [string, string]> = {
+  receiver: ['stick and switch positions', 'Show live sticks'],
+  modes: ['switch positions and which modes are on', 'Show live switches'],
+  sensors: ['gyro, accelerometer and barometer', 'Start sensors'],
+  setup: ['how the quad is tilted', 'Start live model'],
+  gps: ['GPS fix and satellites', 'Show live GPS'],
+  motors: ['motor outputs', 'Start live view'],
+};
+function liveCard(kind: LiveKind): string {
+  const what = LIVE_WHAT[kind][0];
   const btn = liveOn
     ? '<button id="live-stop">Stop live view</button>'
-    : `<button id="live-start" ${state.unsaved ? 'disabled' : ''}>Show live ${kind === 'receiver' ? 'sticks' : 'switches'}</button>`;
+    : `<button id="live-start" ${state.unsaved ? 'disabled' : ''}>${LIVE_WHAT[kind][1]}</button>`;
   const note = state.unsaved
     ? 'Save or discard your changes first: the live view restarts the FC once.'
-    : 'Restarts the FC once (like closing the CLI in Betaflight). Props off is not needed: nothing spins.';
+    : `Restarts the FC once (like closing the CLI in Betaflight).${kind === 'motors' ? '' : ' Props off is not needed: nothing spins.'}`;
+  if (kind !== 'receiver' && kind !== 'modes') {
+    return `<div class="card"><h3>Live ${kind === 'setup' ? 'model' : kind === 'gps' ? 'GPS' : kind === 'motors' ? 'view' : 'sensors'}</h3><p>${btn} <span class="muted small-text">${liveOn ? `Showing live ${what}.` : note}</span></p>
+    ${liveMsg ? `<div class="problem warn">${esc(liveMsg)}</div>` : ''}${liveOn && kind === 'gps' ? gpsLiveHtml() : ''}</div>`;
+  }
   const bars = kind === 'receiver'
     ? `<div id="live-bars">${Array.from({ length: 12 }, (_, i) => `<div class="livebar"><span class="lb-name">${i < 4 ? CH_NAMES[i] : `AUX${i - 3}`}</span><div class="lb-track"><i id="lb-${i}"></i></div><span class="lb-val" id="lv-${i}">-</span></div>`).join('')}</div>`
     : '';
@@ -1262,15 +1738,28 @@ function wireLive() {
     await window.omni.liveStop().catch(() => undefined);
     render();
   });
-  if (liveOn && (activeTab === 'receiver' || activeTab === 'modes')) pollLive();
+  if (liveOn && LIVE_TABS[activeTab]) pollLive();
 }
+
+/** What each live screen reads, and how often (ms). */
+const LIVE_TABS: Record<string, { parts: string[]; every: number }> = {
+  receiver: { parts: ['rc', 'modes'], every: 100 },
+  modes: { parts: ['rc', 'modes'], every: 100 },
+  sensors: { parts: ['imu', 'altitude'], every: 50 },
+  setup: { parts: ['attitude'], every: 50 },
+  gps: { parts: ['gps'], every: 500 },
+  motors: { parts: ['motors'], every: 150 },
+};
 
 async function pollLive() {
   stopLivePolling();
   const want = activeTab;
+  const cfgL = LIVE_TABS[want];
+  if (!cfgL) return;
   try {
-    const s = await window.omni.liveSample();
+    const s = await window.omni.liveSample(cfgL.parts);
     if (activeTab !== want || !liveOn) return;
+    onLiveSample(want, s);
     s.channels.slice(0, 12).forEach((v, i) => {
       const bar = document.getElementById(`lb-${i}`);
       if (bar) bar.style.width = `${Math.max(0, Math.min(100, ((v - 1000) / 1000) * 100))}%`;
@@ -1290,7 +1779,7 @@ async function pollLive() {
     render();
     return;
   }
-  liveTimer = setTimeout(pollLive, 100);
+  liveTimer = setTimeout(pollLive, cfgL.every);
 }
 
 async function modesTab(): Promise<string> {
@@ -1362,6 +1851,8 @@ function wireCfg() {
     cfg.aux = undefined;
     cfg.osd = undefined;
     cfg.map = undefined;
+    cfg.leds = undefined;
+    cfg.adj = undefined;
     cfg.msg = undefined;
     render();
   });
@@ -1393,6 +1884,10 @@ function wireCfg() {
       if (!confirm(`Change the channel map to ${cfg.map}? A wrong map mixes up your sticks.`)) return;
       const m = await window.omni.applyMap(cfg.map);
       r = r ? { ...m, applied: [...r.applied, ...m.applied] } : m;
+    }
+    if ((!r || !r.errors.length) && ledPending()) {
+      const l = await window.omni.applyLeds(cfg.leds!);
+      r = r ? { ...l, applied: [...r.applied, ...l.applied] } : l;
     }
     if ((!r || !r.errors.length) && osdPending()) {
       const o = await window.omni.applyOsd(cfg.osd!.map(({ name, x, y, visible }) => ({ name, x, y, visible })));

@@ -6,7 +6,8 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ConnectionManager, ConnectionDeps, Mode } from '../core/connection';
+import { ConnectionManager, ConnectionDeps, LivePart, Mode } from '../core/connection';
+import { USB_ONLY_VOLTS } from '../core/identity';
 import { PracticeFc, PracticeSnapshot } from '../core/practice';
 import { noteForCommand } from '../core/journal';
 import { attentionItems } from '../core/library';
@@ -20,6 +21,8 @@ import { listPorts, openPort } from './serial';
 import { Store } from './store';
 import { ClaudePanel, AskInput } from './claude-panel';
 import { EscFirmwareService } from './esc-flash';
+import { ADJ_FUNCTIONS, AdjRange, LED_FUNCTIONS, LED_OVERLAYS, Led, VtxRange, checkAdjEdits, checkLedEdits, parseAdjRange, parseColor, parseLed, parseVtxRange, parseVtxTable } from '../core/extratabs';
+import { MOTOR_TEST_MAX, MOTOR_TEST_WATCHDOG_MS, motorTestProblems } from '../core/motortest';
 import { FirmwareService } from './firmware-flash';
 import { buildBugReport, bugReportFileName } from '../core/bugreport';
 import { PRESETS_BASE, Preset, PresetIndexEntry, checkPresetLines, defaultChoices, ownPresetText, parsePreset, presetLines } from '../core/presets';
@@ -207,7 +210,7 @@ async function noteApplied(applied: string[]) {
   const profile = conn.identity?.profile;
   for (const line of applied) await journal('change', noteForCommand(line, profile) ?? `Ran "${line}", not saved yet`);
 }
-ipcMain.handle('cfg:layout', () => ({ tabs: TAB_SPECS, featureLabels: FEATURE_LABELS, modeNames: MODE_NAMES, portGroups: PORT_GROUPS, bauds: BAUDS }));
+ipcMain.handle('cfg:layout', () => ({ tabs: TAB_SPECS, featureLabels: FEATURE_LABELS, modeNames: MODE_NAMES, portGroups: PORT_GROUPS, bauds: BAUDS, adjFunctions: ADJ_FUNCTIONS, ledFunctions: LED_FUNCTIONS, ledOverlays: LED_OVERLAYS }));
 ipcMain.handle('cfg:read', async (_e, fresh: boolean) => {
   const c = await conn.readConfig(!!fresh);
   const ports = c.entries.map((e) => (e.key.startsWith('serial ') ? parseSerial(e.line) : undefined)).filter((p): p is SerialPortCfg => !!p);
@@ -216,7 +219,15 @@ ipcMain.handle('cfg:read', async (_e, fresh: boolean) => {
   const osd = Object.entries(c.values)
     .filter(([k]) => /^osd_.+_pos$/.test(k))
     .map(([k, v]) => ({ name: k, raw: Number(v), ...decodeOsdPos(Number(v)) }));
-  return { values: c.values, features: c.features, activeProfile: c.activeProfile, ports, aux, map, osd, status: conn.identity?.status };
+  const lines = (cmd: string) => c.entries.filter((e) => e.key.split(' ')[0] === cmd).map((e) => e.line);
+  const extra = {
+    vtxTable: parseVtxTable(lines('vtxtable')),
+    vtxRanges: lines('vtx').map(parseVtxRange).filter((v): v is VtxRange => !!v),
+    adj: lines('adjrange').map(parseAdjRange).filter((a): a is AdjRange => !!a),
+    leds: lines('led').map(parseLed).filter((l): l is Led => !!l),
+    colors: lines('color').map(parseColor).filter((x): x is NonNullable<ReturnType<typeof parseColor>> => !!x),
+  };
+  return { values: c.values, features: c.features, activeProfile: c.activeProfile, ports, aux, map, osd, extra, status: conn.identity?.status };
 });
 ipcMain.handle('cfg:meta', (_e, names: string[]) => conn.settingMeta(names.filter((n) => ALL_TAB_SETTINGS.includes(n) || /^osd_.+_pos$/.test(n))));
 ipcMain.handle('cfg:applySettings', async (_e, edits: Record<string, string>) => {
@@ -241,6 +252,23 @@ ipcMain.handle('cfg:applyModes', async (_e, edited: AuxRange[]) => {
   await noteApplied(r.applied);
   return { ...r, state: state() };
 });
+ipcMain.handle('cfg:applyAdjustments', async (_e, edited: AdjRange[]) => {
+  const cur = (await conn.readConfig()).entries.map((e) => (e.key.startsWith('adjrange ') ? parseAdjRange(e.line) : undefined)).filter((a): a is AdjRange => !!a);
+  const chk = checkAdjEdits(cur, Array.isArray(edited) ? edited : []);
+  if (chk.errors.length) return { applied: [], errors: chk.errors, state: state() };
+  const r = await conn.applyConfigLines(chk.lines);
+  await noteApplied(r.applied);
+  return { ...r, state: state() };
+});
+ipcMain.handle('cfg:applyLeds', async (_e, edited: Led[]) => {
+  const cur = (await conn.readConfig()).entries.map((e) => (e.key.startsWith('led ') ? parseLed(e.line) : undefined)).filter((a): a is Led => !!a);
+  const chk = checkLedEdits(cur, Array.isArray(edited) ? edited : []);
+  if (chk.errors.length) return { applied: [], errors: chk.errors, state: state() };
+  const r = await conn.applyConfigLines(chk.lines);
+  await noteApplied(r.applied);
+  return { ...r, state: state() };
+});
+ipcMain.handle('cfg:vtxInfo', async () => (await conn.runCommand('vtx_info')).output ?? '');
 ipcMain.handle('cfg:applyFeatures', async (_e, changes: Record<string, boolean>) => {
   const lines = Object.entries(changes).filter(([n]) => /^[A-Z0-9_]+$/.test(n)).map(([n, on]) => `feature ${on ? '' : '-'}${n}`);
   const r = await conn.applyConfigLines(lines);
@@ -275,8 +303,51 @@ ipcMain.handle('live:start', async () => {
     return { ok: false, message: (e as Error).message, state: state() };
   }
 });
-ipcMain.handle('live:sample', () => conn.liveSample());
-ipcMain.handle('live:stop', () => conn.stopLive());
+const LIVE_PARTS: LivePart[] = ['rc', 'modes', 'imu', 'attitude', 'altitude', 'gps', 'motors', 'battery'];
+ipcMain.handle('live:sample', (_e, parts?: string[]) => conn.liveSample(Array.isArray(parts) ? (parts.filter((p) => (LIVE_PARTS as string[]).includes(p)) as LivePart[]) : undefined));
+ipcMain.handle('live:stop', async () => {
+  stopMotorWatchdog();
+  await conn.stopLive();
+});
+ipcMain.handle('live:calibrateAcc', async () => {
+  await conn.calibrateAcc();
+  await journal('change', 'Accelerometer calibrated (the FC saves it by itself)');
+  return true;
+});
+
+// ---- Motor test (safety locks: props-off tick, battery in, capped throttle, watchdog) ----
+let motorLastSent = 0;
+let motorWatchdog: NodeJS.Timeout | undefined;
+function stopMotorWatchdog() {
+  if (motorWatchdog) clearInterval(motorWatchdog);
+  motorWatchdog = undefined;
+}
+async function motorStop() {
+  stopMotorWatchdog();
+  await conn.motorTestStop().catch(() => undefined);
+}
+ipcMain.handle('motor:start', async (_e, propsOff: boolean) => {
+  const b = await conn.motorTestStart();
+  const problems = motorTestProblems({ propsOff: !!propsOff, voltage: b.voltage, cellCount: b.cellCount, usbOnlyVolts: USB_ONLY_VOLTS, practice: !!practice });
+  if (problems.length) {
+    await conn.motorTestStop();
+    return { ok: false, problems, battery: b };
+  }
+  motorLastSent = Date.now();
+  stopMotorWatchdog();
+  motorWatchdog = setInterval(() => {
+    if (Date.now() - motorLastSent > MOTOR_TEST_WATCHDOG_MS) void motorStop();
+  }, 150);
+  await journal('change', 'Motor test started (props off ticked)');
+  return { ok: true, problems: [], battery: b, max: MOTOR_TEST_MAX };
+});
+ipcMain.handle('motor:set', async (_e, values: number[]) => {
+  if (!conn.motorTestOn) return false;
+  motorLastSent = Date.now();
+  await conn.setMotors(Array.isArray(values) ? values.map(Number) : []);
+  return true;
+});
+ipcMain.handle('motor:stop', () => motorStop());
 ipcMain.handle('esc:checkMelody', (_e, rtttl: string) => {
   const r = rtttlToMelody(String(rtttl ?? ''));
   return { ok: r.ok, used: r.used, noteCount: r.noteCount, errors: r.errors };

@@ -1,6 +1,7 @@
 import { CliSession } from './cli';
 import { checkIdentity, IdentityReport, USB_ONLY_VOLTS, parseStatus } from './identity';
-import { MSP, decodeMspV1, encodeMspV1, MspFrame, parseBatteryState, BatteryState, batteryStillSettling, parseRc, activeBoxIds } from './msp';
+import { MSP, decodeMspV1, encodeMspV1, MspFrame, parseBatteryState, BatteryState, batteryStillSettling, parseRc, activeBoxIds, parseRawImu, parseAttitude, parseAltitude, parseRawGps, parseMotors, parseMotorTelemetry, encodeSetMotor, Imu, GpsData, MotorTelemetry } from './msp';
+import { MOTOR_STOP, clampMotorValues } from './motortest';
 import { EscBus, EscFlashProgress, SILABS_MCUS, carryOverSettings, checkImage, flashSilabs } from './escflash';
 import { FOURWAY, FOURWAY_ACK_OK, decodeFourWay, encodeFourWay, FourWayReply } from './fourway';
 import { BLUEJAY_LAYOUT_SIZE, EscInfo, EscWritePlan, SILABS_EEPROM_OFFSET, SILABS_PAGE_SIZE, parseEscSettings, parseInitFlash } from './esc';
@@ -53,6 +54,19 @@ export class UnsavedChangesError extends Error {}
  * One connection to the FC, in either Betaflight (CLI) mode or ESC (4-way passthrough) mode.
  * Only one mode can be active: entering passthrough locks the FC there until it reboots.
  */
+export type LivePart = 'rc' | 'modes' | 'imu' | 'attitude' | 'altitude' | 'gps' | 'motors' | 'battery';
+export interface LiveSample {
+  channels: number[];
+  activeModes: number[];
+  imu?: Imu;
+  attitude?: { roll: number; pitch: number; yaw: number };
+  altitude?: { altitudeM: number; varioCms: number };
+  gps?: GpsData;
+  motors?: number[];
+  telemetry?: MotorTelemetry[];
+  battery?: BatteryState;
+}
+
 export class ConnectionManager {
   mode: Mode | 'disconnected' = 'disconnected';
   identity?: IdentityReport;
@@ -222,7 +236,7 @@ export class ConnectionManager {
     const cfg = await this.readConfig();
     const aux3 = new Set(cfg.entries.map((e) => parseAux(e.line)).filter((a): a is NonNullable<typeof a> => !!a && a.end > a.start && a.channel === PROTECTED_AUX_CHANNEL).map((a) => a.slot));
     for (const l of lines) {
-      if (!/^(serial|aux|feature|map)\s/.test(l)) return { applied: [], errors: [`"${l}" isn't a ports, modes or features change.`] };
+      if (!/^(serial|aux|feature|map|adjrange|led|color|mode_color|vtxtable|vtx)\s/.test(l)) return { applied: [], errors: [`"${l}" isn't a change these tabs can make.`] };
       const a = checkAuxAgainstCurrent(l, aux3);
       if (a.verdict === 'deny') return { applied: [], errors: [a.reason] };
     }
@@ -332,6 +346,7 @@ export class ConnectionManager {
   }
 
   async disconnect(): Promise<void> {
+    await this.motorTestStop().catch(() => undefined);
     if (this.mode === 'betaflight' && this.cli?.inCli) {
       await this.cli.exit().catch(() => undefined);
     } else if (this.mode === 'esc' && this.transport) {
@@ -611,15 +626,80 @@ export class ConnectionManager {
     this.live = true;
   }
 
-  /** One reading of the sticks/switches and which modes are on. */
-  async liveSample(): Promise<{ channels: number[]; activeModes: number[] }> {
+  /** One reading for the live screens. `parts` picks what to read (rc + modes by default). */
+  async liveSample(parts: LivePart[] = ['rc', 'modes']): Promise<LiveSample> {
     if (!this.live || !this.transport) throw new Error('The live view is off.');
     const rx = new Receiver(this.transport);
+    const out: LiveSample = { channels: [], activeModes: [] };
     try {
-      if (!this.boxIds) this.boxIds = Array.from((await this.msp(rx, MSP.BOXIDS)).payload);
-      const channels = parseRc((await this.msp(rx, MSP.RC)).payload);
-      const activeModes = activeBoxIds((await this.msp(rx, MSP.STATUS)).payload, this.boxIds);
-      return { channels, activeModes };
+      if (parts.includes('rc')) out.channels = parseRc((await this.msp(rx, MSP.RC)).payload);
+      if (parts.includes('modes')) {
+        if (!this.boxIds) this.boxIds = Array.from((await this.msp(rx, MSP.BOXIDS)).payload);
+        out.activeModes = activeBoxIds((await this.msp(rx, MSP.STATUS)).payload, this.boxIds);
+      }
+      if (parts.includes('imu')) out.imu = parseRawImu((await this.msp(rx, MSP.RAW_IMU)).payload);
+      if (parts.includes('attitude')) out.attitude = parseAttitude((await this.msp(rx, MSP.ATTITUDE)).payload);
+      if (parts.includes('altitude')) out.altitude = parseAltitude((await this.msp(rx, MSP.ALTITUDE)).payload);
+      if (parts.includes('gps')) out.gps = parseRawGps((await this.msp(rx, MSP.RAW_GPS)).payload);
+      if (parts.includes('motors')) {
+        out.motors = parseMotors((await this.msp(rx, MSP.MOTOR)).payload);
+        out.telemetry = await this.msp(rx, MSP.MOTOR_TELEMETRY).then((f) => parseMotorTelemetry(f.payload)).catch(() => undefined);
+      }
+      if (parts.includes('battery')) out.battery = parseBatteryState((await this.msp(rx, MSP.BATTERY_STATE)).payload);
+      return out;
+    } finally {
+      rx.dispose();
+    }
+  }
+
+  /** Accelerometer calibration (Configurator's "Calibrate Accelerometer"): the quad must sit level and still. */
+  async calibrateAcc(): Promise<void> {
+    if (!this.live || !this.transport) throw new Error('Start the live view first.');
+    const rx = new Receiver(this.transport);
+    try {
+      await this.msp(rx, MSP.ACC_CALIBRATION);
+    } finally {
+      rx.dispose();
+    }
+    await this.deps.sleep(2000); // the FC averages for about 2 s, then saves by itself
+  }
+
+  motorTestOn = false;
+
+  /** Start motor test: live view on and battery plugged in. Values are sent with setMotors. */
+  async motorTestStart(): Promise<BatteryState> {
+    if (!this.live || !this.transport) throw new Error('Start the live view first.');
+    const rx = new Receiver(this.transport);
+    try {
+      const b = parseBatteryState((await this.msp(rx, MSP.BATTERY_STATE)).payload);
+      this.motorTestOn = true;
+      return b;
+    } finally {
+      rx.dispose();
+    }
+  }
+
+  async setMotors(values: number[], motorCount = 4): Promise<void> {
+    if (!this.motorTestOn || !this.live || !this.transport) throw new Error('Motor test is off.');
+    const rx = new Receiver(this.transport);
+    try {
+      await this.msp(rx, MSP.SET_MOTOR, encodeSetMotor(clampMotorValues(values, motorCount)));
+    } finally {
+      rx.dispose();
+    }
+  }
+
+  /** All motors to stop. Safe to call any time. */
+  async motorTestStop(): Promise<void> {
+    if (!this.motorTestOn) return;
+    this.motorTestOn = false;
+    if (!this.live || !this.transport) return;
+    const rx = new Receiver(this.transport);
+    try {
+      for (let i = 0; i < 3; i++) {
+        const ok = await this.msp(rx, MSP.SET_MOTOR, encodeSetMotor(new Array(8).fill(MOTOR_STOP))).then(() => true, () => false);
+        if (ok) break;
+      }
     } finally {
       rx.dispose();
     }
@@ -627,6 +707,7 @@ export class ConnectionManager {
 
   /** Back to the CLI ("#"), no reboot. */
   async stopLive(): Promise<void> {
+    await this.motorTestStop().catch(() => undefined);
     if (!this.live || !this.transport) return;
     this.live = false;
     this.cli = new CliSession(this.transport);

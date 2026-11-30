@@ -178,7 +178,7 @@ export const TAB_SPECS: TabSpec[] = [
   {
     id: 'motors',
     title: 'Motors',
-    intro: 'Motor test (spinning motors from the app) is switched off for now, as you asked. Settings here only change how the FC drives the ESCs.',
+    intro: 'Motor test is at the bottom, with safety locks: props off, battery in, throttle capped at 35 %. It stops by itself if you leave this tab or unplug.',
     sections: [
       {
         title: 'Mixer and output',
@@ -211,9 +211,80 @@ export const TAB_SPECS: TabSpec[] = [
       },
     ],
   },
+  {
+    id: 'vtx',
+    title: 'Video Transmitter',
+    intro: 'Your AKK VTX is controlled over SmartAudio. Band, channel and power below are what the FC asks the VTX for; your AUX2 switch can still change power in flight.',
+    sections: [
+      {
+        title: 'Other VTX settings',
+        fields: [
+          f('vtx_freq', 'Frequency (MHz)', 'Only used when band is 0 (frequency mode).'),
+          f('vtx_pit_mode_freq', 'Pit mode frequency (MHz)'),
+          f('vtx_low_power_disarm', 'Low power while disarmed'),
+          f('vtx_halfduplex', 'Half duplex'),
+          f('vtx_softserial_alt', 'Soft serial alternate'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'gps',
+    title: 'GPS',
+    intro: "Your quad has no GPS right now. To add one: wire it to a free UART, set that port to GPS on the Ports tab, and turn on the GPS feature on the Configuration tab.",
+    sections: [
+      {
+        title: 'GPS',
+        fields: [
+          f('gps_provider', 'Protocol'),
+          f('gps_auto_config', 'Auto config'),
+          f('gps_auto_baud', 'Auto baud'),
+          f('gps_sbas_mode', 'Ground assistance (SBAS)'),
+          f('gps_ublox_use_galileo', 'Use Galileo'),
+          f('gps_ublox_flight_model', 'Flight model (u-blox)'),
+          f('gps_update_rate_hz', 'Update rate (Hz)'),
+          f('gps_set_home_point_once', 'Set home point once'),
+          f('gps_use_3d_speed', '3D speed'),
+        ],
+      },
+      {
+        title: 'GPS Rescue (Failsafe)',
+        note: 'Only used if the failsafe procedure is set to GPS Rescue.',
+        fields: [
+          f('gps_rescue_min_sats', 'Minimum satellites'),
+          f('gps_rescue_return_alt', 'Return altitude (m)'),
+          f('gps_rescue_ground_speed', 'Ground speed (cm/s)'),
+          f('gps_rescue_allow_arming_without_fix', 'Allow arming without fix'),
+          f('gps_rescue_sanity_checks', 'Sanity checks'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'ledstrip',
+    title: 'LED Strip',
+    intro: 'Your quad has no LED strip right now. To use one: wire it to the FC LED pad, turn on LED_STRIP on the Configuration tab, then lay out the LEDs below.',
+    sections: [
+      {
+        title: 'LED strip settings',
+        fields: [
+          f('ledstrip_profile', 'Profile'),
+          f('ledstrip_brightness', 'Brightness (%)'),
+          f('ledstrip_race_color', 'Race color'),
+          f('ledstrip_beacon_color', 'Beacon color'),
+          f('ledstrip_beacon_period_ms', 'Beacon period (ms)'),
+          f('ledstrip_beacon_percent', 'Beacon on-time (%)'),
+          f('ledstrip_beacon_armed_only', 'Beacon only when armed'),
+          f('ledstrip_visual_beeper', 'Flash with the beeper'),
+          f('ledstrip_visual_beeper_color', 'Beeper flash color'),
+          f('ledstrip_grb_rgb', 'Color order'),
+        ],
+      },
+    ],
+  },
 ];
 
-export const ALL_TAB_SETTINGS: string[] = [...new Set(TAB_SPECS.flatMap((t) => t.sections.flatMap((s) => s.fields.map((x) => x.name))))];
+export const ALL_TAB_SETTINGS: string[] = [...new Set([...TAB_SPECS.flatMap((t) => t.sections.flatMap((s) => s.fields.map((x) => x.name))), 'vtx_band', 'vtx_channel', 'vtx_power'])];
 
 /** What `get <name>` tells us about a setting. */
 export interface SettingMeta {
