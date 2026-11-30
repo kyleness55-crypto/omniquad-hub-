@@ -1,0 +1,32 @@
+# Tuning your quad
+
+## The idea
+Tuning is a loop: **change one small thing, fly a pack, look at the log, repeat.** OmniQuad Hub keeps each step small and explained.
+
+## PID Tuning tab
+Three sub-tabs, as in Configurator:
+- **PID Settings:** the PID table (P, I, D Min, D, Feedforward) and the **sliders**: master multiplier, PI gain, I gain, damping (D), dynamic damping, stick response (FF), pitch damping. With sliders on, moving a slider recalculates the numbers when you apply. Each setting shows a plain-words name and its CLI name.
+- **Rateprofile Settings:** rates (Actual: centre sensitivity, max rate, expo) with a graph of stick to rotation speed, and throttle mid/expo.
+- **Filter Settings:** gyro and D-term filter sliders, dynamic notch and the RPM filter.
+
+**PID profiles:** the dropdown picks which PID profile you're editing. The badge at the top shows which one is active on the quad. The flight controller can pick a profile from the battery's cell count.
+
+## Starting tune wizard
+On the PID Tuning tab, the wizard suggests a starting tune from your parts (prop size, cells, motor kV, weight), before you have any logs. Click **Open wizard**, fill in the form and click **Suggest a starting tune**. Each change is shown with its reason. **Put the changes into the tabs**, check them, **Apply**, then **Save**.
+
+## "Change the feel"
+At the top of the PID Tuning tab, pick how the quad should feel: **Snappier sticks**, **Smoother sticks**, **More locked-in**, **Less bounce after flips**, **Less drift in wind** or **Softer for video**. It proposes **one small slider step** from your current tune and explains what to look for on the next flight. Undo is always "put the slider back".
+
+## Presets
+The Presets tab reads the official **betaflight/firmware-presets** library.
+- Search or filter by category, read the description, and pick options where a preset offers choices.
+- Every line is checked against the safety rules. `aux`, `serial` and `resource` lines are always skipped, so a preset can't remap your switches or ports.
+- Save your own presets: they go in `Documents\OmniQuad Hub\presets`.
+
+## A simple routine
+1. Fly a pack with blackbox on: hover, a few throttle punches, stick snaps on each axis, and normal flying.
+2. Check motor temperatures after landing. Warm is fine; too hot to hold means stop and look at filters.
+3. Import the log and read the report ([Blackbox logs](12-logs.md)).
+4. Make **one** change (a feel step or a slider), Save, and fly again.
+
+[Back to the guide](README.md)

@@ -2620,11 +2620,11 @@ function viewerHtml(): string {
   const d = viewer.data;
   const dur = d ? d.t[d.t.length - 1] ?? 0 : 0;
   return `<div class="card"><h3>6. Log viewer</h3>
-    <p class="muted small-text">Scrub through the flight like Blackbox Explorer. Load your goggle DVR to watch it in sync: line them up with "Video starts" (seconds into the video when the log starts), e.g. find the arming beep or first punch in both.</p>
+    <p class="muted small-text">Scrub through the flight like Blackbox Explorer. Load your goggle DVR to watch it in sync: line them up with "Log starts at" (how many seconds into the video the log begins), e.g. find the arming beep or first punch in both.</p>
     ${!d ? `<div class="row"><button id="lv-load" ${viewer.loading ? 'disabled' : ''}>${viewer.loading ? 'Loading…' : 'Open the log viewer'}</button></div>${viewer.error ? `<div class="problem stop">${esc(viewer.error)}</div>` : ''}` : `
     <div class="lv-wrap"><div class="lv-video">${viewer.videoUrl ? `<video id="lv-video" src="${viewer.videoUrl}" muted></video><div class="small-text muted">${esc(viewer.videoName ?? '')}</div>` : '<div class="lv-novideo muted small-text">No video loaded</div>'}
       <label class="small-text">DVR video <input type="file" id="lv-file" accept="video/*"></label>
-      <label class="small-text">Video starts <input type="number" class="num" id="lv-offset" step="0.1" value="${viewer.offset}"> s into the log</label></div>
+      <label class="small-text">Log starts at <input type="number" class="num" id="lv-offset" step="0.1" value="${viewer.offset}"> s in the video</label></div>
     <div class="lv-readout small-text" id="lv-readout"></div></div>
     <div class="row"><button id="lv-play">${viewer.playing ? '⏸ Pause' : '▶ Play'}</button>
       <select id="lv-speed">${[0.25, 0.5, 1].map((x) => `<option value="${x}" ${x === viewer.speed ? 'selected' : ''}>${x}x</option>`).join('')}</select>

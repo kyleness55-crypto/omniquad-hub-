@@ -4,7 +4,7 @@
 
 It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, using the same tabs, setting names and protocols, so nothing feels unfamiliar. On top of that it adds backups, safety checks and plain-language help.
 
-[**Download the latest installer**](https://github.com/kyleness55-crypto/omniquad-hub-/releases/latest) · Windows 10/11 · updates itself
+[**Download the latest installer**](https://github.com/kyleness55-crypto/omniquad-hub-/releases/latest) · [**User guide**](docs/wiki/README.md) · Windows 10/11 · updates itself
 
 ![Setup tab](docs/screenshots/setup.png)
 
@@ -14,6 +14,7 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 
 - [What it does](#what-it-does)
 - [Screenshots](#screenshots)
+- [User guide](docs/wiki/README.md) (every tab, step by step)
 - [Getting started](#getting-started)
 - [Safety first](#safety-first)
 - [Where your files live](#where-your-files-live)
@@ -73,6 +74,8 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 3. Pick **Betaflight** in the Mode dropdown and click **Connect**. A backup is saved straight away.
 4. For ESCs pick **ESC**. For your radio pick **Radio (EdgeTX)** and set the radio to USB Storage.
 5. Optional: add your Anthropic API key in the Claude panel's **Settings**.
+
+The full [user guide](docs/wiki/README.md) walks through every tab, tuning, logs, ESCs, the radio and troubleshooting.
 
 When a new version is out, a bar at the top offers to install it. Updates never install while the quad is connected.
 
