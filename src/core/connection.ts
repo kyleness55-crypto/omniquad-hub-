@@ -223,6 +223,42 @@ export class ConnectionManager {
     return this.sendLines(lines, true);
   }
 
+  /**
+   * Apply a preset's lines (not saved). Kyle confirmed the whole preset in the app, so lines that
+   * need a confirm go through; lines the policy refuses are skipped and reported.
+   */
+  async applyPresetLines(lines: string[]): Promise<{ applied: string[]; skipped: Array<{ line: string; reason: string }>; errors: string[] }> {
+    if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
+    const applied: string[] = [];
+    const skipped: Array<{ line: string; reason: string }> = [];
+    const errors: string[] = [];
+    for (const line of lines) {
+      if (/^(save|exit|defaults|batch|reboot|bl|dfu|msc)\b/i.test(line.trim())) {
+        skipped.push({ line, reason: 'Presets never save, reboot or reset. Use Save yourself when you like the result.' });
+        continue;
+      }
+      if (/^(aux|serial|resource|timer|dma|mmix|smix)\b/i.test(line.trim())) {
+        skipped.push({ line, reason: 'Presets may not change switches, ports or wiring here (it protects your AUX3 camera control and your receiver port). Use the Modes or Ports tab.' });
+        continue;
+      }
+      const r = await this.runCommand(line, { confirmed: true });
+      if (r.policy.verdict === 'deny') {
+        skipped.push({ line, reason: r.policy.reason });
+        continue;
+      }
+      if (r.output && /(###ERROR|Invalid|not found|out of range|Parse error)/i.test(r.output)) {
+        errors.push(`The FC rejected "${line}": ${r.output.trim()}`);
+        continue;
+      }
+      applied.push(line);
+    }
+    if (applied.length) {
+      this.unsaved = true;
+      this.configCache = undefined;
+    }
+    return { applied, skipped, errors };
+  }
+
   private async sendLines(lines: string[], confirmed: boolean): Promise<{ applied: string[]; errors: string[] }> {
     const applied: string[] = [];
     for (const line of lines) {

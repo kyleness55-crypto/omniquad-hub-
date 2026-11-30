@@ -19,6 +19,8 @@ import { PID_COLUMNS, PID_TABLE, SECTIONS, TUNING_SETTINGS, isLocked, optionsFor
 import { listPorts, openPort } from './serial';
 import { Store } from './store';
 import { buildBugReport, bugReportFileName } from '../core/bugreport';
+import { PRESETS_BASE, Preset, PresetIndexEntry, checkPresetLines, defaultChoices, ownPresetText, parsePreset, presetLines } from '../core/presets';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 
 // ---- recent errors, for bug reports ----
@@ -337,6 +339,86 @@ ipcMain.handle('logs:analyze', async (_e, name: string) => {
   return reports;
 });
 ipcMain.handle('lib:journal', () => store.journal());
+// ---- Presets tab ----
+const presetsRoot = () => path.join(app.getPath('documents'), 'OmniQuad Hub');
+const SAFE_PRESET_PATH = /^presets\/[\w.\/-]+\.txt$/;
+async function fetchText(url: string): Promise<string> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`Couldn't download the preset (${r.status}).`);
+  return r.text();
+}
+ipcMain.handle('presets:index', async () => {
+  const cacheFile = path.join(presetsRoot(), 'presets-cache', 'index.json');
+  try {
+    const st = await stat(cacheFile);
+    if (Date.now() - st.mtimeMs < 24 * 3600 * 1000) return { presets: JSON.parse(await readFile(cacheFile, 'utf8')).presets as PresetIndexEntry[], cached: true };
+  } catch {
+    // no cache yet
+  }
+  try {
+    const text = await fetchText(PRESETS_BASE + 'index.json');
+    await mkdir(path.dirname(cacheFile), { recursive: true });
+    await writeFile(cacheFile, text, 'utf8');
+    return { presets: JSON.parse(text).presets as PresetIndexEntry[], cached: false };
+  } catch (e) {
+    try {
+      return { presets: JSON.parse(await readFile(cacheFile, 'utf8')).presets as PresetIndexEntry[], cached: true, offline: true };
+    } catch {
+      throw new Error(`Couldn't reach the Betaflight presets list. Check the internet connection. (${(e as Error).message})`);
+    }
+  }
+});
+ipcMain.handle('presets:load', async (_e, fullPath: string) => {
+  if (!SAFE_PRESET_PATH.test(fullPath) || fullPath.includes('..')) throw new Error('Bad preset path.');
+  const text = await fetchText(PRESETS_BASE + fullPath);
+  const preset = parsePreset(text);
+  const includeTexts: Record<string, string> = {};
+  const todo = [...preset.includes];
+  while (todo.length && Object.keys(includeTexts).length < 8) {
+    const inc = todo.shift()!;
+    if (!SAFE_PRESET_PATH.test(inc) || inc.includes('..') || includeTexts[inc]) continue;
+    includeTexts[inc] = await fetchText(PRESETS_BASE + inc);
+    todo.push(...parsePreset(includeTexts[inc]).includes);
+  }
+  lastPreset = { preset, includeTexts };
+  return { preset, path: fullPath, chosen: [...defaultChoices(preset)] };
+});
+let lastPreset: { preset: Preset; includeTexts: Record<string, string> } | undefined;
+ipcMain.handle('presets:loadMine', async (_e, name: string) => {
+  if (!/^[\w .-]+\.txt$/.test(name)) throw new Error('Bad preset name.');
+  const preset = parsePreset(await readFile(path.join(minePresetsDir(), name), 'utf8'));
+  lastPreset = { preset, includeTexts: {} };
+  return { preset, path: name, chosen: [...defaultChoices(preset)] };
+});
+ipcMain.handle('presets:preview', (_e, chosen: number[]) => {
+  if (!lastPreset) return { lines: [], checks: [] };
+  const lines = presetLines(lastPreset.preset, new Set(chosen), lastPreset.includeTexts);
+  return { lines, checks: checkPresetLines(lines, { activeProfile: conn.identity?.profile ?? 0, profileSettings: PROFILE_SETTINGS, readOnly: false }) };
+});
+ipcMain.handle('presets:check', (_e, lines: string[]) =>
+  checkPresetLines(lines, { activeProfile: conn.identity?.profile ?? -1, profileSettings: PROFILE_SETTINGS, readOnly: conn.identity?.readOnly ?? true }),
+);
+ipcMain.handle('presets:apply', async (_e, title: string, lines: string[]) => {
+  const r = await conn.applyPresetLines(lines);
+  if (r.applied.length) await journal('change', `Applied preset "${title}" (${r.applied.length} lines, not saved yet${r.skipped.length ? `, ${r.skipped.length} skipped` : ''})`);
+  return { ...r, state: state() };
+});
+const minePresetsDir = () => path.join(presetsRoot(), 'presets');
+ipcMain.handle('presets:mine', async () => {
+  try {
+    const names = (await readdir(minePresetsDir())).filter((n) => n.endsWith('.txt'));
+    return Promise.all(names.map(async (name) => ({ name, preset: parsePreset(await readFile(path.join(minePresetsDir(), name), 'utf8')) })));
+  } catch {
+    return [];
+  }
+});
+ipcMain.handle('presets:saveMine', async (_e, title: string, description: string, lines: string[]) => {
+  const safe = (title.trim() || 'My preset').replace(/[^\w .-]+/g, '').slice(0, 60) || 'My preset';
+  await mkdir(minePresetsDir(), { recursive: true });
+  const file = path.join(minePresetsDir(), `${safe}.txt`);
+  await writeFile(file, ownPresetText(title, description, lines), 'utf8');
+  return { name: path.basename(file) };
+});
 ipcMain.handle('bug:report', async (_e, description: string) => {
   const at = new Date();
   const text = buildBugReport({

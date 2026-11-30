@@ -24,6 +24,9 @@ interface Totals { knownWeightG: number; missingWeight: string[]; allUpWeightG?:
 interface Shape3 { kind: 'box' | 'cyl' | 'disc'; size: number[]; pos: [number, number, number]; rot?: [number, number, number]; color: string; opacity?: number; partId?: string; label: string }
 interface Stat3 { label: string; value: string; how: string; estimate: boolean; level?: 'ok' | 'check' | 'no' }
 interface BuildView { model: { stats: Stat3[]; shapes: Shape3[]; notes: string[]; totals: Totals; fits: FitItem[]; estimate?: { allUpWeightG: number; thrustToWeight?: number; guessed: string[] }; spanMm: number }; chosen: string[]; slots: string[]; parts: Part[] }
+interface PresetEntry { fullPath: string; title: string; firmware_version: string[]; category: string; status: string; keywords: string[]; author: string; priority?: number }
+interface PresetData { title: string; category?: string; author?: string; status?: string; firmware: string[]; description: string[]; warnings: string[]; includes: string[]; options: Array<{ group?: string; name: string; checked: boolean }> }
+interface LoadedPreset { preset: PresetData; path: string; chosen: number[] }
 interface PartsView { lib: { updated: string; parts: Part[] }; totals: Totals; fits: Record<string, FitItem[]> }
 interface HomeView { lastBackup?: BackupInfo; backupCount: number; logCount: number; recent: JournalEntry[]; totals: Totals; attention: Array<{ level: string; text: string }> }
 interface TuneMeta { min?: number; max?: number; options?: string[]; locked: boolean; scope?: string }
@@ -85,6 +88,13 @@ interface Window {
       importFiles(): Promise<ImportResult[]>;
       parts(): Promise<PartsView>;
       bugReport(description: string): Promise<{ file: string; errors: number }>;
+      presetIndex(): Promise<{ presets: PresetEntry[]; cached: boolean; offline?: boolean }>;
+      presetLoad(fullPath: string): Promise<LoadedPreset>;
+      presetLoadMine(name: string): Promise<LoadedPreset>;
+      presetPreview(chosen: number[]): Promise<{ lines: string[]; checks: Array<{ line: string; ok: boolean; needsConfirm: boolean; reason?: string }> }>;
+      presetApply(title: string, lines: string[]): Promise<{ applied: string[]; skipped: Array<{ line: string; reason: string }>; errors: string[]; state: AppState }>;
+      presetsMine(): Promise<Array<{ name: string; preset: PresetData }>>;
+      presetSaveMine(title: string, description: string, lines: string[]): Promise<{ name: string }>;
       buildModel(ids?: string[]): Promise<BuildView>;
       openLink(url: string): Promise<void>;
       home(): Promise<HomeView>;
@@ -118,6 +128,7 @@ const TABS: Array<{ id: string; label: string; phase?: string; isNew?: boolean }
   { id: 'journal', label: 'Journal', isNew: true },
   { id: 'build', label: 'Build & Parts', isNew: true },
   { id: 'build3d', label: '3D Build', isNew: true },
+  { id: 'presets', label: 'Presets', isNew: true },
 ];
 
 let state: AppState = { mode: 'disconnected', unsaved: false, version: '' };
@@ -553,7 +564,7 @@ function render() {
     osd: () => settingsTab('osdsettings'),
     ports: portsTab,
     modes: modesTab,
-    pid: pidTab, home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, build3d: build3dTab, logs: logsTab };
+    pid: pidTab, home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, build3d: build3dTab, presets: presetsTab, logs: logsTab };
   if (asyncTabs[tab.id]) {
     const want = tab.id;
     $('content').innerHTML = `<h2>${esc(tab.label)}</h2><p class="muted">Loading…</p>`;
@@ -566,6 +577,7 @@ function render() {
         wireCfg();
         wireLive();
         wire3d();
+        wirePresets();
       })
       .catch((err) => {
         if (activeTab === want) $('content').innerHTML = `<h2>${esc(tab.label)}</h2><div class="problem stop">${esc(String(err?.message ?? err))}</div>`;
@@ -1384,6 +1396,158 @@ async function buildTab(): Promise<string> {
     ${frameCards}
     ${hardware.length ? `<div class="card"><h3>Handy extras</h3><table class="list parts">${hardware.map((p) => partRow(p).replace('</td></tr>', `</td><td>${linksHtml(p)}</td></tr>`)).join('')}</table></div>` : ''}
     <p class="muted small-text">Parts list updated ${esc(v.lib.updated)}.</p>`;
+}
+
+// ---------------- Presets (like Configurator's Presets tab) ----------------
+
+const pr: { index?: PresetEntry[]; indexNote?: string; q: string; cat: string; fw: string; loaded?: LoadedPreset; chosen: Set<number>; preview?: { lines: string[]; checks: Array<{ line: string; ok: boolean; needsConfirm: boolean; reason?: string }> }; msg?: { kind: 'ok' | 'stop'; text: string }; mine?: Array<{ name: string; preset: PresetData }>; error?: string } = { q: '', cat: 'TUNE', fw: '4.5', chosen: new Set() };
+const PRESET_CATS = ['TUNE', 'FILTERS', 'RATES', 'RC_LINK', 'VTX', 'OSD', 'OTHER', 'LEDS', 'MODES', 'BNF'];
+
+function presetMatches(): PresetEntry[] {
+  const words = pr.q.toLowerCase().split(/\s+/).filter(Boolean);
+  return (pr.index ?? [])
+    .filter((p) => (!pr.fw || p.firmware_version.includes(pr.fw)) && (!pr.cat || p.category === pr.cat))
+    .filter((p) => words.every((w) => `${p.title} ${p.author} ${p.keywords.join(' ')}`.toLowerCase().includes(w)))
+    .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || a.title.localeCompare(b.title));
+}
+
+async function presetsTab(): Promise<string> {
+  if (!pr.index && !pr.error) {
+    try {
+      const r = await window.omni.presetIndex();
+      pr.index = r.presets;
+      pr.indexNote = r.offline ? 'Offline: showing the presets list saved last time.' : '';
+    } catch (e) {
+      pr.error = String((e as Error)?.message ?? e);
+    }
+  }
+  if (!pr.mine) pr.mine = await window.omni.presetsMine().catch(() => []);
+  const list = presetMatches().slice(0, 80);
+  const rows = list.length
+    ? list.map((p) => `<tr${pr.loaded?.path === p.fullPath ? ' class="changed"' : ''}><td>${esc(p.title)}</td><td class="muted small-text">${esc(p.author)}</td><td class="small-text">${esc(p.status)}</td><td><button class="small" data-preset="${esc(p.fullPath)}">Open</button></td></tr>`).join('')
+    : `<tr><td class="muted">${pr.error ? esc(pr.error) : 'No presets match.'}</td></tr>`;
+  const mine = pr.mine.length
+    ? pr.mine.map((m) => `<tr${pr.loaded?.path === m.name ? ' class="changed"' : ''}><td>${esc(m.preset.title)}</td><td class="muted small-text">${esc(m.name)}</td><td><button class="small" data-mypreset="${esc(m.name)}">Open</button></td></tr>`).join('')
+    : '<tr><td class="muted">None yet. Save one below.</td></tr>';
+  return `<h2>Presets</h2>
+    <p class="muted">The same presets as Betaflight Configurator, straight from Betaflight's presets list. Your locked settings are always skipped, switches and ports are never changed, and nothing is saved until you press Save.</p>
+    ${pr.msg ? `<div class="${pr.msg.kind === 'ok' ? 'ok' : 'problem stop'}">${esc(pr.msg.text)}</div>` : ''}
+    ${presetDetailHtml()}
+    <div class="card"><h3>Find a preset</h3>
+      <div class="row"><input id="pr-q" class="grow" placeholder="Search, e.g. 5 inch freestyle, ELRS, Chris Rosser" value="${esc(pr.q)}">
+      <select id="pr-cat"><option value="">All kinds</option>${PRESET_CATS.map((c) => `<option ${c === pr.cat ? 'selected' : ''}>${c}</option>`).join('')}</select>
+      <select id="pr-fw"><option value="4.5" ${pr.fw === '4.5' ? 'selected' : ''}>For 4.5 (yours)</option><option value="" ${pr.fw === '' ? 'selected' : ''}>All versions</option></select></div>
+      ${pr.indexNote ? `<p class="muted small-text">${esc(pr.indexNote)}</p>` : ''}
+      <table class="list">${rows}</table>${list.length === 80 ? '<p class="muted small-text">Showing the first 80. Search to narrow it down.</p>' : ''}</div>
+    <div class="card"><h3>My presets</h3><table class="list">${mine}</table>
+      <details><summary>Save a new preset of my own</summary>
+        <p class="muted small-text">Paste CLI lines (for example from a tune you like). It is saved in Betaflight's preset format in Documents\\OmniQuad Hub\\presets.</p>
+        <div class="row"><input id="my-title" class="grow" placeholder="Name, e.g. Kyle 6S freestyle"></div>
+        <div class="row"><input id="my-desc" class="grow" placeholder="Notes, e.g. From LOG00007, sharper than stock"></div>
+        <textarea id="my-lines" rows="6" class="grow mono" placeholder="set simplified_d_gain = 115"></textarea>
+        <p><button id="my-save">Save my preset</button></p></details></div>`;
+}
+
+function presetDetailHtml(): string {
+  const l = pr.loaded;
+  if (!l) return '';
+  const p = l.preset;
+  const groups: string[] = [];
+  const opts = p.options.map((o, i) => {
+    const head = o.group && !groups.includes(o.group) ? (groups.push(o.group), `<div class="muted small-text" style="margin-top:6px">${esc(o.group)}</div>`) : '';
+    return `${head}<label class="opt"><input type="checkbox" data-propt="${i}" ${pr.chosen.has(i) ? 'checked' : ''}> ${esc(o.name)}</label>`;
+  }).join('');
+  const checks = pr.preview?.checks ?? [];
+  const bad = checks.filter((c) => !c.ok || /^(aux|serial|resource|timer|dma|mmix|smix)\b/i.test(c.line));
+  const lines = checks.map((c) => {
+    const skip = !c.ok || /^(aux|serial|resource|timer|dma|mmix|smix)\b/i.test(c.line);
+    return `<div class="${skip ? 'deny' : ''}">${esc(c.line)}${skip ? ` <span class="small-text">(skipped${c.reason ? `: ${esc(c.reason)}` : ': switches and ports are not changed by presets'})</span>` : ''}</div>`;
+  }).join('');
+  const connected = state.mode === 'betaflight';
+  return `<div class="card"><h3>${esc(p.title)}</h3>
+    <p class="muted small-text">${esc([p.category, p.author, p.status, p.firmware.length ? `Betaflight ${p.firmware.join(', ')}` : ''].filter(Boolean).join(' · '))}</p>
+    ${p.warnings.filter(Boolean).map((w) => `<div class="problem">${esc(w)}</div>`).join('')}
+    ${p.description.filter(Boolean).length ? `<details><summary>About this preset</summary><p class="small-text">${p.description.filter(Boolean).map(esc).join('<br>')}</p></details>` : ''}
+    ${opts ? `<h4>Options</h4>${opts}` : ''}
+    <h4>What it will send (${checks.length - bad.length} lines${bad.length ? `, ${bad.length} skipped` : ''})</h4>
+    <div class="cli-out preset-lines">${lines || '<span class="muted">Nothing.</span>'}</div>
+    <p><button id="pr-apply" class="primary" ${connected && checks.length - bad.length ? '' : 'disabled'}>Apply preset (not saved)</button>
+      <button id="pr-close">Close</button>
+      <span class="muted small-text">${connected ? 'After Apply, check the tabs, then Save on the PID Tuning tab or type save in the CLI. Want to undo? Disconnect without saving.' : 'Connect in Betaflight mode (or Practice) to apply.'}</span></p></div>`;
+}
+
+async function refreshPresetPreview() {
+  pr.preview = await window.omni.presetPreview([...pr.chosen]);
+}
+
+let presetTyping = false;
+function wirePresets() {
+  if (!document.getElementById('pr-q')) return;
+  const q = document.getElementById('pr-q') as HTMLInputElement;
+  let t: number | undefined;
+  if (presetTyping) {
+    q.focus();
+    q.setSelectionRange(q.value.length, q.value.length);
+    presetTyping = false;
+  }
+  q.addEventListener('input', () => {
+    pr.q = q.value;
+    presetTyping = true;
+    clearTimeout(t);
+    t = window.setTimeout(() => { render(); }, 300);
+  });
+  document.getElementById('pr-cat')?.addEventListener('change', (e) => { pr.cat = (e.target as HTMLSelectElement).value; render(); });
+  document.getElementById('pr-fw')?.addEventListener('change', (e) => { pr.fw = (e.target as HTMLSelectElement).value; render(); });
+  const open = async (load: () => Promise<LoadedPreset>) => {
+    pr.msg = undefined;
+    try {
+      pr.loaded = await load();
+      pr.chosen = new Set(pr.loaded.chosen);
+      await refreshPresetPreview();
+    } catch (e) {
+      pr.msg = { kind: 'stop', text: String((e as Error)?.message ?? e) };
+    }
+    render();
+    document.getElementById('content')?.scrollTo(0, 0);
+  };
+  document.querySelectorAll<HTMLElement>('[data-preset]').forEach((b) => b.addEventListener('click', () => open(() => window.omni.presetLoad(b.dataset.preset!))));
+  document.querySelectorAll<HTMLElement>('[data-mypreset]').forEach((b) => b.addEventListener('click', () => open(() => window.omni.presetLoadMine(b.dataset.mypreset!))));
+  document.querySelectorAll<HTMLInputElement>('[data-propt]').forEach((c) => c.addEventListener('change', async () => {
+    const i = Number(c.dataset.propt);
+    if (c.checked) {
+      // Options in a group are pick-one, like Configurator.
+      const g = pr.loaded?.preset.options[i]?.group;
+      if (g) pr.loaded!.preset.options.forEach((o, j) => { if (o.group === g) pr.chosen.delete(j); });
+      pr.chosen.add(i);
+    } else pr.chosen.delete(i);
+    await refreshPresetPreview();
+    render();
+  }));
+  document.getElementById('pr-close')?.addEventListener('click', () => { pr.loaded = undefined; pr.preview = undefined; render(); });
+  document.getElementById('pr-apply')?.addEventListener('click', async () => {
+    const lines = (pr.preview?.checks ?? []).filter((c) => c.ok && !/^(aux|serial|resource|timer|dma|mmix|smix)\b/i.test(c.line)).map((c) => c.line);
+    if (!confirm(`Apply "${pr.loaded?.preset.title}"? ${lines.length} lines will be sent to the ${state.practice ? 'practice quad' : 'quad'}. Nothing is saved until you press Save.`)) return;
+    try {
+      const r = await window.omni.presetApply(pr.loaded!.preset.title, lines);
+      state = r.state;
+      pr.msg = r.errors.length
+        ? { kind: 'stop', text: `Applied ${r.applied.length} lines. ${r.errors.join(' ')}` }
+        : { kind: 'ok', text: `Applied ${r.applied.length} lines${r.skipped.length ? ` (${r.skipped.length} skipped)` : ''}. Not saved yet: check the PID Tuning and other tabs, then Save.` };
+    } catch (e) {
+      pr.msg = { kind: 'stop', text: String((e as Error)?.message ?? e) };
+    }
+    render();
+  });
+  document.getElementById('my-save')?.addEventListener('click', async () => {
+    const title = (document.getElementById('my-title') as HTMLInputElement).value;
+    const desc = (document.getElementById('my-desc') as HTMLInputElement).value;
+    const lines = (document.getElementById('my-lines') as HTMLTextAreaElement).value.split(/\r?\n/);
+    if (!lines.some((l) => l.trim())) return;
+    const r = await window.omni.presetSaveMine(title, desc, lines);
+    pr.mine = undefined;
+    pr.msg = { kind: 'ok', text: `Saved your preset as ${r.name}.` };
+    render();
+  });
 }
 
 // ---------------- 3D Build viewer ----------------
