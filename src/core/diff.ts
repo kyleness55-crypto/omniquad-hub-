@@ -2,6 +2,7 @@
  * Reads a Betaflight `diff all` (or a pasted CLI block) and compares two of them in plain words.
  * Mirrors how Betaflight scopes settings: global, `profile N` (PIDs) and `rateprofile N` (rates).
  */
+import { pidProfileLabel } from './quadprofile';
 
 export interface DiffEntry {
   /** 'global', 'profile 0', 'rateprofile 0' */
@@ -91,8 +92,8 @@ export function scopeLabel(scope: string): string {
   if (!m) return scope;
   const n = Number(m[2]);
   if (m[1] === 'rateprofile') return `Rates ${n}`;
-  const cells = ({ 0: ' (6S)', 1: ' (4S)', 2: ' (5S)' } as Record<number, string>)[n] ?? '';
-  return `PID profile ${n}${cells}`;
+  const label = pidProfileLabel(n);
+  return `PID profile ${n}${label ? ` (${label})` : ''}`;
 }
 
 /** What changed going from `older` to `newer`. Values missing from a diff are at Betaflight's default. */

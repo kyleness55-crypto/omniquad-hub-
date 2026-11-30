@@ -1,0 +1,81 @@
+{
+ "category": "motor",
+ "parts": [
+  {
+   "id": "ae-2207-v2-1960kv",
+   "category": "motor",
+   "brand": "AE (likely Axisflying)",
+   "model": "2207 V2 1960KV",
+   "weightG": 35.2,
+   "specs": {
+    "statorDiameterMm": 22,
+    "statorHeightMm": 7,
+    "kv": 1960,
+    "cells": "6S",
+    "configuration": "12N14P",
+    "poles": 14,
+    "shaftMm": 5,
+    "propNut": "M5",
+    "mountPatternMm": 16,
+    "mountScrew": "M3",
+    "resistanceMohm": 64.5,
+    "maxCurrentA": 38.6,
+    "maxThrustG": 1703
+   },
+   "notes": "Weight includes wires.",
+   "source": "Motor spec sheet",
+   "verified": true
+  },
+  {
+   "id": "emax-eco-ii-2207-1700kv",
+   "category": "motor",
+   "brand": "EMAX",
+   "model": "ECO II 2207 1700KV",
+   "specs": {
+    "statorDiameterMm": 22,
+    "statorHeightMm": 7,
+    "kv": 1700,
+    "cells": "6S",
+    "shaftMm": 5,
+    "mountPatternMm": 16,
+    "mountScrew": "M3"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  },
+  {
+   "id": "iflight-xing2-2207-1855kv",
+   "category": "motor",
+   "brand": "iFlight",
+   "model": "XING2 2207 1855KV",
+   "specs": {
+    "statorDiameterMm": 22,
+    "statorHeightMm": 7,
+    "kv": 1855,
+    "cells": "6S",
+    "shaftMm": 5,
+    "mountPatternMm": 16,
+    "mountScrew": "M3"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  },
+  {
+   "id": "tmotor-f60-pro-v-1950kv",
+   "category": "motor",
+   "brand": "T-Motor",
+   "model": "F60 Pro V 1950KV",
+   "specs": {
+    "statorDiameterMm": 22,
+    "statorHeightMm": 7.5,
+    "kv": 1950,
+    "cells": "6S",
+    "shaftMm": 5,
+    "mountPatternMm": 16,
+    "mountScrew": "M3"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  }
+ ]
+}

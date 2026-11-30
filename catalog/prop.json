@@ -1,0 +1,48 @@
+{
+ "category": "prop",
+ "parts": [
+  {
+   "id": "gemfan-51499-tri",
+   "category": "prop",
+   "brand": "Gemfan",
+   "model": "51499 tri-blade",
+   "specs": {
+    "diameterIn": 5.1,
+    "pitchIn": 4.99,
+    "blades": 3,
+    "hubFits": "M5"
+   },
+   "notes": "High pitch, aggressive, draws more current.",
+   "source": "Size from the name code",
+   "verified": false
+  },
+  {
+   "id": "gemfan-hurricane-51466",
+   "category": "prop",
+   "brand": "Gemfan",
+   "model": "Hurricane 51466",
+   "specs": {
+    "diameterIn": 5.1,
+    "pitchIn": 4.66,
+    "blades": 3,
+    "hubFits": "M5"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  },
+  {
+   "id": "hqprop-5x4-3x3",
+   "category": "prop",
+   "brand": "HQProp",
+   "model": "5x4.3x3 (5043)",
+   "specs": {
+    "diameterIn": 5,
+    "pitchIn": 4.3,
+    "blades": 3,
+    "hubFits": "M5"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  }
+ ]
+}

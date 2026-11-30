@@ -49,7 +49,9 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 - Live stick and switch view (USB Joystick), plus step-by-step ELRS packet rate and power setup.
 
 ### Your library
-- **Automatic backup** (`diff all`) on every connect, a **compare** view of what changed in plain words, and a **one-click restore** that keeps your protected settings.
+- **Automatic backup** (`diff all`) on every connect, a **compare** view of what changed in plain words, and a **one-click restore** that keeps your locked settings.
+- **My quad profile:** your board, the settings and switches you want locked, PID profile names and notes for Claude. A new install starts with nothing locked, so the app works for any quad.
+- **Parts catalog:** a shared list of frames, motors, props, batteries and more that updates in the background. Add your own parts by hand or let Claude read a link or pasted listing, then **Share** them back for everyone.
 - **Journal** of every change, **Build & Parts** list, and a **3D Build** view with weight, thrust-to-weight and flight-time estimates.
 - **Practice mode:** a pretend quad built from your real settings, so you can explore without plugging anything in.
 
@@ -68,6 +70,10 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 |---|---|
 | ![Radio tab](docs/screenshots/radio.png) | ![Setup](docs/screenshots/setup.png) |
 
+| My quad profile | Parts catalog |
+|---|---|
+| ![My quad](docs/screenshots/myquad.png) | ![Parts catalog](docs/screenshots/catalog.png) |
+
 ## Getting started
 
 1. Download **OmniQuad-Hub-Setup-x.y.z.exe** from [Releases](https://github.com/kyleness55-crypto/omniquad-hub-/releases/latest) and run it.
@@ -85,8 +91,9 @@ When a new version is out, a bar at the top offers to install it. Updates never 
 The app is built so a beginner can't easily make a bad mistake:
 
 - **Nothing is saved to the flight controller** until you press Save and confirm.
-- **Protected settings** (`motor_output_limit`, `motor_output_reordering`, `auto_profile_cell_count`, and the camera-control modes on AUX3) are never changed, including during a restore. They're listed in [`src/core/policy.ts`](src/core/policy.ts).
-- Risky CLI commands (`defaults`, `bl`, `dfu`, `escprog`, `flash_erase`, passthrough) are blocked in the CLI. Flashing only happens through the flasher screens, after a backup and a confirm.
+- **Your own locks:** settings and switch channels you lock in the **My quad** card (Home tab) are never changed by the app, presets, restores or Claude. A new install starts with nothing locked.
+- `defaults` in the CLI asks first and saves a full backup before the reset. Commands that bypass the flashers (`bl`, `dfu`, `escprog`, `flash_erase`, passthrough) are blocked in the CLI: flashing only happens through the flasher screens, after a backup and a confirm.
+- Things that can make a quad fly wrong are unlocked only behind a tick and a warning: radio stick channels CH1-4, taking motor direction from an ESC backup, and preset switch/port/wiring lines.
 - ESC and radio writes always take a **backup first**, show what will change, and **read back** to check.
 - The motor test only spins motors with props off, below 35% and with a watchdog that stops them.
 
@@ -101,6 +108,8 @@ Everything is in `Documents\OmniQuad Hub`:
 | `esc-backups\` | ESC settings before every write or flash |
 | `radio-backups\` | EdgeTX model files before every write |
 | `journal.jsonl` | Every change, in plain words |
+| `my-quad.json` | Your My quad profile: board, locked settings and switches, PID profile names, parts on the quad |
+| `user-parts.json`, `catalog\` | Parts you added, and the downloaded copy of the shared parts catalog |
 | `presets\`, `practice\`, `claude\` | Your own presets, practice-mode snapshot, Claude key (encrypted) and spending |
 
 ## Developing
@@ -119,6 +128,7 @@ npm run dist      # build the Windows installer locally
 | `src/core` | MSP / CLI / 4-way protocols, blackbox decoder, log analysis, ESC and EdgeTX parsers, safety policy |
 | `src/main` | Electron main process: serial port, USB DFU, file store, flashers, Claude panel |
 | `src/renderer` | The user interface |
+| `catalog` | The shared parts catalog: one JSON file per part type plus `manifest.json` (run `node scripts/catalog-manifest.mjs` after editing) |
 | `test` | Vitest tests and fixtures |
 | `docs/reference` | Betaflight 4.5.5 settings table and protocol notes |
 

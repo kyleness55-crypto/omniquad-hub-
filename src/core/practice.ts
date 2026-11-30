@@ -1,5 +1,5 @@
 /**
- * Practice mode: a pretend flight controller built from a snapshot of Kyle's real one, so every tab
+ * Practice mode: a pretend flight controller built from a snapshot of the user's real one, so every tab
  * can be tried with no quad plugged in. Nothing here touches a serial port or the backups folder.
  *
  * The snapshot is taken quietly while the real quad is connected (the same dumps the tabs already

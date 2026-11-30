@@ -1,0 +1,67 @@
+{
+ "category": "receiver",
+ "parts": [
+  {
+   "id": "happymodel-ep1",
+   "category": "receiver",
+   "brand": "HappyModel",
+   "model": "EP1 ExpressLRS 2.4 GHz nano receiver",
+   "specs": {
+    "protocol": "ExpressLRS (CRSF)",
+    "band": "2.4 GHz",
+    "chip": "SX1280",
+    "size": "nano",
+    "packetRateHz": 250
+   },
+   "notes": "Weight not confirmed (nano ELRS receivers are typically under 1 g).",
+   "source": "Amazon listing title",
+   "verified": false
+  },
+  {
+   "id": "happymodel-ep2",
+   "category": "receiver",
+   "brand": "HappyModel",
+   "model": "EP2 ExpressLRS 2.4GHz",
+   "specs": {
+    "protocol": "ExpressLRS (CRSF)",
+    "band": "2.4 GHz",
+    "size": "nano"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  },
+  {
+   "id": "radiomaster-rp1",
+   "category": "receiver",
+   "brand": "RadioMaster",
+   "model": "RP1 ExpressLRS 2.4 GHz nano receiver",
+   "specs": {
+    "protocol": "ExpressLRS (CRSF)",
+    "band": "2.4 GHz",
+    "size": "nano"
+   },
+   "links": [
+    {
+     "store": "Amazon (search)",
+     "url": "https://www.amazon.com/s?k=RadioMaster+RP1+ExpressLRS+2.4GHz+receiver"
+    }
+   ],
+   "notes": "Weight not confirmed (nano ELRS receivers are typically under 1 g).",
+   "source": "Maker listing",
+   "verified": false
+  },
+  {
+   "id": "radiomaster-rp2",
+   "category": "receiver",
+   "brand": "RadioMaster",
+   "model": "RP2 ExpressLRS 2.4GHz",
+   "specs": {
+    "protocol": "ExpressLRS (CRSF)",
+    "band": "2.4 GHz",
+    "size": "nano"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  }
+ ]
+}

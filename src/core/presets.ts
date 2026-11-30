@@ -1,6 +1,6 @@
 /**
  * Betaflight presets (same files and format as Configurator's Presets tab, from
- * github.com/betaflight/firmware-presets), plus Kyle's own presets saved in the same format.
+ * github.com/betaflight/firmware-presets), plus the user's own presets saved in the same format.
  * Every line still goes through the app's policy check before it is sent.
  */
 import { checkCommand, PolicyContext } from './policy';
@@ -127,9 +127,9 @@ export function checkPresetLines(lines: string[], ctx: PolicyContext): LineCheck
   });
 }
 
-/** Kyle's own preset in the official format, so it can be shared or loaded the same way. */
-export function ownPresetText(title: string, description: string, lines: string[]): string {
-  const head = [`#$ TITLE: ${title.trim() || 'My preset'}`, '#$ FIRMWARE_VERSION: 4.5', '#$ CATEGORY: TUNE', '#$ STATUS: COMMUNITY', '#$ AUTHOR: Kyle (OmniQuad Hub)'];
+/** The user's own preset in the official format, so it can be shared or loaded the same way. */
+export function ownPresetText(title: string, description: string, lines: string[], author = ''): string {
+  const head = [`#$ TITLE: ${title.trim() || 'My preset'}`, '#$ FIRMWARE_VERSION: 4.5', '#$ CATEGORY: TUNE', '#$ STATUS: COMMUNITY', `#$ AUTHOR: ${author.trim() || 'OmniQuad Hub user'}`];
   for (const d of description.split(/\r?\n/)) if (d.trim()) head.push(`#$ DESCRIPTION: ${d.trim()}`);
   const body = lines.map((l) => l.trim()).filter((l) => l && !/^(save|exit|defaults|batch)\b/i.test(l));
   return [...head, '', ...body, ''].join('\n');

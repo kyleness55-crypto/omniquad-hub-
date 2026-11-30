@@ -1,10 +1,25 @@
 # Build & Parts and 3D Build
 
 ## Build & Parts
-- **Your parts:** frame, motors, props, flight controller, ESC, camera, VTX, antenna, receiver and battery, with weights, specs and buy links. Unknown values are left blank rather than guessed.
+- **Your quad now:** frame, motors, props, flight controller, ESC, camera, VTX, antenna, receiver and battery, with weights, specs and buy links. Unknown values are left blank rather than guessed.
 - **Totals:** known all-up weight and which parts still need weighing. Weigh the quad with a battery for the real number.
 - **Fit checks:** mounting patterns (stack, motors), maximum prop size, camera width and arm thickness.
-- Parts Claude finds for you can be added with **Add to my parts list**. They're stored in `Documents\OmniQuad Hub\user-parts.json`.
+- **Remove from my quad** takes a part off your build; it stays in the catalog.
+
+## Parts catalog
+A shared list of parts (frames, motors, props, flight controllers, ESCs, cameras, VTX, antennas, receivers, radios, batteries and hardware).
+- Pick a type, search, and tick **On my quad** for the parts you have.
+- **Updates:** the app checks for a newer catalog in the background, a few seconds after it starts (or once a day, or never: your choice). Only the part types that changed are downloaded, each is checked against the catalog's checksum, and a failed download changes nothing. **Check now** checks straight away.
+- Numbers marked **checked** were compared with the maker's spec sheet; **unconfirmed** ones came from a listing.
+
+## Adding your own parts
+Open **Add a part**:
+- **Let Claude read the specs:** paste a product link, or copy the listing text and paste it. Store pages like Amazon often block apps, so pasted text works best. Claude only fills in numbers it can see. Check them, fix anything wrong, then **Save part**. Uses your Claude key (a few cents).
+- **By hand:** pick the part type and fill in what you know. Blank fields stay blank.
+- **Edit** a part on your quad or in the catalog. Editing a catalog part saves your own copy.
+- **Share** sends one of your parts to the shared catalog: it opens a pre-filled GitHub issue for review (needs a free GitHub account). Once it's merged, everyone's app picks it up on its next catalog check.
+
+Your parts are kept in `Documents\OmniQuad Hub\user-parts.json`, so catalog updates never erase them. Parts Claude finds in the chat can still be added with **Add to my parts list**.
 
 ## 3D Build
 A planning picture of the quad built from your parts. Drag to turn, scroll to zoom, and use the 3/4, Top, Front and Side view buttons. Click a part to see what it is.

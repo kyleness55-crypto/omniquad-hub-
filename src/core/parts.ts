@@ -1,6 +1,6 @@
 /**
  * Parts library: every drone component with its specs, dimensions and where to buy it.
- * Data lives in data/parts.json. Unknown values stay out (never guessed); `verified` says
+ * Data lives in the catalog/ folder (one file per part type) plus the user's own parts. Unknown values stay out (never guessed); `verified` says
  * whether the numbers were checked against the maker's spec sheet.
  */
 
@@ -20,8 +20,10 @@ export interface Part {
   category: Category;
   brand: string;
   model: string;
-  /** Kyle owns it / it's on the quad now. */
+  /** On the user's quad (from the My quad profile). */
   owned?: boolean;
+  /** Added by the user (user-parts.json), not from the shared catalog. */
+  mine?: boolean;
   weightG?: number;
   /** Category-specific numbers, units in the key name (mm, g, kv, a, mah...). */
   specs: Record<string, number | string | boolean | number[] | string[]>;

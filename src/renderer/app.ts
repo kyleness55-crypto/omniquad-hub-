@@ -18,7 +18,7 @@ interface BackupInfo { name: string; at: string; size: number; automatic: boolea
 interface Change { scope: string; key: string; kind: 'changed' | 'added' | 'removed'; from?: string; to?: string; text: string }
 interface JournalEntry { at: string; kind: string; text: string; file?: string }
 interface BuyLink { store: string; url: string; priceUsd?: [number, number]; checked?: string; note?: string }
-interface Part { id: string; category: string; brand: string; model: string; owned?: boolean; weightG?: number; specs: Record<string, unknown>; links?: BuyLink[]; notes?: string; source: string; verified: boolean }
+interface Part { id: string; category: string; brand: string; model: string; owned?: boolean; mine?: boolean; weightG?: number; specs: Record<string, unknown>; links?: BuyLink[]; notes?: string; source: string; verified: boolean }
 interface FitItem { level: 'ok' | 'no' | 'check'; message: string }
 interface Totals { knownWeightG: number; missingWeight: string[]; allUpWeightG?: number; maxThrustG?: number; thrustToWeight?: number }
 interface Shape3 { kind: 'box' | 'cyl' | 'disc'; size: number[]; pos: [number, number, number]; rot?: [number, number, number]; color: string; opacity?: number; partId?: string; label: string }
@@ -27,6 +27,10 @@ interface BuildView { model: { stats: Stat3[]; shapes: Shape3[]; notes: string[]
 interface PresetEntry { fullPath: string; title: string; firmware_version: string[]; category: string; status: string; keywords: string[]; author: string; priority?: number }
 interface PresetData { title: string; category?: string; author?: string; status?: string; firmware: string[]; description: string[]; warnings: string[]; includes: string[]; options: Array<{ group?: string; name: string; checked: boolean }> }
 interface LoadedPreset { preset: PresetData; path: string; chosen: number[] }
+interface QuadProfileR { version: 1; name: string; board: string; protectedSettings: string[]; protectedAux: Array<{ channel: number; label: string }>; pidProfiles: Record<string, string>; mainPidProfile: number; lockMotorDirection: boolean; parts: string[]; pilotNotes: string }
+interface CatalogStatusR { mode: 'startup' | 'daily' | 'off'; lastCheck?: string; lastResult?: string; version: number; updated: string; from: 'bundled' | 'downloaded'; count: number; checking: boolean }
+interface PartFieldR { key: string; label: string; unit?: string; type: 'number' | 'text' | 'list' | 'bool'; hint?: string }
+interface PartFormR { category: string; brand: string; model: string; weightG?: string; specs: Record<string, string>; link?: string; priceUsd?: string; notes?: string; source?: string }
 interface PartsView { lib: { updated: string; parts: Part[] }; totals: Totals; fits: Record<string, FitItem[]> }
 interface HomeView { lastBackup?: BackupInfo; backupCount: number; logCount: number; recent: JournalEntry[]; totals: Totals; attention: Array<{ level: string; text: string }> }
 interface TuneMeta { min?: number; max?: number; options?: string[]; locked: boolean; scope?: string }
@@ -81,8 +85,8 @@ interface Window {
       readEscs(): Promise<EscReadResult>;
       escFwReleases(): Promise<Array<{ tag: string; name: string; date: string }>>;
       escBackups(): Promise<Array<{ name: string; at: string; escs: number }>>;
-      escRestorePlan(name: string): Promise<{ changes: string[]; errors: string[] }>;
-      escRestore(name: string): Promise<{ ok: boolean; errors: string[]; message?: string; backup?: string; escs?: EscInfoRow[]; mismatches?: string[] }>;
+      escRestorePlan(name: string, keepDirection?: boolean): Promise<{ changes: string[]; errors: string[] }>;
+      escRestore(name: string, keepDirection?: boolean): Promise<{ ok: boolean; errors: string[]; message?: string; backup?: string; escs?: EscInfoRow[]; mismatches?: string[] }>;
       restoreBackup(name: string): Promise<{ ok: boolean; applied: number; skipped: string[]; errors: string[]; kept: string[]; message?: string; state: AppState }>;
       escFwDownload(tag: string, pwm: number): Promise<{ name: string; source: string } | undefined>;
       escFwLoadFile(): Promise<{ name: string; source: string } | undefined>;
@@ -116,12 +120,26 @@ interface Window {
       addNote(text: string): Promise<void>;
       importFiles(): Promise<ImportResult[]>;
       parts(): Promise<PartsView>;
+      profileGet(): Promise<{ profile: QuadProfileR; suggested: Array<{ name: string; why: string }>; board?: string }>;
+      profileSave(p: QuadProfileR): Promise<QuadProfileR>;
+      catalogStatus(): Promise<CatalogStatusR>;
+      catalogCheck(): Promise<{ ok: boolean; message: string; downloaded: number; status: CatalogStatusR }>;
+      catalogSetMode(mode: string): Promise<CatalogStatusR>;
+      onCatalogUpdated(cb: () => void): void;
+      partFields(): Promise<{ fields: Record<string, PartFieldR[]>; labels: Record<string, string> }>;
+      partCheckForm(form: PartFormR): Promise<{ part?: Part; errors: string[] }>;
+      partSaveForm(form: PartFormR, replaceId?: string, onQuad?: boolean): Promise<{ part?: Part; errors: string[] }>;
+      partForm(id: string): Promise<PartFormR | undefined>;
+      partRemove(id: string): Promise<void>;
+      partSetOnQuad(id: string, on: boolean): Promise<void>;
+      partShare(id: string): Promise<void>;
+      partExtract(input: { url?: string; text?: string }): Promise<{ form?: PartFormR; message: string; costUsd: number }>;
       bugReport(description: string): Promise<{ file: string; errors: number }>;
       presetIndex(): Promise<{ presets: PresetEntry[]; cached: boolean; offline?: boolean }>;
       presetLoad(fullPath: string): Promise<LoadedPreset>;
       presetLoadMine(name: string): Promise<LoadedPreset>;
       presetPreview(chosen: number[]): Promise<{ lines: string[]; checks: Array<{ line: string; ok: boolean; needsConfirm: boolean; reason?: string }> }>;
-      presetApply(title: string, lines: string[]): Promise<{ applied: string[]; skipped: Array<{ line: string; reason: string }>; errors: string[]; state: AppState }>;
+      presetApply(title: string, lines: string[], allowWiring?: boolean): Promise<{ applied: string[]; skipped: Array<{ line: string; reason: string }>; errors: string[]; state: AppState }>;
       presetsMine(): Promise<Array<{ name: string; preset: PresetData }>>;
       presetSaveMine(title: string, description: string, lines: string[]): Promise<{ name: string }>;
       buildModel(ids?: string[]): Promise<BuildView>;
@@ -156,8 +174,8 @@ interface Window {
       radioDisconnect(): Promise<RadioStateR>;
       radioModel(file: string, links: RadioLinks): Promise<{ text: string; view: ModelViewR }>;
       radioFcLinks(): Promise<RadioLinks>;
-      radioPreview(file: string, edits: RadioEdit[], links: RadioLinks): Promise<RadioPreviewR>;
-      radioWrite(file: string, edits: RadioEdit[], expected: string): Promise<{ backup: string; text: string }>;
+      radioPreview(file: string, edits: RadioEdit[], links: RadioLinks, unlockSticks?: boolean): Promise<RadioPreviewR>;
+      radioWrite(file: string, edits: RadioEdit[], expected: string, unlockSticks?: boolean): Promise<{ backup: string; text: string }>;
       radioBackups(): Promise<string[]>;
       radioRestore(file: string, backup: string): Promise<{ before: string }>;
       radioOpenBackups(): Promise<void>;
@@ -201,6 +219,13 @@ const TABS: Array<{ id: string; label: string; phase?: string; isNew?: boolean }
 ];
 
 let state: AppState = { mode: 'disconnected', unsaved: false, version: '' };
+/** The My quad profile: personal locks and labels. Empty for a new user, so nothing is locked. */
+let myQuad: QuadProfileR | undefined;
+const lockedAux = (ch: number) => !!myQuad?.protectedAux.some((a) => a.channel === ch);
+const lockedAuxText = () => (myQuad?.protectedAux ?? []).map((a) => `AUX${a.channel + 1} (${a.label})`).join(', ');
+const pidLabel = (n: number): string | undefined => myQuad?.pidProfiles[String(n)];
+const mainProfile = () => myQuad?.mainPidProfile ?? 0;
+const hasProfileLabels = () => !!myQuad && Object.keys(myQuad.pidProfiles).length > 0;
 let lastResult: ConnectResult | undefined;
 let activeTab = 'home';
 let busy = false;
@@ -247,9 +272,12 @@ function renderTopbar() {
   const prof = state.mode === 'betaflight' ? profileNow() : undefined;
   chip.hidden = prof === undefined;
   if (prof !== undefined) {
-    chip.textContent = prof === 0 ? 'PID profile 0 (6S)' : `PID profile ${prof}, not your 6S tune`;
-    chip.className = 'profile-chip' + (prof === 0 ? ' good' : ' bad');
-    chip.title = prof === 0 ? 'Your 6S tune is active.' : 'The FC picks the profile from the battery when it powers up. Unplug everything, plug the battery in first, then USB, and the FC picks profile 0 for 6S.';
+    const main = mainProfile();
+    const lbl = pidLabel(prof);
+    const good = !hasProfileLabels() || prof === main;
+    chip.textContent = `PID profile ${prof}${lbl ? ` (${lbl})` : ''}${good ? '' : `, not your main profile ${main}`}`;
+    chip.className = 'profile-chip' + (!hasProfileLabels() ? '' : good ? ' good' : ' bad');
+    chip.title = good ? 'The PID profile the FC is using now.' : `The FC picks the profile from the battery when it powers up (auto_profile_cell_count). Unplug everything, plug the battery in first, then USB.`;
   }
   const sel = $<HTMLSelectElement>('mode');
   if (on && !state.practice) sel.value = state.mode;
@@ -316,7 +344,7 @@ function setupTab(): string {
       <tr><td>Board</td><td>${esc(v?.boardName ?? '?')}</td></tr>
       <tr><td>Firmware</td><td>${esc(v ? `${v.firmware} ${v.version} (${v.target})` : '?')}</td></tr>
       <tr><td>Battery</td><td>${s.voltage !== undefined ? `${s.voltage.toFixed(2)} V, ${s.cellCount}S, ${esc(s.batteryState ?? '')}` : '?'}</td></tr>
-      <tr><td>Active profile</td><td>${id.profile ?? '?'}${id.profile === 0 ? ' (your 6S profile)' : ''}</td></tr>
+      <tr><td>Active profile</td><td>${id.profile ?? '?'}${id.profile !== undefined && pidLabel(id.profile) ? ` (${esc(pidLabel(id.profile)!)})` : ''}</td></tr>
       <tr><td>CPU load</td><td>${s.cpuLoadPercent ?? '?'}%</td></tr>
       <tr><td>Arming blocked by</td><td>${esc(s.armingDisableFlags.join(', ') || 'nothing')}</td></tr>
       <tr><td>Access</td><td>${id.readOnly ? 'Read only' : 'Read and write (with your confirm for save)'}</td></tr>
@@ -588,14 +616,15 @@ function wireEscFw() {
 }
 
 // ---- ESC restore from backup ----
-const escRest: { list?: Array<{ name: string; at: string; escs: number }>; sel?: string; plan?: { changes: string[]; errors: string[] }; busy?: boolean; msg?: { kind: 'ok' | 'warn' | 'stop'; text: string }; tried?: boolean } = {};
+const escRest: { list?: Array<{ name: string; at: string; escs: number }>; sel?: string; plan?: { changes: string[]; errors: string[] }; busy?: boolean; msg?: { kind: 'ok' | 'warn' | 'stop'; text: string }; tried?: boolean; changeDir?: boolean } = {};
 
 function escRestoreCard(infos: EscInfoRow[], pending: number): string {
   if (!infos.length) return '';
   const list = escRest.list ?? [];
   const plan = escRest.plan;
   return `<div class="card"><h3>Restore from an ESC backup</h3>
-    <p class="muted small-text">The app saves every ESC's settings before any write or flash. Pick one to put back. Motor direction always stays as it is now, and it only works for the same Bluejay version.</p>
+    <p class="muted small-text">The app saves every ESC's settings before any write or flash. Pick one to put back. It only works for the same Bluejay version.</p>
+    <label class="small-text"><input type="checkbox" id="escr-dir" ${escRest.changeDir ? '' : 'checked'} ${myQuad?.lockMotorDirection ? 'disabled' : ''}> Keep the motor direction as it is now${myQuad?.lockMotorDirection ? ' (locked in your My quad profile)' : ' (untick to take it from the backup too; check each motor spins the right way after)'}</label>
     ${list.length ? `<div class="row"><select id="escr-sel"><option value="">Pick a backup…</option>${list.map((b) => `<option value="${esc(b.name)}" ${b.name === escRest.sel ? 'selected' : ''}>${esc(when(b.at))} (${b.escs} ESCs)</option>`).join('')}</select>
       <button id="escr-go" ${plan && !plan.errors.length && plan.changes.length && !escRest.busy && !pending ? '' : 'disabled'}>${escRest.busy ? 'Restoring…' : 'Restore'}</button></div>` : `<p class="muted">${escRest.list ? 'No ESC backups yet. One is saved before every ESC write.' : 'Loading…'}</p>`}
     ${plan ? (plan.errors.length ? `<div class="problem stop">${esc(plan.errors.join(' '))}</div>` : plan.changes.length ? `<ul class="changes small-text">${plan.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : '<p class="small-text">Your ESCs already match this backup.</p>') : ''}
@@ -612,7 +641,12 @@ function wireEscRestore() {
     escRest.sel = (e.target as HTMLSelectElement).value || undefined;
     escRest.plan = undefined;
     escRest.msg = undefined;
-    if (escRest.sel) escRest.plan = await window.omni.escRestorePlan(escRest.sel).catch((err) => ({ changes: [], errors: [escErr(err)] }));
+    if (escRest.sel) escRest.plan = await window.omni.escRestorePlan(escRest.sel, !escRest.changeDir).catch((err) => ({ changes: [], errors: [escErr(err)] }));
+    render();
+  });
+  document.getElementById('escr-dir')?.addEventListener('change', async (e) => {
+    escRest.changeDir = !(e.target as HTMLInputElement).checked;
+    if (escRest.sel) escRest.plan = await window.omni.escRestorePlan(escRest.sel, !escRest.changeDir).catch((err) => ({ changes: [], errors: [escErr(err)] }));
     render();
   });
   document.getElementById('escr-go')?.addEventListener('click', async () => {
@@ -621,7 +655,7 @@ function wireEscRestore() {
     escRest.busy = true;
     render();
     try {
-      const r = await window.omni.escRestore(escRest.sel);
+      const r = await window.omni.escRestore(escRest.sel, !escRest.changeDir);
       if (r.escs && escRead) escRead = { ...escRead, escs: escRead.escs.map((x) => ({ ...x, info: r.escs!.find((y) => y.index === x.index) ?? x.info })), mismatches: r.mismatches ?? [] };
       escSongs = [];
       escRest.msg = r.ok ? { kind: 'ok', text: r.message ?? `Restored. Backup of the previous settings: ${r.backup}` } : { kind: 'stop', text: r.errors.join(' ') };
@@ -839,6 +873,8 @@ function render() {
         wireCfg();
         wireLive();
         wire3d();
+        wireParts();
+        wireMyQuad();
         wirePresets();
         wireFirmware();
         wireExtraTabs();
@@ -1124,7 +1160,7 @@ async function adjustmentsTab(): Promise<string> {
   return `<h2>Adjustments</h2><div class="problem info">Adjustments let a switch or knob on your radio change a setting while flying, like Configurator's Adjustments tab. Example: "when AUX4 is high, change Pitch & Roll P using AUX5". Most pilots don't need any.</div>
     <div class="card"><h3>Adjustment ranges</h3>${rows ? `<table class="kv adj-table">${rows}</table>` : '<p class="muted">None set up.</p>'}
     <div class="row"><button id="adj-add" ${cfg.adj.some((a) => !(a.end > a.start)) ? '' : 'disabled'}>Add adjustment</button></div>
-    <p class="muted small-text">AUX3 is your camera control switch; avoid using it here.</p></div>
+    ${lockedAuxText() ? `<p class="muted small-text">Locked in your My quad profile: ${esc(lockedAuxText())}. Avoid using those here.</p>` : ''}</div>
     ${saveBar(pending, 'adj-apply')}`;
 }
 function adjPending(): number {
@@ -1456,11 +1492,11 @@ async function pidTab(): Promise<string> {
   const subs: Array<[typeof tune.sub, string]> = [['pid', 'PID Settings'], ['rates', 'Rateprofile Settings'], ['filters', 'Filter Settings']];
   const ap = tune.activeProfile ?? 0;
   const profileBar = `<div class="card profile-bar"><label>PID profile
-      <select id="tune-profile">${PROFILE_LABELS.map((l, i) => `<option value="${i}" ${i === ap ? 'selected' : ''}>${i}: ${esc(l)}</option>`).join('')}</select></label>
-    <span class="muted small-text">Picks which profile you are looking at and editing. Which one you <b>fly</b> on is still chosen by the battery when the quad powers up (6S picks 0, 4S picks 1, 5S picks 2), so plug the battery in before USB.</span>
-    ${ap !== 0 ? `<div class="problem">You are editing profile ${ap}, not your 6S profile 0.</div>` : ''}</div>`;
+      <select id="tune-profile">${[0, 1, 2, 3].map((i) => `<option value="${i}" ${i === ap ? 'selected' : ''}>${i}${pidLabel(i) ? `: ${esc(pidLabel(i)!)}` : ''}</option>`).join('')}</select></label>
+    <span class="muted small-text">Picks which profile you are looking at and editing. If auto_profile_cell_count is set on a profile, the battery picks it when the quad powers up, so plug the battery in before USB. Name your profiles in the My quad card on Home.</span>
+    ${hasProfileLabels() && ap !== mainProfile() ? `<div class="problem">You are editing profile ${ap}, not your main profile ${mainProfile()}${pidLabel(mainProfile()) ? ` (${esc(pidLabel(mainProfile())!)})` : ''}.</div>` : ''}</div>`;
   const subnav = `<div class="subtabs">${subs.map(([id, label]) => `<button data-sub="${id}" class="${tune.sub === id ? 'active' : ''}">${label}</button>`).join('')}</div>`;
-  const pidTable = `<div class="card"><h3>PID profile ${tune.activeProfile}${tune.activeProfile === 0 ? ' (6S)' : ''}</h3>
+  const pidTable = `<div class="card"><h3>PID profile ${tune.activeProfile}${tune.activeProfile !== undefined && pidLabel(tune.activeProfile) ? ` (${esc(pidLabel(tune.activeProfile)!)})` : ''}</h3>
     <table class="pidtable"><tr><th></th>${L.columns.map((c) => `<th>${esc(c.label)}</th>`).join('')}</tr>
     ${L.table.map((row, i) => `<tr><td>${['Roll', 'Pitch', 'Yaw'][i]}</td>${row.map((n) => `<td>${tuneInput(n)}</td>`).join('')}</tr>`).join('')}</table></div>`;
   const sections = L.sections
@@ -1495,8 +1531,6 @@ function readWizardForm(): WizardIn {
   };
 }
 
-/** Kyle's profiles, matched by auto_profile_cell_count. */
-const PROFILE_LABELS = ['6S', '4S', '5S', 'not used by a battery'];
 
 function wireTune() {
   document.getElementById('tune-profile')?.addEventListener('change', async (e) => {
@@ -1510,7 +1544,7 @@ function wireTune() {
     const r = await window.omni.run(`profile ${n}`);
     state = r.state;
     tune.values = undefined;
-    tune.msg = r.policy.verdict === 'deny' ? { kind: 'stop', text: r.policy.reason ?? 'Refused.' } : { kind: 'ok', text: `Now showing PID profile ${n} (${PROFILE_LABELS[n]}).` };
+    tune.msg = r.policy.verdict === 'deny' ? { kind: 'stop', text: r.policy.reason ?? 'Refused.' } : { kind: 'ok', text: `Now showing PID profile ${n}${pidLabel(n) ? ` (${pidLabel(n)})` : ''}.` };
     render();
   });
   if (!feel.goals && document.querySelector('.card.feel')) window.omni.feelGoals().then((g) => { feel.goals = g; render(); });
@@ -1718,7 +1752,7 @@ function mapCard(): string {
   const cur = cfg.data!.map ?? 'AETR1234';
   const val = cfg.map ?? cur;
   const opts = [...new Set(['AETR1234', 'TAER1234', cur])];
-  return `<div class="card"><h3>Channel map</h3><p class="muted small-text">Order of Aileron (roll), Elevator (pitch), Throttle, Rudder (yaw). ExpressLRS / TX12 normally use AETR1234.</p>
+  return `<div class="card"><h3>Channel map</h3><p class="muted small-text">Order of Aileron (roll), Elevator (pitch), Throttle, Rudder (yaw). ExpressLRS and most EdgeTX radios use AETR1234.</p>
     <select id="cfg-map" class="tune${val !== cur ? ' changed' : ''}">${opts.map((o) => `<option ${o === val ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`;
 }
 
@@ -1915,12 +1949,12 @@ async function modesTab(): Promise<string> {
   const L = cfg.layout!;
   if (!cfg.aux) cfg.aux = cfg.data!.aux.map((a) => ({ ...a }));
   const inUse = cfg.aux.filter((a) => a.end > a.start);
-  const chan = (a: AuxRange, locked: boolean) => `<select class="tune" data-aux="channel" data-slot="${a.slot}" ${locked ? 'disabled' : ''}>${Array.from({ length: 12 }, (_, i) => `<option value="${i}" ${i === a.channel ? 'selected' : ''} ${i === 2 && !locked ? 'disabled' : ''}>AUX${i + 1}${i === 2 ? ' (camera, locked)' : ''}</option>`).join('')}</select>`;
+  const chan = (a: AuxRange, locked: boolean) => `<select class="tune" data-aux="channel" data-slot="${a.slot}" ${locked ? 'disabled' : ''}>${Array.from({ length: 12 }, (_, i) => `<option value="${i}" ${i === a.channel ? 'selected' : ''} ${lockedAux(i) && !locked ? 'disabled' : ''}>AUX${i + 1}${lockedAux(i) ? ` (${esc(myQuad!.protectedAux.find((x) => x.channel === i)!.label)}, locked)` : ''}</option>`).join('')}</select>`;
   const modeSel = (a: AuxRange, locked: boolean) => `<select class="tune" data-aux="modeId" data-slot="${a.slot}" ${locked ? 'disabled' : ''}>${Object.entries(L.modeNames).map(([id, n]) => `<option value="${id}" ${Number(id) === a.modeId ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
   const rows = inUse
     .sort((a, b) => a.modeId - b.modeId || a.slot - b.slot)
     .map((a) => {
-      const locked = a.channel === 2 && (cfg.data!.aux.find((x) => x.slot === a.slot)?.channel ?? -1) === 2;
+      const locked = lockedAux(a.channel) && (cfg.data!.aux.find((x) => x.slot === a.slot)?.channel ?? -1) === a.channel;
       const orig = cfg.data!.aux.find((x) => x.slot === a.slot)!;
       const ch = JSON.stringify(orig) !== JSON.stringify(a) ? ' class="changed"' : '';
       return `<tr${ch} data-mode="${a.modeId}"><td>${modeSel(a, locked)}${locked ? ' 🔒' : ''}</td><td>${chan(a, locked)}</td>
@@ -1932,7 +1966,7 @@ async function modesTab(): Promise<string> {
     .join('');
   const pending = cfg.aux.filter((a) => JSON.stringify(a) !== JSON.stringify(cfg.data!.aux.find((x) => x.slot === a.slot))).length;
   return `<h2>Modes</h2>
-    <p class="muted">Same as Betaflight: each mode is on while its AUX channel is inside the range. Your AUX3 camera-control modes are locked.</p>
+    <p class="muted">Same as Betaflight: each mode is on while its AUX channel is inside the range.${lockedAuxText() ? ` Locked in your My quad profile: ${esc(lockedAuxText())}.` : ''}</p>
     <div class="card"><table class="list"><tr class="muted"><td>Mode</td><td>Channel</td><td>Range (µs)</td><td></td><td></td></tr>${rows || '<tr><td class="muted">No modes set.</td></tr>'}</table>
     <p><button id="aux-add">Add range</button></p></div>
     ${liveCard('modes')}
@@ -2124,7 +2158,102 @@ async function homeTab(): Promise<string> {
       <tr><td>Last backup</td><td>${h.lastBackup ? `${when(h.lastBackup.at)} (${h.backupCount} saved)` : 'none yet'}</td></tr>
       <tr><td>Blackbox logs</td><td>${h.logCount}</td></tr></table></div>
     <div class="card"><h3>Worth a look</h3>${att}</div>
+    ${await myQuadCard()}
     <div class="card"><h3>Recent activity</h3>${recent}<p><button data-go="journal">Open Journal</button></p></div>`;
+}
+
+// ---- My quad profile (Home): personal locks and labels, kept out of the app's code ----
+const mq: { draft?: QuadProfileR; suggested?: Array<{ name: string; why: string }>; board?: string; open: boolean; msg?: { kind: 'ok' | 'stop'; text: string } } = { open: false };
+
+async function myQuadCard(): Promise<string> {
+  const g = await window.omni.profileGet();
+  myQuad = g.profile;
+  mq.suggested = g.suggested;
+  mq.board = g.board;
+  const d = mq.draft ?? (mq.draft = JSON.parse(JSON.stringify(g.profile)) as QuadProfileR);
+  const locks = [...new Set([...(mq.suggested ?? []).map((x) => x.name), ...d.protectedSettings])];
+  const why = (n: string) => mq.suggested?.find((x) => x.name === n)?.why ?? '';
+  const summary = [
+    d.board ? `board ${d.board}` : 'any board',
+    d.protectedSettings.length ? `${d.protectedSettings.length} locked setting${d.protectedSettings.length === 1 ? '' : 's'}` : 'no locked settings',
+    d.protectedAux.length ? `locked ${d.protectedAux.map((a) => `AUX${a.channel + 1}`).join(', ')}` : 'no locked switches',
+    `${d.parts.length} part${d.parts.length === 1 ? '' : 's'}`,
+  ].join(' · ');
+  const auxOpts = (sel: number) => Array.from({ length: 12 }, (_, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>AUX${i + 1} (CH${i + 5})</option>`).join('');
+  const msg = mq.msg ? `<div class="${mq.msg.kind === 'ok' ? 'ok' : 'problem stop'}">${esc(mq.msg.text)}</div>` : '';
+  return `<details class="card" id="mq-card" ${mq.open ? 'open' : ''}><summary><h3 style="display:inline">My quad: ${esc(d.name)}</h3> <span class="muted small-text">${esc(summary)}</span></summary>
+    <p class="muted small-text">Your own rules for your quad. They protect only this install of the app. A new install starts with nothing locked. Saved in Documents\\OmniQuad Hub\\my-quad.json.</p>
+    <table class="kv tunekv">
+      <tr><td>Name</td><td><input id="mq-name" value="${esc(d.name)}" maxlength="40"></td></tr>
+      <tr><td>Board<div class="muted small-text">Warns if you connect a different board. Blank = any.</div></td><td><input id="mq-board" value="${esc(d.board)}" placeholder="e.g. SPEEDYBEEF405V4"> ${mq.board ? `<button class="small" id="mq-useboard">Use connected (${esc(mq.board)})</button>` : ''}</td></tr>
+      <tr><td>Locked settings<div class="muted small-text">The app, presets, restores and Claude never change these.</div></td><td>
+        ${locks.map((n) => `<label class="opt"><input type="checkbox" data-mqlock="${esc(n)}" ${d.protectedSettings.includes(n) ? 'checked' : ''}> <code>${esc(n)}</code> <span class="muted small-text">${esc(why(n))}</span></label>`).join('')}
+        <div class="row"><input id="mq-addlock" placeholder="another setting name, e.g. vtx_band"> <button class="small" id="mq-addlock-btn">Lock it</button></div></td></tr>
+      <tr><td>Locked switches<div class="muted small-text">Modes on these AUX channels can't be changed (e.g. camera control).</div></td><td>
+        ${d.protectedAux.map((a, i) => `<div class="row"><select data-mqaux="${i}">${auxOpts(a.channel)}</select> <input data-mqauxlabel="${i}" value="${esc(a.label)}" maxlength="30"> <button class="small" data-mqauxdel="${i}">Unlock</button></div>`).join('') || '<p class="muted small-text">None.</p>'}
+        <button class="small" id="mq-auxadd">Lock a switch</button></td></tr>
+      <tr><td>PID profile names<div class="muted small-text">Shown next to the profile number, e.g. 6S, 4S, Freestyle. If a name says a cell count (6S), the app warns when that battery is in and another profile is active.</div></td><td>
+        ${[0, 1, 2, 3].map((i) => `<div class="row">Profile ${i} <input data-mqpid="${i}" value="${esc(d.pidProfiles[String(i)] ?? '')}" maxlength="20" placeholder="(no name)"> <label class="small-text"><input type="radio" name="mq-main" value="${i}" ${d.mainPidProfile === i ? 'checked' : ''}> main</label></div>`).join('')}</td></tr>
+      <tr><td>Motor direction</td><td><label><input type="checkbox" id="mq-dir" ${d.lockMotorDirection ? 'checked' : ''}> Lock motor direction on the ESC tab and in ESC restores</label></td></tr>
+      <tr><td>About you, for Claude<div class="muted small-text">Experience, flying style, radio, where you buy parts. Claude reads this with every question.</div></td><td><textarea id="mq-notes" rows="3" maxlength="800" class="grow">${esc(d.pilotNotes)}</textarea></td></tr>
+      <tr><td>Parts on the quad</td><td>${d.parts.length} part${d.parts.length === 1 ? '' : 's'}. Change them on the <a href="#" data-go="build">Build & Parts</a> tab.</td></tr>
+    </table>
+    ${msg}
+    <p><button id="mq-save" class="primary">Save My quad</button> <button id="mq-undo">Undo edits</button></p></details>`;
+}
+
+function readMyQuad(): QuadProfileR {
+  const d = JSON.parse(JSON.stringify(mq.draft!)) as QuadProfileR;
+  const v = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null)?.value;
+  d.name = v('mq-name') ?? d.name;
+  d.board = (v('mq-board') ?? d.board).trim().toUpperCase();
+  d.protectedSettings = Array.from(document.querySelectorAll<HTMLInputElement>('[data-mqlock]')).filter((c) => c.checked).map((c) => c.dataset.mqlock!);
+  d.protectedAux = d.protectedAux.map((a, i) => ({
+    channel: Number((document.querySelector(`[data-mqaux="${i}"]`) as HTMLSelectElement | null)?.value ?? a.channel),
+    label: (document.querySelector(`[data-mqauxlabel="${i}"]`) as HTMLInputElement | null)?.value ?? a.label,
+  }));
+  const pids: Record<string, string> = {};
+  document.querySelectorAll<HTMLInputElement>('[data-mqpid]').forEach((el) => { if (el.value.trim()) pids[el.dataset.mqpid!] = el.value.trim(); });
+  d.pidProfiles = pids;
+  d.mainPidProfile = Number((document.querySelector('input[name="mq-main"]:checked') as HTMLInputElement | null)?.value ?? d.mainPidProfile);
+  d.lockMotorDirection = (document.getElementById('mq-dir') as HTMLInputElement | null)?.checked ?? d.lockMotorDirection;
+  d.pilotNotes = v('mq-notes') ?? d.pilotNotes;
+  return d;
+}
+
+function wireMyQuad() {
+  if (!document.getElementById('mq-card')) return;
+  const keep = () => { mq.draft = readMyQuad(); };
+  document.getElementById('mq-card')?.addEventListener('toggle', (e) => { mq.open = (e.target as HTMLDetailsElement).open; });
+  document.getElementById('mq-useboard')?.addEventListener('click', () => { keep(); mq.draft!.board = mq.board ?? ''; render(); });
+  document.getElementById('mq-addlock-btn')?.addEventListener('click', () => {
+    keep();
+    const n = (document.getElementById('mq-addlock') as HTMLInputElement).value.trim().toLowerCase();
+    if (n && !mq.draft!.protectedSettings.includes(n)) mq.draft!.protectedSettings.push(n);
+    render();
+  });
+  document.getElementById('mq-auxadd')?.addEventListener('click', () => {
+    keep();
+    const free = Array.from({ length: 12 }, (_, i) => i).find((i) => !mq.draft!.protectedAux.some((a) => a.channel === i)) ?? 0;
+    mq.draft!.protectedAux.push({ channel: free, label: 'camera control' });
+    render();
+  });
+  document.querySelectorAll<HTMLElement>('[data-mqauxdel]').forEach((b) => b.addEventListener('click', () => { keep(); mq.draft!.protectedAux.splice(Number(b.dataset.mqauxdel), 1); render(); }));
+  document.getElementById('mq-undo')?.addEventListener('click', () => { mq.draft = undefined; mq.msg = undefined; render(); });
+  document.getElementById('mq-save')?.addEventListener('click', async () => {
+    keep();
+    const before = myQuad;
+    const removed = [...(before?.protectedSettings ?? []).filter((n) => !mq.draft!.protectedSettings.includes(n)), ...(before?.protectedAux ?? []).filter((a) => !mq.draft!.protectedAux.some((x) => x.channel === a.channel)).map((a) => `AUX${a.channel + 1} ${a.label}`)];
+    if (removed.length && !confirm(`Unlock ${removed.join(', ')}?\n\nThe app, presets, restores and Claude will then be able to change ${removed.length === 1 ? 'it' : 'them'}.`)) return;
+    try {
+      myQuad = await window.omni.profileSave(mq.draft!);
+      mq.draft = undefined;
+      mq.msg = { kind: 'ok', text: 'Saved. Your locks apply right away.' };
+    } catch (e) {
+      mq.msg = { kind: 'stop', text: String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') };
+    }
+    render();
+  });
 }
 
 let restoreBusy = false;
@@ -2154,7 +2283,7 @@ async function backupsTab(): Promise<string> {
       ${cmp}</div>
     ${viewing ? `<div class="card"><h3>${esc(viewing.name)}</h3><pre class="cli-out small-pre">${esc(viewing.text)}</pre><button id="view-close">Close</button></div>` : ''}
     ${restoreMsg ? `<div class="problem ${restoreMsg.kind === 'ok' ? 'info' : restoreMsg.kind}">${restoreMsg.html}${state.unsaved && state.mode === 'betaflight' && !restoreBusy ? '<div class="row"><button id="cfg-save" class="primary">Save to FC</button></div>' : ''}</div>` : ''}
-    <div class="card"><h3>Saved backups</h3><p class="muted small-text">"Restore to quad" works like Configurator's restore: the FC goes back to defaults and gets the backup's settings, <b>without saving</b>. Check the tabs, then Save, or disconnect to throw it away. Your locked settings and AUX3 camera control always stay as they are now. Connect in Betaflight mode to use it.</p><table class="list">${rows}</table>
+    <div class="card"><h3>Saved backups</h3><p class="muted small-text">"Restore to quad" works like Configurator's restore: the FC goes back to defaults and gets the backup's settings, <b>without saving</b>. Check the tabs, then Save, or disconnect to throw it away. Settings and switches locked in your My quad profile always stay as they are now. Connect in Betaflight mode to use it.</p><table class="list">${rows}</table>
       <p><button id="import-btn">Import backups or logs…</button> <button id="open-backups">Open backups folder</button></p></div>`;
 }
 
@@ -2210,18 +2339,190 @@ async function buildTab(): Promise<string> {
     })
     .join('');
   const hardware = v.lib.parts.filter((p) => p.category === 'hardware' && !p.owned);
+  if (!pa.fields) pa.fields = await window.omni.partFields();
+  if (!pa.status) pa.status = await window.omni.catalogStatus().catch(() => undefined);
+  const ownedRows = owned.map((p) => partRow(p).replace(/<\/tr>$/, `<td class="nowrap">${partButtons(p)}</td></tr>`)).join('');
   return `<h2>Build & Parts</h2>
     <p class="muted">Your quad's parts and how they'd fit other frames. Prices are typical, not live. See it in 3D and try other parts on the <a href="#" data-go="build3d">3D Build</a> tab.</p>
-    <div class="card"><h3>Your quad now</h3><table class="list parts">${owned.map(partRow).join('')}</table>${totals}</div>
-    <h2 class="sub">Frame upgrade candidates</h2>
-    ${frameCards}
-    ${hardware.length ? `<div class="card"><h3>Handy extras</h3><table class="list parts">${hardware.map((p) => partRow(p).replace('</td></tr>', `</td><td>${linksHtml(p)}</td></tr>`)).join('')}</table></div>` : ''}
-    <p class="muted small-text">Parts list updated ${esc(v.lib.updated)}.</p>`;
+    <div class="card"><h3>Your quad now</h3>${owned.length ? `<table class="list parts">${ownedRows}</table>${totals}` : '<p class="muted">No parts on your quad yet. Tick "On my quad" in the parts catalog below, or add your own.</p>'}</div>
+    ${addPartCard()}
+    ${catalogCard(v.lib.parts)}
+    ${frames.length ? `<h2 class="sub">Frame upgrade candidates</h2>${frameCards}` : ''}
+    ${hardware.length ? `<div class="card"><h3>Handy extras</h3><table class="list parts">${hardware.map((p) => partRow(p).replace('</td></tr>', `</td><td>${linksHtml(p)}</td></tr>`)).join('')}</table></div>` : ''}`;
+}
+
+// ---- Parts: add form, Claude reader, catalog browser ----
+const pa: {
+  fields?: { fields: Record<string, PartFieldR[]>; labels: Record<string, string> };
+  status?: CatalogStatusR;
+  form: PartFormR;
+  editId?: string;
+  onQuad: boolean;
+  open: boolean;
+  url: string;
+  text: string;
+  busy?: boolean;
+  msg?: { kind: 'ok' | 'stop' | 'info'; text: string };
+  browse: string;
+  q: string;
+  catMsg?: string;
+} = { form: { category: 'motor', brand: '', model: '', specs: {} }, onQuad: true, open: false, url: '', text: '', browse: 'motor', q: '' };
+
+function partButtons(p: Part): string {
+  return `<button class="small" data-pedit="${esc(p.id)}">Edit</button> <button class="small" data-poff="${esc(p.id)}">Remove from my quad</button>${p.mine ? ` <button class="small" data-pshare="${esc(p.id)}" title="Opens a pre-filled GitHub issue so the part can be added to the shared catalog for everyone">Share</button>` : ''}`;
+}
+
+function addPartCard(): string {
+  const F = pa.fields;
+  if (!F) return '';
+  const f = pa.form;
+  const fields = F.fields[f.category] ?? [];
+  const inp = (id: string, val: string | undefined, ph = '', cls = '') => `<input id="${id}" class="${cls}" value="${esc(val ?? '')}" placeholder="${esc(ph)}">`;
+  const specRows = fields
+    .map((fd) => `<tr><td>${esc(fd.label)}${fd.unit ? ` <span class="muted">(${esc(fd.unit)})</span>` : ''}</td><td>${
+      fd.type === 'bool'
+        ? `<select data-pspec="${fd.key}"><option value="">not known</option><option value="yes" ${f.specs[fd.key] === 'yes' ? 'selected' : ''}>yes</option><option value="no" ${f.specs[fd.key] === 'no' ? 'selected' : ''}>no</option></select>`
+        : `<input data-pspec="${fd.key}" value="${esc(f.specs[fd.key] ?? '')}" placeholder="${esc(fd.hint ?? '')}" ${fd.type === 'number' ? 'inputmode="decimal"' : ''}>`
+    }</td></tr>`)
+    .join('');
+  const msg = pa.msg ? `<div class="${pa.msg.kind === 'ok' ? 'ok' : pa.msg.kind === 'info' ? 'problem info' : 'problem stop'}">${esc(pa.msg.text)}</div>` : '';
+  return `<details class="card" id="pa-card" ${pa.open ? 'open' : ''}><summary><h3 style="display:inline">${pa.editId ? 'Edit part' : 'Add a part'}</h3> <span class="muted small-text">from a link, pasted specs, or by hand</span></summary>
+    <div class="card inner"><h4>Let Claude read the specs</h4>
+      <p class="muted small-text">Paste a product link, or copy the listing text (title, specs table) and paste it here. Store pages like Amazon often block apps from reading them, so pasted text is the surest way. Claude only fills in numbers it can see; you check them before saving. Uses your Claude key (a few cents).</p>
+      <div class="row">${inp('pa-url', pa.url, 'https://… product page', 'grow')}</div>
+      <textarea id="pa-text" rows="4" class="grow" placeholder="…or paste the listing text here">${esc(pa.text)}</textarea>
+      <p><button id="pa-read" ${pa.busy ? 'disabled' : ''}>${pa.busy ? 'Reading…' : 'Read specs with Claude'}</button></p></div>
+    <table class="kv tunekv">
+      <tr><td>Part type</td><td><select id="pa-cat">${Object.entries(F.labels).map(([k, l]) => `<option value="${k}" ${k === f.category ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td></tr>
+      <tr><td>Brand</td><td>${inp('pa-brand', f.brand, 'e.g. T-Motor')}</td></tr>
+      <tr><td>Model</td><td>${inp('pa-model', f.model, 'e.g. F60 Pro V 1950KV')}</td></tr>
+      <tr><td>Weight <span class="muted">(g, one piece)</span></td><td>${inp('pa-weight', f.weightG, 'leave blank if not known')}</td></tr>
+      ${specRows}
+      <tr><td>Buy link</td><td>${inp('pa-link', f.link, 'https://…')}</td></tr>
+      <tr><td>Price <span class="muted">(USD)</span></td><td>${inp('pa-price', f.priceUsd)}</td></tr>
+      <tr><td>Notes</td><td>${inp('pa-notes', f.notes, '', 'grow')}</td></tr>
+      <tr><td>Where the numbers came from</td><td>${inp('pa-source', f.source, 'maker page, listing, my scale…', 'grow')}</td></tr>
+    </table>
+    <label class="small-text"><input type="checkbox" id="pa-onquad" ${pa.onQuad ? 'checked' : ''}> On my quad</label>
+    ${msg}
+    <p><button id="pa-save" class="primary" ${pa.busy ? 'disabled' : ''}>${pa.editId ? 'Save changes' : 'Save part'}</button> <button id="pa-clear">Clear</button>
+      <span class="muted small-text">Blank fields stay blank: the app never guesses numbers. Saved in Documents\\OmniQuad Hub\\user-parts.json, so catalog updates never erase it.</span></p></details>`;
+}
+
+function catalogCard(all: Part[]): string {
+  const F = pa.fields;
+  const st = pa.status;
+  const words = pa.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = all
+    .filter((p) => (!pa.browse || p.category === pa.browse) && words.every((w) => `${p.brand} ${p.model}`.toLowerCase().includes(w)))
+    .sort((a, b) => `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`));
+  const specs = (p: Part) => Object.entries(p.specs).slice(0, 5).map(([k, v]) => `${esc(k)} ${esc(Array.isArray(v) ? v.join('/') : String(v))}`).join(' · ');
+  const rows = list
+    .map((p) => `<tr><td><b>${esc(p.brand)} ${esc(p.model)}</b>${p.mine ? ' <span class="tag">yours</span>' : ''}${p.verified ? ' <span class="tag good">checked</span>' : ''}<div class="muted small-text">${specs(p)}</div></td>
+      <td class="nowrap"><label class="small-text"><input type="checkbox" data-ponquad="${esc(p.id)}" ${p.owned ? 'checked' : ''}> On my quad</label></td>
+      <td class="nowrap"><button class="small" data-pedit="${esc(p.id)}">${p.mine ? 'Edit' : 'Edit a copy'}</button>${p.mine ? ` <button class="small" data-pshare="${esc(p.id)}">Share</button> <button class="small" data-pdel="${esc(p.id)}">Delete</button>` : ''} ${linksHtml(p)}</td></tr>`)
+    .join('');
+  const when2 = st?.lastCheck ? when(st.lastCheck) : 'not yet';
+  return `<div class="card"><h3>Parts catalog</h3>
+    <p class="muted small-text">The shared list of parts${st ? `: version ${st.version}, ${st.count} parts, ${st.from === 'downloaded' ? 'downloaded' : 'came with the app'}` : ''}. Last check ${esc(when2)}${st?.lastResult ? `: ${esc(st.lastResult)}` : ''}${pa.catMsg ? ` ${esc(pa.catMsg)}` : ''}</p>
+    <div class="row">Check for new parts <select id="cat-mode">${[['startup', 'when the app starts'], ['daily', 'once a day'], ['off', 'never (only when I click)']].map(([v, l]) => `<option value="${v}" ${st?.mode === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <button class="small" id="cat-check" ${st?.checking ? 'disabled' : ''}>Check now</button>
+      <span class="muted small-text">Runs in the background; only changed part types download.</span></div>
+    <div class="row"><select id="cat-browse">${F ? Object.entries(F.labels).map(([k, l]) => `<option value="${k}" ${k === pa.browse ? 'selected' : ''}>${esc(l)} (${all.filter((p) => p.category === k).length})</option>`).join('') : ''}</select>
+      <input id="cat-q" class="grow" value="${esc(pa.q)}" placeholder="Search brand or model"></div>
+    <table class="list parts">${rows || '<tr><td class="muted">Nothing here yet. Add it with "Add a part" above, then Share it so others get it too.</td></tr>'}</table></div>`;
+}
+
+function readPartForm(): PartFormR {
+  const v = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value ?? '';
+  const specs: Record<string, string> = {};
+  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-pspec]').forEach((el) => { if (el.value.trim()) specs[el.dataset.pspec!] = el.value.trim(); });
+  return { category: v('pa-cat') || pa.form.category, brand: v('pa-brand'), model: v('pa-model'), weightG: v('pa-weight'), specs, link: v('pa-link'), priceUsd: v('pa-price'), notes: v('pa-notes'), source: v('pa-source') };
+}
+
+function wireParts() {
+  if (!document.getElementById('pa-card') && !document.getElementById('cat-mode')) return;
+  const keep = () => { if (document.getElementById('pa-brand')) pa.form = readPartForm(); pa.url = (document.getElementById('pa-url') as HTMLInputElement | null)?.value ?? pa.url; pa.text = (document.getElementById('pa-text') as HTMLTextAreaElement | null)?.value ?? pa.text; };
+  document.getElementById('pa-card')?.addEventListener('toggle', (e) => { pa.open = (e.target as HTMLDetailsElement).open; });
+  document.getElementById('pa-cat')?.addEventListener('change', () => { keep(); pa.form.specs = {}; render(); });
+  document.getElementById('pa-onquad')?.addEventListener('change', (e) => { pa.onQuad = (e.target as HTMLInputElement).checked; });
+  document.getElementById('pa-clear')?.addEventListener('click', () => { pa.form = { category: pa.form.category, brand: '', model: '', specs: {} }; pa.editId = undefined; pa.msg = undefined; pa.url = ''; pa.text = ''; render(); });
+  document.getElementById('pa-read')?.addEventListener('click', async () => {
+    keep();
+    pa.busy = true;
+    pa.msg = { kind: 'info', text: 'Claude is reading the specs…' };
+    render();
+    try {
+      const r = await window.omni.partExtract({ url: pa.url || undefined, text: pa.text || undefined });
+      if (r.form) {
+        pa.form = r.form;
+        pa.editId = undefined;
+      }
+      pa.msg = { kind: r.form ? 'info' : 'stop', text: `${r.message}${r.costUsd ? ` (cost $${r.costUsd.toFixed(3)})` : ''}` };
+    } catch (e) {
+      pa.msg = { kind: 'stop', text: String((e as Error)?.message ?? e) };
+    }
+    pa.busy = false;
+    pa.open = true;
+    render();
+  });
+  document.getElementById('pa-save')?.addEventListener('click', async () => {
+    keep();
+    const r = await window.omni.partSaveForm(pa.form, pa.editId, pa.onQuad);
+    if (!r.part) {
+      pa.msg = { kind: 'stop', text: r.errors.join(' ') };
+    } else {
+      pa.msg = { kind: 'ok', text: `Saved ${r.part.brand} ${r.part.model}${pa.onQuad ? ' and put it on your quad' : ''}. Press Share next to it to send it to the shared catalog.` };
+      pa.form = { category: pa.form.category, brand: '', model: '', specs: {} };
+      pa.editId = undefined;
+      pa.url = '';
+      pa.text = '';
+      pa.browse = r.part.category;
+      myQuad = (await window.omni.profileGet()).profile;
+    }
+    render();
+  });
+  document.querySelectorAll<HTMLElement>('[data-pedit]').forEach((b) => b.addEventListener('click', async () => {
+    const f = await window.omni.partForm(b.dataset.pedit!);
+    if (!f) return;
+    pa.form = f;
+    pa.editId = b.dataset.pedit!;
+    pa.onQuad = !!myQuad?.parts.includes(pa.editId);
+    pa.open = true;
+    pa.msg = { kind: 'info', text: 'Editing. Saving keeps your version in your own parts list (a catalog part is kept as your own copy).' };
+    render();
+    document.getElementById('pa-card')?.scrollIntoView();
+  }));
+  const onQuad = async (id: string, on: boolean) => {
+    await window.omni.partSetOnQuad(id, on);
+    myQuad = (await window.omni.profileGet()).profile;
+    render();
+  };
+  document.querySelectorAll<HTMLElement>('[data-poff]').forEach((b) => b.addEventListener('click', () => onQuad(b.dataset.poff!, false)));
+  document.querySelectorAll<HTMLInputElement>('[data-ponquad]').forEach((c) => c.addEventListener('change', () => onQuad(c.dataset.ponquad!, c.checked)));
+  document.querySelectorAll<HTMLElement>('[data-pshare]').forEach((b) => b.addEventListener('click', () => window.omni.partShare(b.dataset.pshare!)));
+  document.querySelectorAll<HTMLElement>('[data-pdel]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm('Delete this part from your own parts list?')) return;
+    await window.omni.partRemove(b.dataset.pdel!);
+    myQuad = (await window.omni.profileGet()).profile;
+    render();
+  }));
+  document.getElementById('cat-browse')?.addEventListener('change', (e) => { pa.browse = (e.target as HTMLSelectElement).value; render(); });
+  document.getElementById('cat-q')?.addEventListener('change', (e) => { pa.q = (e.target as HTMLInputElement).value; render(); });
+  document.getElementById('cat-mode')?.addEventListener('change', async (e) => { pa.status = await window.omni.catalogSetMode((e.target as HTMLSelectElement).value); render(); });
+  document.getElementById('cat-check')?.addEventListener('click', async () => {
+    pa.catMsg = 'Checking…';
+    render();
+    const r = await window.omni.catalogCheck().catch((err) => ({ ok: false, message: String(err?.message ?? err), downloaded: 0, status: pa.status! }));
+    pa.status = r.status;
+    pa.catMsg = r.message;
+    render();
+  });
 }
 
 // ---------------- Presets (like Configurator's Presets tab) ----------------
 
-const pr: { index?: PresetEntry[]; indexNote?: string; q: string; cat: string; fw: string; loaded?: LoadedPreset; chosen: Set<number>; preview?: { lines: string[]; checks: Array<{ line: string; ok: boolean; needsConfirm: boolean; reason?: string }> }; msg?: { kind: 'ok' | 'stop'; text: string }; mine?: Array<{ name: string; preset: PresetData }>; error?: string } = { q: '', cat: 'TUNE', fw: '4.5', chosen: new Set() };
+const pr: { index?: PresetEntry[]; indexNote?: string; q: string; cat: string; fw: string; loaded?: LoadedPreset; chosen: Set<number>; preview?: { lines: string[]; checks: Array<{ line: string; ok: boolean; needsConfirm: boolean; reason?: string }> }; msg?: { kind: 'ok' | 'stop'; text: string }; mine?: Array<{ name: string; preset: PresetData }>; error?: string; wiring?: boolean } = { q: '', cat: 'TUNE', fw: '4.5', chosen: new Set() };
 const PRESET_CATS = ['TUNE', 'FILTERS', 'RATES', 'RC_LINK', 'VTX', 'OSD', 'OTHER', 'LEDS', 'MODES', 'BNF'];
 
 function presetMatches(): PresetEntry[] {
@@ -2263,7 +2564,7 @@ async function presetsTab(): Promise<string> {
     <div class="card"><h3>My presets</h3><table class="list">${mine}</table>
       <details><summary>Save a new preset of my own</summary>
         <p class="muted small-text">Paste CLI lines (for example from a tune you like). It is saved in Betaflight's preset format in Documents\\OmniQuad Hub\\presets.</p>
-        <div class="row"><input id="my-title" class="grow" placeholder="Name, e.g. Kyle 6S freestyle"></div>
+        <div class="row"><input id="my-title" class="grow" placeholder="Name, e.g. 6S freestyle tune"></div>
         <div class="row"><input id="my-desc" class="grow" placeholder="Notes, e.g. From LOG00007, sharper than stock"></div>
         <textarea id="my-lines" rows="6" class="grow mono" placeholder="set simplified_d_gain = 115"></textarea>
         <p><button id="my-save">Save my preset</button></p></details></div>`;
@@ -2279,10 +2580,12 @@ function presetDetailHtml(): string {
     return `${head}<label class="opt"><input type="checkbox" data-propt="${i}" ${pr.chosen.has(i) ? 'checked' : ''}> ${esc(o.name)}</label>`;
   }).join('');
   const checks = pr.preview?.checks ?? [];
-  const bad = checks.filter((c) => !c.ok || /^(aux|serial|resource|timer|dma|mmix|smix)\b/i.test(c.line));
+  const wiringLine = (l: string) => /^(aux|serial|resource|timer|dma|mmix|smix)\b/i.test(l);
+  const hasWiring = checks.some((c) => c.ok && wiringLine(c.line));
+  const bad = checks.filter((c) => !c.ok || (!pr.wiring && wiringLine(c.line)));
   const lines = checks.map((c) => {
-    const skip = !c.ok || /^(aux|serial|resource|timer|dma|mmix|smix)\b/i.test(c.line);
-    return `<div class="${skip ? 'deny' : ''}">${esc(c.line)}${skip ? ` <span class="small-text">(skipped${c.reason ? `: ${esc(c.reason)}` : ': switches and ports are not changed by presets'})</span>` : ''}</div>`;
+    const skip = !c.ok || (!pr.wiring && wiringLine(c.line));
+    return `<div class="${skip ? 'deny' : ''}">${esc(c.line)}${skip ? ` <span class="small-text">(skipped${c.reason ? `: ${esc(c.reason)}` : ': switch, port and wiring lines are off (tick the box below to include them)'})</span>` : ''}</div>`;
   }).join('');
   const connected = state.mode === 'betaflight';
   return `<div class="card"><h3>${esc(p.title)}</h3>
@@ -2292,6 +2595,7 @@ function presetDetailHtml(): string {
     ${opts ? `<h4>Options</h4>${opts}` : ''}
     <h4>What it will send (${checks.length - bad.length} lines${bad.length ? `, ${bad.length} skipped` : ''})</h4>
     <div class="cli-out preset-lines">${lines || '<span class="muted">Nothing.</span>'}</div>
+    ${hasWiring ? `<label class="small-text"><input type="checkbox" id="pr-wiring" ${pr.wiring ? 'checked' : ''}> Also apply switch, port and wiring lines (aux, serial, resource...). Only for a preset made for your exact board and radio setup.${lockedAuxText() ? ` Your locked switches (${esc(lockedAuxText())}) stay protected.` : ''}</label>` : ''}
     <p><button id="pr-apply" class="primary" ${connected && checks.length - bad.length ? '' : 'disabled'}>Apply preset (not saved)</button>
       <button id="pr-close">Close</button>
       <span class="muted small-text">${connected ? 'After Apply, check the tabs, then Save on the PID Tuning tab or type save in the CLI. Want to undo? Disconnect without saving.' : 'Connect in Betaflight mode (or Practice) to apply.'}</span></p></div>`;
@@ -2344,12 +2648,21 @@ function wirePresets() {
     await refreshPresetPreview();
     render();
   }));
+  document.getElementById('pr-wiring')?.addEventListener('change', (e) => {
+    const on = (e.target as HTMLInputElement).checked;
+    if (on && !confirm('Include switch, port and wiring lines from this preset?\n\nThese can change which switch arms the quad and which port the receiver uses. Only do this for a preset made for your exact setup, and check the Modes, Ports and Receiver tabs before flying.')) {
+      (e.target as HTMLInputElement).checked = false;
+      return;
+    }
+    pr.wiring = on;
+    render();
+  });
   document.getElementById('pr-close')?.addEventListener('click', () => { pr.loaded = undefined; pr.preview = undefined; render(); });
   document.getElementById('pr-apply')?.addEventListener('click', async () => {
-    const lines = (pr.preview?.checks ?? []).filter((c) => c.ok && !/^(aux|serial|resource|timer|dma|mmix|smix)\b/i.test(c.line)).map((c) => c.line);
+    const lines = (pr.preview?.checks ?? []).filter((c) => c.ok && (pr.wiring || !/^(aux|serial|resource|timer|dma|mmix|smix)\b/i.test(c.line))).map((c) => c.line);
     if (!confirm(`Apply "${pr.loaded?.preset.title}"? ${lines.length} lines will be sent to the ${state.practice ? 'practice quad' : 'quad'}. Nothing is saved until you press Save.`)) return;
     try {
-      const r = await window.omni.presetApply(pr.loaded!.preset.title, lines);
+      const r = await window.omni.presetApply(pr.loaded!.preset.title, lines, pr.wiring === true);
       state = r.state;
       pr.msg = r.errors.length
         ? { kind: 'stop', text: `Applied ${r.applied.length} lines. ${r.errors.join(' ')}` }
@@ -3017,7 +3330,7 @@ function wireLibrary() {
   document.querySelectorAll<HTMLButtonElement>('[data-restore]').forEach((b) =>
     b.addEventListener('click', async () => {
       const name = b.dataset.restore!;
-      if (!confirm(`Restore this backup to the quad?\n\n${name}\n\nThe FC goes back to defaults and gets this backup's settings, NOT saved. A backup of the quad as it is now is saved first. Your locked settings and AUX3 camera control stay as they are now.\n\nAfterwards: check the tabs, then Save. Or disconnect to throw it away.`)) return;
+      if (!confirm(`Restore this backup to the quad?\n\n${name}\n\nThe FC goes back to defaults and gets this backup's settings, NOT saved. A backup of the quad as it is now is saved first. Settings and switches locked in your My quad profile stay as they are now.\n\nAfterwards: check the tabs, then Save. Or disconnect to throw it away.`)) return;
       restoreBusy = true;
       restoreMsg = { kind: 'warn', html: 'Restoring… this takes about a minute. Don\'t unplug.' };
       render();
@@ -3049,7 +3362,7 @@ function wireLibrary() {
 
 /** Text being typed in the CLI box, kept across screen refreshes so nothing typed is lost. */
 let cliDraft = '';
-/** Lines Claude suggested that Kyle moved to the CLI tab; each one is sent only when he presses a button. */
+/** Lines Claude suggested that the user moved to the CLI tab; each one is sent only on a button press. */
 let cliPending: string[] = [];
 let cliQueue: Promise<void> = Promise.resolve();
 /** Commands run one at a time, in the order typed, even when typed quickly. */
@@ -3172,6 +3485,11 @@ async function onModeChange() {
 }
 
 async function init() {
+  myQuad = (await window.omni.profileGet().catch(() => undefined))?.profile;
+  window.omni.onCatalogUpdated(() => {
+    pa.status = undefined;
+    if (activeTab === 'build' || activeTab === 'build3d') render();
+  });
   $('connect-btn').addEventListener('click', onConnectClick);
   $('mode').addEventListener('change', onModeChange);
   window.omni.onUpdateAvailable((info) => {
@@ -3664,6 +3982,7 @@ const radioUi: {
   backups?: string[];
   pad: boolean;
   padRaf?: number;
+  unlockSticks?: boolean;
 } = { st: { connected: false }, loaded: false, edits: [], busy: false, pad: false };
 
 async function radioRefreshModel() {
@@ -3786,7 +4105,7 @@ function radioTab(): string {
     .map((m) => {
       const ch = `CH${m.ch + 1}${m.ch >= 4 ? ` <span class="muted">AUX${m.ch - 3}</span>` : ` <span class="muted">${['Roll', 'Pitch', 'Throttle', 'Yaw'][m.ch]}</span>`}`;
       const changed = radioUi.edits.some((e) => e.kind === 'mixSource' && e.mix === m.index);
-      if (m.stick || m.ch < 4) return `<tr><td>${ch}</td><td>${esc(m.label)}</td><td>${m.weight}%</td><td>${esc(m.when || 'always')}</td><td class="muted small-text">stick: locked</td></tr>`;
+      if ((m.stick || m.ch < 4) && !radioUi.unlockSticks) return `<tr><td>${ch}</td><td>${esc(m.label)}</td><td>${m.weight}%</td><td>${esc(m.when || 'always')}</td><td class="muted small-text">stick: locked</td></tr>`;
       return `<tr class="${removed.has(m.index) ? 'rm' : ''}"><td>${ch}</td><td><select class="tune${changed ? ' changed' : ''}" data-rmix="${m.index}" ${removed.has(m.index) ? 'disabled' : ''}>${opts(m.src, v.sources)}</select></td><td>${m.weight}%</td><td>${esc(m.when || 'always')}</td>
         <td><button class="small" data-rrm="${m.index}">${removed.has(m.index) ? 'Keep' : 'Remove'}</button></td></tr>`;
     })
@@ -3817,7 +4136,8 @@ function radioTab(): string {
   return `<h2>Radio</h2>${msg}${top}
     <div class="card"><h3>Model: <input id="radio-name" class="tune${radioUi.edits.some((e) => e.kind === 'modelName') ? ' changed' : ''}" maxlength="15" value="${esc(v.name)}"></h3><p class="muted small-text">RF modules: ${mods}</p></div>
     <div class="card"><h3>Channel mapping (mixes)</h3>
-      <p class="muted small-text">Which switch drives which channel. CH1-4 are your sticks and stay locked. Betaflight sees CH5 as AUX1, CH6 as AUX2 and so on, so moving a switch here moves what it does on the quad.</p>
+      <p class="muted small-text">Which switch drives which channel. CH1-4 are the sticks and are locked unless you tick the box below. Betaflight sees CH5 as AUX1, CH6 as AUX2 and so on, so moving a switch here moves what it does on the quad.</p>
+      <label class="small-text"><input type="checkbox" id="radio-unlock" ${radioUi.unlockSticks ? 'checked' : ''}> Unlock stick channels CH1-4 (only if your radio uses another channel order; a wrong stick channel makes the quad fly wrong)</label>
       <table class="grid"><tr><th>Channel</th><th>Comes from</th><th>Weight</th><th>Active</th><th></th></tr>${mixRows}</table>${addRow}</div>
     ${review}
     <div class="card"><h3>Check against Betaflight</h3>${radioCrossHtml(v.cross)}${state.mode === 'betaflight' ? liveCard('receiver') : '<p class="muted small-text">Connect the quad in Betaflight mode (radio bound and on) to see live channels here.</p>'}</div>
@@ -3825,7 +4145,7 @@ function radioTab(): string {
       <p class="muted small-text">With Betaflight, most pilots leave these at 100% rate and 0% expo, and set rates in Betaflight's PID Tuning tab instead.</p>
       <table class="grid"><tr><th>Input</th><th>From</th><th>Rate (weight)</th><th>Expo</th></tr>${inputRows}</table></div>
     <div class="card"><h3>Timers</h3><table class="grid"><tr><th>Timer</th><th>Countdown from</th><th>Runs when</th></tr>${timerRows}</table>
-      <p class="muted small-text">0 min 0 s means it counts up. A countdown of about 3:00-3:30 suits your 1100 mAh packs.</p></div>
+      <p class="muted small-text">0 min 0 s means it counts up. A countdown of about 3:00 to 3:30 suits a typical 5 inch 6S pack; set it to your own flight time.</p></div>
     <div class="card"><h3>Model backups</h3><p class="muted small-text">The app copies the model file here before every write.</p>
       <p>${(radioUi.backups ?? []).filter((b) => radioUi.file && b.includes(`_${radioUi.file.replace(/\.yml$/i, '')}_`)).slice(0, 8).map((b) => `<span class="rbk">${esc(b)} <button class="small" data-rrest="${esc(b)}">Put back</button></span>`).join('') || '<span class="muted">None yet for this model.</span>'}</p>
       <p><button id="radio-open-bk" class="small">Open radio backups folder</button></p></div>
@@ -3900,6 +4220,16 @@ function wireRadio() {
     if (radioUi.edits.length && !confirm('Throw away the changes you have not written?')) return;
     await radioDisconnect();
   }));
+  document.getElementById('radio-unlock')?.addEventListener('change', (e) => {
+    const on = (e.target as HTMLInputElement).checked;
+    if (on && !confirm('Unlock the stick channels CH1-4?\n\nOnly do this if your radio uses a different channel order. After writing, check on the Receiver tab that each stick moves the right bar before you arm.')) {
+      (e.target as HTMLInputElement).checked = false;
+      return;
+    }
+    radioUi.unlockSticks = on;
+    radioUi.preview = undefined;
+    render();
+  });
   document.getElementById('radio-reload')?.addEventListener('click', run(async () => {
     radioUi.links = undefined;
     radioUi.msg = undefined;
@@ -3961,7 +4291,7 @@ function wireRadio() {
   });
   document.getElementById('radio-review')?.addEventListener('click', run(async () => {
     radioUi.links ??= await window.omni.radioFcLinks();
-    radioUi.preview = await window.omni.radioPreview(radioUi.file!, radioUi.edits, radioUi.links);
+    radioUi.preview = await window.omni.radioPreview(radioUi.file!, radioUi.edits, radioUi.links, radioUi.unlockSticks);
   }));
   document.getElementById('radio-write')?.addEventListener('click', run(async () => {
     const pv = radioUi.preview!;
@@ -3969,7 +4299,7 @@ function wireRadio() {
     const text = `Write these changes to "${radioUi.view?.name}" on the radio?\n\n${pv.lines.map((l) => `- ${l}`).join('\n')}${stops.length ? `\n\nWARNING:\n${stops.map((p) => `- ${p.text}`).join('\n')}` : ''}\n\nThe app backs up the model file first.`;
     if (!confirm(text)) return;
     radioUi.busy = true;
-    const r = await window.omni.radioWrite(radioUi.file!, radioUi.edits, radioUi.text!);
+    const r = await window.omni.radioWrite(radioUi.file!, radioUi.edits, radioUi.text!, radioUi.unlockSticks);
     await radioRefreshModel();
     radioUi.backups = await window.omni.radioBackups();
     radioUi.msg = { kind: 'ok', html: `Written and read back. Backup: <b>${esc(r.backup)}</b>.<br>Now unplug the USB cable: the radio loads the change. Check the mixes on the radio screen, then with the quad connected (props off) check ARM and your switches in the Modes tab before flying.` };

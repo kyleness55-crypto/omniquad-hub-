@@ -3,7 +3,7 @@
  * reading them from `dump` output, and turning edits into checked `set` lines.
  */
 import { parseDiff } from './diff';
-import { PROTECTED_SETTINGS } from './policy';
+import { isProtectedSetting } from './quadprofile';
 import { SETTINGS, checkRange } from './settings';
 
 /** Allowed values for the lookup settings the tab shows (Betaflight 4.5 tables). */
@@ -171,7 +171,7 @@ export function optionsFor(name: string): string[] | undefined {
 }
 
 export function isLocked(name: string): boolean {
-  return (PROTECTED_SETTINGS as readonly string[]).includes(name);
+  return isProtectedSetting(name);
 }
 
 /** Values of the tab's settings from `dump master`, `dump profile` and `dump rates` output. */

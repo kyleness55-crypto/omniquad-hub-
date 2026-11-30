@@ -2,7 +2,7 @@
  * Ports tab (`serial` lines) and Modes tab (`aux` lines), mirroring Betaflight Configurator.
  * IDs and bits from Betaflight 4.5.5 (io/serial.h, msp/msp_box.c).
  */
-import { PROTECTED_AUX_CHANNEL } from './policy';
+import { isProtectedAux, quadProfile } from './quadprofile';
 
 // ---------------- Ports ----------------
 
@@ -112,7 +112,7 @@ export function auxInUse(a: AuxRange): boolean {
 }
 
 export function isLockedAux(a: AuxRange): boolean {
-  return auxInUse(a) && a.channel === PROTECTED_AUX_CHANNEL;
+  return auxInUse(a) && isProtectedAux(a.channel);
 }
 
 /** Check edited mode ranges against the current ones. Returns the aux lines to send, or errors. */
@@ -124,11 +124,11 @@ export function checkAuxEdits(current: AuxRange[], edited: AuxRange[]): { lines:
     const c = bySlot.get(e.slot);
     if (c && auxLine(c) === auxLine(e)) continue;
     if (c && isLockedAux(c)) {
-      errors.push(`Slot ${e.slot} (${MODE_NAMES[c.modeId] ?? c.modeId} on AUX3) is one of your locked camera-control modes.`);
+      errors.push(`Slot ${e.slot} (${MODE_NAMES[c.modeId] ?? c.modeId} on AUX${c.channel + 1}) is locked in your My quad profile.`);
       continue;
     }
-    if (auxInUse(e) && e.channel === PROTECTED_AUX_CHANNEL) {
-      errors.push('AUX3 is reserved for your camera-control modes.');
+    if (auxInUse(e) && isProtectedAux(e.channel)) {
+      errors.push(`AUX${e.channel + 1} is reserved for your ${quadProfile().protectedAux.find((x) => x.channel === e.channel)?.label ?? 'locked'} modes.`);
       continue;
     }
     if (!(e.modeId in MODE_NAMES)) errors.push(`Unknown mode ${e.modeId}.`);

@@ -1,0 +1,24 @@
+{
+ "category": "fc",
+ "parts": [
+  {
+   "id": "speedybee-f405-v4-fc",
+   "category": "fc",
+   "brand": "SpeedyBee",
+   "model": "F405 V4 flight controller",
+   "specs": {
+    "mcu": "STM32F405",
+    "gyro": "ICM42688P",
+    "baro": "DPS310",
+    "osd": "MAX7456",
+    "bluetooth": true,
+    "sdCard": true,
+    "mountPatternMm": 30.5,
+    "firmware": "Betaflight 4.5.5",
+    "usbId": "0483:5740"
+   },
+   "source": "FC CLI status and maker listing",
+   "verified": true
+  }
+ ]
+}

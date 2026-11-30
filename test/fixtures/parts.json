@@ -7,7 +7,6 @@
       "category": "frame",
       "brand": "Readytosky",
       "model": "250 mm 5 inch frame",
-      "owned": true,
       "specs": {
         "wheelbaseMm": 250,
         "maxPropIn": 5.1,
@@ -18,16 +17,16 @@
           16
         ]
       },
-      "notes": "Budget carbon frame on the quad now. Thinner arms than the Mark5, so its motor screws are likely too short for 5 mm arms.",
-      "source": "Kyle's build notes (project memory)",
-      "verified": false
+      "notes": "Budget carbon frame. Thinner arms than the Mark5, so Mark5 motor screws may be too long or short: check the length.",
+      "source": "Owner build notes",
+      "verified": false,
+      "owned": true
     },
     {
       "id": "ae-2207-v2-1960kv",
       "category": "motor",
       "brand": "AE (likely Axisflying)",
       "model": "2207 V2 1960KV",
-      "owned": true,
       "weightG": 35.2,
       "specs": {
         "statorDiameterMm": 22,
@@ -45,15 +44,15 @@
         "maxThrustG": 1703
       },
       "notes": "Weight includes wires.",
-      "source": "Motor spec sheet as recorded in project memory",
-      "verified": true
+      "source": "Motor spec sheet",
+      "verified": true,
+      "owned": true
     },
     {
       "id": "gemfan-51499-tri",
       "category": "prop",
       "brand": "Gemfan",
       "model": "51499 tri-blade",
-      "owned": true,
       "specs": {
         "diameterIn": 5.1,
         "pitchIn": 4.99,
@@ -61,15 +60,15 @@
         "hubFits": "M5"
       },
       "notes": "High pitch, aggressive, draws more current.",
-      "source": "Name code + project memory",
-      "verified": false
+      "source": "Size from the name code",
+      "verified": false,
+      "owned": true
     },
     {
       "id": "speedybee-f405-v4-fc",
       "category": "fc",
       "brand": "SpeedyBee",
       "model": "F405 V4 flight controller",
-      "owned": true,
       "specs": {
         "mcu": "STM32F405",
         "gyro": "ICM42688P",
@@ -81,15 +80,15 @@
         "firmware": "Betaflight 4.5.5",
         "usbId": "0483:5740"
       },
-      "source": "FC CLI status + project memory",
-      "verified": true
+      "source": "FC CLI status and maker listing",
+      "verified": true,
+      "owned": true
     },
     {
       "id": "aero-selfie-60a-4in1",
       "category": "esc",
       "brand": "AERO SELFIE",
       "model": "60A 4-in-1 ESC",
-      "owned": true,
       "weightG": 13.8,
       "specs": {
         "currentA": 60,
@@ -99,15 +98,15 @@
         "protocols": "DShot, Oneshot, PWM"
       },
       "notes": "Mounting hole spacing not confirmed (30.5 mm is common for 60A 4-in-1s, but measure it). Weight is from the listing. Needs a low-ESR capacitor (35 V+, about 1000 uF) on 6S.",
-      "source": "Kyle, 2026-11-29 (Amazon listing title); target and firmware read with ESC Configurator 2026-11-28",
-      "verified": false
+      "source": "Amazon listing title; target and firmware read with ESC Configurator",
+      "verified": false,
+      "owned": true
     },
     {
       "id": "akk-x2-ultimate",
       "category": "vtx",
       "brand": "AKK",
       "model": "X2-Ultimate (long range version)",
-      "owned": true,
       "specs": {
         "band": "5.8 GHz",
         "powerLevelsMw": [
@@ -121,16 +120,16 @@
         "powerSettingMw": 200,
         "channel": "R7 5880 MHz"
       },
-      "notes": "Power and channel are from the FC settings. Weight and mount size not confirmed yet.",
-      "source": "Kyle, 2026-11-29 (Amazon listing title)",
-      "verified": false
+      "notes": "Weight and mount size not confirmed yet.",
+      "source": "Amazon listing title",
+      "verified": false,
+      "owned": true
     },
     {
       "id": "pagoda-58-rhcp-rpsma",
       "category": "antenna",
       "brand": "Generic",
       "model": "5.8 GHz Pagoda RHCP omni (RP-SMA)",
-      "owned": true,
       "specs": {
         "band": "5.8 GHz",
         "polarization": "RHCP",
@@ -138,15 +137,15 @@
         "connector": "RP-SMA"
       },
       "notes": "Check the VTX connector matches (RP-SMA). Use RHCP on the goggles too.",
-      "source": "Kyle, 2026-11-29 (Amazon listing title)",
-      "verified": false
+      "source": "Amazon listing title",
+      "verified": false,
+      "owned": true
     },
     {
       "id": "happymodel-ep1",
       "category": "receiver",
       "brand": "HappyModel",
       "model": "EP1 ExpressLRS 2.4 GHz nano receiver",
-      "owned": true,
       "specs": {
         "protocol": "ExpressLRS (CRSF)",
         "band": "2.4 GHz",
@@ -154,9 +153,10 @@
         "size": "nano",
         "packetRateHz": 250
       },
-      "notes": "Not confirmed which receiver is on the quad (EP1 or RadioMaster RP1); switch it in the 3D Build if it's the RP1. Weight not confirmed (nano ELRS receivers are typically under 1 g).",
-      "source": "Kyle, 2026-11-29 (Amazon listing title)",
-      "verified": false
+      "notes": "Weight not confirmed (nano ELRS receivers are typically under 1 g).",
+      "source": "Amazon listing title",
+      "verified": false,
+      "owned": true
     },
     {
       "id": "radiomaster-rp1",
@@ -174,8 +174,8 @@
           "url": "https://www.amazon.com/s?k=RadioMaster+RP1+ExpressLRS+2.4GHz+receiver"
         }
       ],
-      "notes": "The other receiver Kyle may have on the quad. Weight not confirmed (nano ELRS receivers are typically under 1 g).",
-      "source": "Kyle, 2026-11-29 (named as possibly on the quad)",
+      "notes": "Weight not confirmed (nano ELRS receivers are typically under 1 g).",
+      "source": "Maker listing",
       "verified": false
     },
     {
@@ -183,24 +183,22 @@
       "category": "radio",
       "brand": "HappyModel",
       "model": "ES24TX Pro 1000 mW ELRS micro TX module",
-      "owned": true,
       "specs": {
         "protocol": "ExpressLRS",
         "band": "2.4 GHz",
         "maxPowerMw": 1000,
-        "moduleBay": "micro (JR lite)",
-        "usedWith": "TX12 radio"
+        "moduleBay": "micro (JR lite)"
       },
       "notes": "Ground gear: in the radio, not on the quad, so it isn't counted in the build weight.",
-      "source": "Kyle, 2026-11-29 (Amazon listing title)",
-      "verified": false
+      "source": "Amazon listing title",
+      "verified": false,
+      "owned": true
     },
     {
       "id": "runcam-robin-3",
       "category": "camera",
       "brand": "RunCam",
       "model": "Robin 3",
-      "owned": true,
       "weightG": 5.3,
       "specs": {
         "video": "analog",
@@ -210,15 +208,15 @@
         "widthMm": 14
       },
       "notes": "Nano size (about 14 mm). On a frame made for 19 mm micro cameras it needs a nano-to-micro adapter bracket. Width is the standard nano size, not measured.",
-      "source": "Kyle, 2026-11-29 (Amazon listing title)",
-      "verified": false
+      "source": "Amazon listing title",
+      "verified": false,
+      "owned": true
     },
     {
       "id": "ovonic-6s-1100-130c",
       "category": "battery",
       "brand": "OVONIC",
       "model": "6S 1100mAh 130C",
-      "owned": true,
       "specs": {
         "cells": 6,
         "nominalV": 22.2,
@@ -227,16 +225,16 @@
         "connector": "XT60",
         "typicalWeightG": 180
       },
-      "notes": "Weight left blank until weighed: about 180 g is typical for this pack, so weight and thrust-to-weight stay estimates until then.",
-      "source": "Kyle, 2026-11-29 (Amazon listing title)",
-      "verified": false
+      "notes": "Weight left blank until weighed: about 180 g is typical for this pack.",
+      "source": "Amazon listing title",
+      "verified": false,
+      "owned": true
     },
     {
       "id": "cnhl-6s-1100-130c",
       "category": "battery",
       "brand": "CNHL",
       "model": "6S 1100mAh 130C",
-      "owned": true,
       "specs": {
         "cells": 6,
         "nominalV": 22.2,
@@ -245,9 +243,10 @@
         "connector": "XT60",
         "typicalWeightG": 180
       },
-      "notes": "Second pack. Weight left blank until weighed (about 180 g is typical).",
-      "source": "Kyle's build notes (project memory)",
-      "verified": false
+      "notes": "Weight left blank until weighed (about 180 g is typical).",
+      "source": "Amazon listing title",
+      "verified": false,
+      "owned": true
     },
     {
       "id": "geprc-mark5-standard",
@@ -279,8 +278,8 @@
           "note": "Typical range, not live. Check it is sold by GEPRC."
         }
       ],
-      "notes": "Recommended upgrade. Separate replaceable arms, big spares supply. Use M3 x 8 mm motor screws.",
-      "source": "Frame shopping list (project files, 2026-11-29)",
+      "notes": "Separate replaceable arms, big spares supply. Use M3 x 8 mm motor screws.",
+      "source": "Maker listing",
       "verified": false
     },
     {
@@ -312,8 +311,8 @@
           "note": "Typical range, not live."
         }
       ],
-      "notes": "Only worth it for a later move to HD/digital.",
-      "source": "Frame shopping list (project files, 2026-11-29)",
+      "notes": "Aimed at HD/digital builds.",
+      "source": "Maker listing",
       "verified": false
     },
     {
@@ -345,8 +344,8 @@
           "note": "Typical range, not live. Listing title is odd: confirm it is sold by iFlight."
         }
       ],
-      "notes": "Cheaper, solid.",
-      "source": "Frame shopping list (project files, 2026-11-29)",
+      "notes": "Budget, solid.",
+      "source": "Maker listing",
       "verified": false
     },
     {
@@ -378,8 +377,7 @@
           "note": "Typical range, not live. Most listings are digital (O4) versions: buy one sold by SpeedyBee."
         }
       ],
-      "notes": "Same brand as the FC.",
-      "source": "Frame shopping list (project files, 2026-11-29)",
+      "source": "Maker listing",
       "verified": false
     },
     {
@@ -412,8 +410,8 @@
           "note": "Buy the True X version (not DC). Check it is sold by HGLRC."
         }
       ],
-      "notes": "Kyle's pick (2026-11-29). Heavy and tough (about 220 g). 5.1 in props are a tight fit. The 14 mm Robin 3 needs a 14 to 19 mm adapter bracket. M3x10 motor screws included.",
-      "source": "Checked from Kyle's listing screenshots (project memory, 2026-11-29)",
+      "notes": "Heavy and tough (about 220 g). 5.1 in props are a tight fit. M3x10 motor screws included.",
+      "source": "Amazon listing screenshots",
       "verified": false
     },
     {
@@ -433,7 +431,7 @@
         }
       ],
       "notes": "Never let a motor screw touch the windings.",
-      "source": "Frame shopping list (project files, 2026-11-29)",
+      "source": "Common hardware",
       "verified": false
     },
     {
@@ -451,7 +449,7 @@
           "url": "https://www.amazon.com/s?k=20x250mm+fpv+battery+strap+kevlar"
         }
       ],
-      "source": "Frame shopping list (project files, 2026-11-29)",
+      "source": "Common hardware",
       "verified": false
     },
     {
@@ -473,7 +471,262 @@
           "url": "https://www.amazon.com/s?k=XT60+12AWG+pigtail+male"
         }
       ],
-      "source": "Frame shopping list (project files, 2026-11-29)",
+      "source": "Common hardware",
+      "verified": false
+    },
+    {
+      "id": "tmotor-f60-pro-v-1950kv",
+      "category": "motor",
+      "brand": "T-Motor",
+      "model": "F60 Pro V 1950KV",
+      "specs": {
+        "statorDiameterMm": 22,
+        "statorHeightMm": 7.5,
+        "kv": 1950,
+        "cells": "6S",
+        "shaftMm": 5,
+        "mountPatternMm": 16,
+        "mountScrew": "M3"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "iflight-xing2-2207-1855kv",
+      "category": "motor",
+      "brand": "iFlight",
+      "model": "XING2 2207 1855KV",
+      "specs": {
+        "statorDiameterMm": 22,
+        "statorHeightMm": 7,
+        "kv": 1855,
+        "cells": "6S",
+        "shaftMm": 5,
+        "mountPatternMm": 16,
+        "mountScrew": "M3"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "emax-eco-ii-2207-1700kv",
+      "category": "motor",
+      "brand": "EMAX",
+      "model": "ECO II 2207 1700KV",
+      "specs": {
+        "statorDiameterMm": 22,
+        "statorHeightMm": 7,
+        "kv": 1700,
+        "cells": "6S",
+        "shaftMm": 5,
+        "mountPatternMm": 16,
+        "mountScrew": "M3"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "hqprop-5x4-3x3",
+      "category": "prop",
+      "brand": "HQProp",
+      "model": "5x4.3x3 (5043)",
+      "specs": {
+        "diameterIn": 5,
+        "pitchIn": 4.3,
+        "blades": 3,
+        "hubFits": "M5"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "gemfan-hurricane-51466",
+      "category": "prop",
+      "brand": "Gemfan",
+      "model": "Hurricane 51466",
+      "specs": {
+        "diameterIn": 5.1,
+        "pitchIn": 4.66,
+        "blades": 3,
+        "hubFits": "M5"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "tattu-rline-6s-1300-120c",
+      "category": "battery",
+      "brand": "Tattu",
+      "model": "R-Line 6S 1300mAh 120C",
+      "specs": {
+        "cells": 6,
+        "nominalV": 22.2,
+        "capacityMah": 1300,
+        "cRating": 120,
+        "connector": "XT60"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "cnhl-black-6s-1300-100c",
+      "category": "battery",
+      "brand": "CNHL",
+      "model": "Black Series 6S 1300mAh 100C",
+      "specs": {
+        "cells": 6,
+        "nominalV": 22.2,
+        "capacityMah": 1300,
+        "cRating": 100,
+        "connector": "XT60"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "ovonic-6s-1300-100c",
+      "category": "battery",
+      "brand": "OVONIC",
+      "model": "6S 1300mAh 100C",
+      "specs": {
+        "cells": 6,
+        "nominalV": 22.2,
+        "capacityMah": 1300,
+        "cRating": 100,
+        "connector": "XT60"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "speedybee-bls-55a-4in1",
+      "category": "esc",
+      "brand": "SpeedyBee",
+      "model": "BLS 55A 30x30 4-in-1 ESC",
+      "specs": {
+        "currentA": 55,
+        "cells": "3S-6S",
+        "firmware": "BLHeli_S",
+        "mountPatternMm": 30.5
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "radiomaster-rp2",
+      "category": "receiver",
+      "brand": "RadioMaster",
+      "model": "RP2 ExpressLRS 2.4GHz",
+      "specs": {
+        "protocol": "ExpressLRS (CRSF)",
+        "band": "2.4 GHz",
+        "size": "nano"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "happymodel-ep2",
+      "category": "receiver",
+      "brand": "HappyModel",
+      "model": "EP2 ExpressLRS 2.4GHz",
+      "specs": {
+        "protocol": "ExpressLRS (CRSF)",
+        "band": "2.4 GHz",
+        "size": "nano"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "tbs-unify-pro32-hv",
+      "category": "vtx",
+      "brand": "TBS",
+      "model": "Unify Pro32 HV",
+      "specs": {
+        "band": "5.8 GHz",
+        "control": "SmartAudio"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "rush-tank-ultimate-plus",
+      "category": "vtx",
+      "brand": "RushFPV",
+      "model": "Tank Ultimate Plus",
+      "specs": {
+        "band": "5.8 GHz",
+        "control": "SmartAudio"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "caddx-ratel-2",
+      "category": "camera",
+      "brand": "Caddx",
+      "model": "Ratel 2",
+      "specs": {
+        "video": "analog",
+        "resolutionTvl": 1200,
+        "size": "micro",
+        "widthMm": 19
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "runcam-phoenix-2",
+      "category": "camera",
+      "brand": "RunCam",
+      "model": "Phoenix 2",
+      "specs": {
+        "video": "analog",
+        "resolutionTvl": 1000,
+        "size": "micro",
+        "widthMm": 19
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "foxeer-lollipop-4",
+      "category": "antenna",
+      "brand": "Foxeer",
+      "model": "Lollipop 4 5.8GHz",
+      "specs": {
+        "band": "5.8 GHz",
+        "polarization": "RHCP",
+        "pattern": "omnidirectional"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "radiomaster-pocket-elrs",
+      "category": "radio",
+      "brand": "RadioMaster",
+      "model": "Pocket (ELRS)",
+      "specs": {
+        "protocol": "ExpressLRS",
+        "band": "2.4 GHz",
+        "firmware": "EdgeTX"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+      "verified": false
+    },
+    {
+      "id": "radiomaster-boxer-elrs",
+      "category": "radio",
+      "brand": "RadioMaster",
+      "model": "Boxer (ELRS)",
+      "specs": {
+        "protocol": "ExpressLRS",
+        "band": "2.4 GHz",
+        "firmware": "EdgeTX"
+      },
+      "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
       "verified": false
     }
   ]

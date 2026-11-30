@@ -1,0 +1,46 @@
+{
+ "category": "radio",
+ "parts": [
+  {
+   "id": "happymodel-es24tx-pro",
+   "category": "radio",
+   "brand": "HappyModel",
+   "model": "ES24TX Pro 1000 mW ELRS micro TX module",
+   "specs": {
+    "protocol": "ExpressLRS",
+    "band": "2.4 GHz",
+    "maxPowerMw": 1000,
+    "moduleBay": "micro (JR lite)"
+   },
+   "notes": "Ground gear: in the radio, not on the quad, so it isn't counted in the build weight.",
+   "source": "Amazon listing title",
+   "verified": false
+  },
+  {
+   "id": "radiomaster-boxer-elrs",
+   "category": "radio",
+   "brand": "RadioMaster",
+   "model": "Boxer (ELRS)",
+   "specs": {
+    "protocol": "ExpressLRS",
+    "band": "2.4 GHz",
+    "firmware": "EdgeTX"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  },
+  {
+   "id": "radiomaster-pocket-elrs",
+   "category": "radio",
+   "brand": "RadioMaster",
+   "model": "Pocket (ELRS)",
+   "specs": {
+    "protocol": "ExpressLRS",
+    "band": "2.4 GHz",
+    "firmware": "EdgeTX"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  }
+ ]
+}

@@ -12,7 +12,7 @@ Puts a whole backup back on the quad, the way Configurator's restore does.
 1. Connect in Betaflight mode with no unsaved changes.
 2. Click **Restore to quad…** next to a backup and confirm.
 3. The app saves the current settings first (`..._before-restore`), checks the backup is from the same board and Betaflight version, resets to defaults (not saved), and sends the backup.
-4. Protected settings and the AUX3 camera-control modes stay as they are now, and your active PID profile is restored.
+4. Settings and switches locked in your My quad profile stay as they are now, and your active PID profile is restored.
 5. **Nothing is saved yet.** Check the tabs, then press **Save to FC**, or disconnect to throw the restore away.
 
 ## Journal

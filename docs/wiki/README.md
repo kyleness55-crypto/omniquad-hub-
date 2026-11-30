@@ -5,7 +5,7 @@ Everything you need to set up, tune and look after a Betaflight quad with OmniQu
 ## Start here
 1. [Installing and updating](01-install.md)
 2. [Connecting your quad](02-connecting.md): battery first, the Mode dropdown, practice mode
-3. [Safety rules](03-safety.md): what the app will and won't do for you
+3. [Safety rules](03-safety.md): what the app will and won't do for you, and your own locks in the My quad profile
 
 ## Flight controller tabs
 4. [Setup, Ports and Configuration](04-setup-ports-config.md)
@@ -26,7 +26,7 @@ Everything you need to set up, tune and look after a Betaflight quad with OmniQu
 
 ## Your library
 15. [Backups, restore and Journal](15-backups-journal.md)
-16. [Build & Parts and 3D Build](16-build.md)
+16. [Build & Parts and 3D Build](16-build.md): parts catalog, adding and sharing parts
 17. [Claude panel](17-claude.md)
 
 ## Help

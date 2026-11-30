@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { suggestTune, wizardDefaults, feelNudge, FEEL_GOALS } from '../src/core/wizard';
 import { TUNING_SETTINGS, editsToLines } from '../src/core/tuning';
 
-const lib = JSON.parse(readFileSync(new URL('../data/parts.json', import.meta.url), 'utf8'));
+const lib = JSON.parse(readFileSync(new URL('./fixtures/parts.json', import.meta.url), 'utf8'));
 
 describe('starting tune wizard', () => {
   it('reads Kyle\'s build from the parts he owns', () => {

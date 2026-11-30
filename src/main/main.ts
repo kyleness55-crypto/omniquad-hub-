@@ -32,6 +32,9 @@ import { COMPAT, COMPAT_LABELS, TAB_COMPAT } from '../core/compat';
 import { ModelEdit, checkEdits, crossCheck, describeEdit, parseModel, applyModelEdits, remapNotes, modelView, RADIOS, BfAux, BfVtx } from '../core/edgetx';
 import { parseDiff } from '../core/diff';
 import os from 'node:os';
+import { CatalogService, CatalogMode } from './catalog-service';
+import { CATEGORY_LABELS, PART_FIELDS, PartForm, formFromPart, partFromForm, shareIssueUrl } from '../core/catalog';
+import { QuadProfile, SUGGESTED_LOCKS, setQuadProfile } from '../core/quadprofile';
 
 // ---- recent errors, for bug reports ----
 const recentErrors: Array<{ at: string; where: string; message: string }> = [];
@@ -54,7 +57,7 @@ function recordError(where: string, e: unknown) {
 process.on('uncaughtException', (e) => recordError('uncaught', e));
 process.on('unhandledRejection', (e) => recordError('unhandled', e));
 
-const store = new Store(path.join(app.getPath('documents'), 'OmniQuad Hub'), path.join(app.getAppPath(), 'data', 'parts.json'));
+const store = new Store(path.join(app.getPath('documents'), 'OmniQuad Hub'), path.join(app.getAppPath(), 'catalog'));
 const backupsDir = () => store.backupsDir;
 // In practice mode nothing about the pretend quad goes into the journal (log analysis still does).
 const journal = async (kind: Parameters<Store['addJournal']>[0]['kind'], text: string, file?: string) => {
@@ -385,21 +388,21 @@ ipcMain.handle('esc:write', async (_e, edits: EscEdit[]) => {
   return { ok: results.every((r) => r.ok), errors: results.filter((r) => !r.ok).map((r) => r.error ?? `ESC ${r.index + 1} failed`), results, backup, escs: lastEscs, mismatches: mismatchedSettings(lastEscs) };
 });
 ipcMain.handle('esc:backups', () => store.listEscBackups());
-const restorePlans = async (name: string) => {
+const restorePlans = async (name: string, keepDirection = true) => {
   const b = await store.readEscBackup(String(name));
   return lastEscs.map((info) => {
     const saved = b.escs.find((x) => x.index === info.index);
-    return saved ? planEscRestore(info, saved) : { index: info.index, oldBytes: info.raw, newBytes: info.raw, changes: [], errors: [`ESC ${info.index + 1} isn't in that backup.`] };
+    return saved ? planEscRestore(info, saved, { keepDirection }) : { index: info.index, oldBytes: info.raw, newBytes: info.raw, changes: [], errors: [`ESC ${info.index + 1} isn't in that backup.`] };
   });
 };
-ipcMain.handle('esc:restorePlan', async (_e, name: string) => {
+ipcMain.handle('esc:restorePlan', async (_e, name: string, keepDirection = true) => {
   if (!lastEscs.length) throw new Error('Read the ESCs first.');
-  const plans = await restorePlans(name);
+  const plans = await restorePlans(name, keepDirection !== false);
   return { changes: plans.flatMap((p) => p.changes), errors: plans.flatMap((p) => p.errors) };
 });
-ipcMain.handle('esc:restore', async (_e, name: string) => {
+ipcMain.handle('esc:restore', async (_e, name: string, keepDirection = true) => {
   if (!lastEscs.length) throw new Error('Read the ESCs first.');
-  const plans = await restorePlans(name);
+  const plans = await restorePlans(name, keepDirection !== false);
   const errors = plans.flatMap((p) => p.errors);
   if (errors.length) return { ok: false, errors, results: [] };
   const todo = plans.filter((p) => p.changes.length);
@@ -530,9 +533,9 @@ ipcMain.handle('radio:fcLinks', async () => {
   const vtx: BfVtx[] = (entries ?? []).map((e) => (e.key.split(' ')[0] === 'vtx' ? parseVtxRange(e.line) : undefined)).filter((v): v is VtxRange => !!v).map((v) => ({ auxChannel: v.auxChannel, start: v.start, end: v.end, power: v.power }));
   return { source, aux, vtx, modeNames: MODE_NAMES };
 });
-ipcMain.handle('radio:preview', async (_e, file: string, edits: ModelEdit[], links: { aux: BfAux[]; vtx: BfVtx[] }) => {
+ipcMain.handle('radio:preview', async (_e, file: string, edits: ModelEdit[], links: { aux: BfAux[]; vtx: BfVtx[] }, unlockSticks?: boolean) => {
   const { text, model } = await radio.readModel(String(file));
-  const chk = checkEdits(model, edits);
+  const chk = checkEdits(model, edits, { unlockSticks: unlockSticks === true });
   const lines = edits.map((x) => describeEdit(x, model, radio.conn?.radio));
   if (chk.errors.length) return { ...chk, lines, notes: [], problems: [] };
   const after = parseModel(applyModelEdits(text, edits));
@@ -541,8 +544,8 @@ ipcMain.handle('radio:preview', async (_e, file: string, edits: ModelEdit[], lin
   const now = crossCheck(after, r, links.aux, links.vtx, MODE_NAMES);
   return { ...chk, lines, notes: remapNotes(before, now), problems: now.problems };
 });
-ipcMain.handle('radio:write', async (_e, file: string, edits: ModelEdit[], expected: string) => {
-  const r = await radio.writeModel(String(file), edits, String(expected));
+ipcMain.handle('radio:write', async (_e, file: string, edits: ModelEdit[], expected: string, unlockSticks?: boolean) => {
+  const r = await radio.writeModel(String(file), edits, String(expected), { unlockSticks: unlockSticks === true });
   const lines = edits.map((x) => describeEdit(x, parseModel(String(expected)), radio.conn?.radio));
   await store.addJournal({ kind: 'change', text: `Radio model ${file}: ${lines.join('; ')} (backup ${path.basename(r.backup)})` }).catch(() => undefined);
   return { backup: path.basename(r.backup), text: r.text };
@@ -651,8 +654,8 @@ ipcMain.handle('presets:preview', (_e, chosen: number[]) => {
 ipcMain.handle('presets:check', (_e, lines: string[]) =>
   checkPresetLines(lines, { activeProfile: conn.identity?.profile ?? -1, profileSettings: PROFILE_SETTINGS, readOnly: conn.identity?.readOnly ?? true }),
 );
-ipcMain.handle('presets:apply', async (_e, title: string, lines: string[]) => {
-  const r = await conn.applyPresetLines(lines);
+ipcMain.handle('presets:apply', async (_e, title: string, lines: string[], allowWiring?: boolean) => {
+  const r = await conn.applyPresetLines(lines, { allowWiring: allowWiring === true });
   if (r.applied.length) await journal('change', `Applied preset "${title}" (${r.applied.length} lines, not saved yet${r.skipped.length ? `, ${r.skipped.length} skipped` : ''})`);
   return { ...r, state: state() };
 });
@@ -669,10 +672,10 @@ ipcMain.handle('presets:saveMine', async (_e, title: string, description: string
   const safe = (title.trim() || 'My preset').replace(/[^\w .-]+/g, '').slice(0, 60) || 'My preset';
   await mkdir(minePresetsDir(), { recursive: true });
   const file = path.join(minePresetsDir(), `${safe}.txt`);
-  await writeFile(file, ownPresetText(title, description, lines), 'utf8');
+  await writeFile(file, ownPresetText(title, description, lines, (await store.quadProfile()).name), 'utf8');
   return { name: path.basename(file) };
 });
-// ---- Claude panel (Kyle's own API key; Claude only suggests, never changes settings) ----
+// ---- Claude panel (the user's own API key; Claude only suggests, never changes settings) ----
 const claude = new ClaudePanel(store, (ch, payload) => win?.webContents.send(ch, payload));
 ipcMain.handle('claude:status', () => claude.status());
 ipcMain.handle('claude:setKey', (_e, key: string) => claude.setKey(String(key ?? '')));
@@ -791,7 +794,7 @@ ipcMain.handle('app:openBackups', async () => {
   return shell.openPath(backupsDir());
 });
 
-// ---- updates: check at start, install only on Kyle's click and never while connected ----
+// ---- updates: check at start, install only on the user's click and never while connected ----
 autoUpdater.autoDownload = false;
 autoUpdater.on('update-available', (info) => win?.webContents.send('update:available', { version: info.version, notes: info.releaseNotes }));
 autoUpdater.on('update-downloaded', () => autoUpdater.quitAndInstall());
@@ -807,8 +810,68 @@ ipcMain.handle('update:install', async () => {
   }
 });
 
-app.whenReady().then(() => {
+// ---- My quad profile and the parts catalog ----
+const catalogSvc = new CatalogService(store, () => win?.webContents.send('catalog:updated'));
+ipcMain.handle('profile:get', async () => ({ profile: await store.quadProfile(), suggested: SUGGESTED_LOCKS, board: conn.identity?.version?.boardName }));
+ipcMain.handle('profile:save', async (_e, p: QuadProfile) => {
+  const saved = await store.saveQuadProfile(p);
+  setQuadProfile(saved);
+  await journal('change', `My quad profile saved (${saved.protectedSettings.length} locked settings, ${saved.protectedAux.length} locked switches).`);
+  return saved;
+});
+ipcMain.handle('catalog:status', () => catalogSvc.status());
+ipcMain.handle('catalog:check', async () => {
+  const r = await catalogSvc.check();
+  return { ...r, status: await catalogSvc.status() };
+});
+ipcMain.handle('catalog:setMode', (_e, mode: CatalogMode) => catalogSvc.setMode(mode));
+ipcMain.handle('parts:fields', () => ({ fields: PART_FIELDS, labels: CATEGORY_LABELS }));
+const today = () => new Date().toISOString().slice(0, 10);
+ipcMain.handle('parts:checkForm', async (_e, form: PartForm) => {
+  const lib = await store.parts();
+  return partFromForm(form, lib.parts.map((p) => p.id), today());
+});
+ipcMain.handle('parts:saveForm', async (_e, form: PartForm, replaceId?: string, onQuad?: boolean) => {
+  const lib = await store.parts();
+  const mine = await store.userParts();
+  // Editing one of your own parts keeps its id; editing a catalog part saves your own copy over it.
+  const ids = lib.parts.map((p) => p.id).filter((id) => id !== replaceId);
+  const r = partFromForm(form, ids, today());
+  if (!r.part) return r;
+  if (replaceId && (mine.some((p) => p.id === replaceId) || lib.parts.some((p) => p.id === replaceId))) r.part.id = replaceId;
+  await store.addUserPart(r.part);
+  if (onQuad) {
+    const prof = await store.quadProfile();
+    if (!prof.parts.includes(r.part.id)) setQuadProfile(await store.saveQuadProfile({ ...prof, parts: [...prof.parts, r.part.id] }));
+  }
+  await journal('note', `Part saved: ${r.part.brand} ${r.part.model}.`);
+  return r;
+});
+ipcMain.handle('parts:form', async (_e, id: string) => {
+  const p = (await store.parts()).parts.find((x) => x.id === id);
+  return p ? formFromPart(p) : undefined;
+});
+ipcMain.handle('parts:remove', async (_e, id: string) => {
+  await store.removeUserPart(id);
+  const prof = await store.quadProfile();
+  if (prof.parts.includes(id) && !(await store.parts()).parts.some((p) => p.id === id)) setQuadProfile(await store.saveQuadProfile({ ...prof, parts: prof.parts.filter((x) => x !== id) }));
+});
+ipcMain.handle('parts:setOnQuad', async (_e, id: string, on: boolean) => {
+  const prof = await store.quadProfile();
+  const parts = on ? [...new Set([...prof.parts, id])] : prof.parts.filter((x) => x !== id);
+  setQuadProfile(await store.saveQuadProfile({ ...prof, parts }));
+});
+ipcMain.handle('parts:share', async (_e, id: string) => {
+  const p = (await store.parts()).parts.find((x) => x.id === id);
+  if (p) await shell.openExternal(shareIssueUrl(p));
+});
+ipcMain.handle('parts:extract', (_e, input: { url?: string; text?: string }) => claude.extractPart(input));
+
+app.whenReady().then(async () => {
+  setQuadProfile(await store.quadProfile().catch(() => store.quadProfile()));
   createWindow();
+  // Parts catalog check in the background, a few seconds after start so it never slows startup.
+  setTimeout(() => catalogSvc.autoCheck().catch(() => undefined), 8000);
   if (app.isPackaged) autoUpdater.checkForUpdates().catch(() => undefined);
 });
 

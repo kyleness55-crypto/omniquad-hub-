@@ -1,5 +1,5 @@
 /**
- * Turns a decoded blackbox log into Kyle's standard report: Ideal (setpoint) vs Recorded (gyro)
+ * Turns a decoded blackbox log into the standard report: Ideal (setpoint) vs Recorded (gyro)
  * charts for the whole flight, the biggest stick snap, and the step response, plus plain-words checks.
  * Step response uses the Wiener deconvolution method of PID-Analyzer / PIDtoolbox.
  */
@@ -511,7 +511,7 @@ function checks(r: LogReport): Check[] {
     const cells = Math.max(1, Math.round(r.vbat.start / 4.2));
     const per = r.vbat.low / cells;
     if (per < 3.3) out.push({ level: 'look', title: 'Battery ran low', text: `It spent time below ${r.vbat.low} V (${per.toFixed(2)} V per cell) while flying. Land a bit earlier to keep the pack healthy.` });
-    else if (r.vbat.min / cells < 3.0) out.push({ level: 'ok', title: 'Big voltage dips on punches', text: `Dipped to ${(r.vbat.min / cells).toFixed(2)} V per cell for a moment. Normal for 1100 mAh packs on hard punches; bigger packs sag less.` });
+    else if (r.vbat.min / cells < 3.0) out.push({ level: 'ok', title: 'Big voltage dips on punches', text: `Dipped to ${(r.vbat.min / cells).toFixed(2)} V per cell for a moment. Normal for small packs on hard punches; bigger or higher-C packs sag less.` });
   }
   return out;
 }

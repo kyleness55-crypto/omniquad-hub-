@@ -1,0 +1,36 @@
+{
+ "category": "esc",
+ "parts": [
+  {
+   "id": "aero-selfie-60a-4in1",
+   "category": "esc",
+   "brand": "AERO SELFIE",
+   "model": "60A 4-in-1 ESC",
+   "weightG": 13.8,
+   "specs": {
+    "currentA": 60,
+    "cells": "2S-6S",
+    "target": "J-H-70",
+    "firmware": "Bluejay 0.21.0",
+    "protocols": "DShot, Oneshot, PWM"
+   },
+   "notes": "Mounting hole spacing not confirmed (30.5 mm is common for 60A 4-in-1s, but measure it). Weight is from the listing. Needs a low-ESR capacitor (35 V+, about 1000 uF) on 6S.",
+   "source": "Amazon listing title; target and firmware read with ESC Configurator",
+   "verified": false
+  },
+  {
+   "id": "speedybee-bls-55a-4in1",
+   "category": "esc",
+   "brand": "SpeedyBee",
+   "model": "BLS 55A 30x30 4-in-1 ESC",
+   "specs": {
+    "currentA": 55,
+    "cells": "3S-6S",
+    "firmware": "BLHeli_S",
+    "mountPatternMm": 30.5
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  }
+ ]
+}

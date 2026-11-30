@@ -1,0 +1,65 @@
+{
+ "category": "hardware",
+ "parts": [
+  {
+   "id": "battery-strap-20x250",
+   "category": "hardware",
+   "brand": "Generic",
+   "model": "20 x 250 mm Kevlar battery strap",
+   "specs": {
+    "widthMm": 20,
+    "lengthMm": 250
+   },
+   "links": [
+    {
+     "store": "Amazon (search)",
+     "url": "https://www.amazon.com/s?k=20x250mm+fpv+battery+strap+kevlar"
+    }
+   ],
+   "source": "Common hardware",
+   "verified": false
+  },
+  {
+   "id": "m3x8-cap-screws",
+   "category": "hardware",
+   "brand": "Generic",
+   "model": "M3 x 8 mm 12.9 grade socket head cap screws",
+   "specs": {
+    "thread": "M3",
+    "lengthMm": 8,
+    "use": "Motor screws for 5 mm arms"
+   },
+   "links": [
+    {
+     "store": "Amazon (search)",
+     "url": "https://www.amazon.com/s?k=M3+x+8mm+12.9+socket+head+cap+screw"
+    }
+   ],
+   "notes": "Never let a motor screw touch the windings.",
+   "source": "Common hardware",
+   "verified": false
+  },
+  {
+   "id": "xt60-12awg-pigtail",
+   "category": "hardware",
+   "brand": "Generic",
+   "model": "XT60 12 AWG pigtail",
+   "specs": {
+    "connector": "XT60",
+    "wireAwg": 12,
+    "lengthMm": [
+     80,
+     100
+    ]
+   },
+   "links": [
+    {
+     "store": "Amazon (search)",
+     "url": "https://www.amazon.com/s?k=XT60+12AWG+pigtail+male"
+    }
+   ],
+   "source": "Common hardware",
+   "verified": false
+  }
+ ]
+}

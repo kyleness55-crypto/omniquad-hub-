@@ -1,0 +1,51 @@
+{
+ "category": "vtx",
+ "parts": [
+  {
+   "id": "akk-x2-ultimate",
+   "category": "vtx",
+   "brand": "AKK",
+   "model": "X2-Ultimate (long range version)",
+   "specs": {
+    "band": "5.8 GHz",
+    "powerLevelsMw": [
+     0.01,
+     25,
+     200,
+     600,
+     1000
+    ],
+    "control": "SmartAudio on UART1",
+    "powerSettingMw": 200,
+    "channel": "R7 5880 MHz"
+   },
+   "notes": "Weight and mount size not confirmed yet.",
+   "source": "Amazon listing title",
+   "verified": false
+  },
+  {
+   "id": "rush-tank-ultimate-plus",
+   "category": "vtx",
+   "brand": "RushFPV",
+   "model": "Tank Ultimate Plus",
+   "specs": {
+    "band": "5.8 GHz",
+    "control": "SmartAudio"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  },
+  {
+   "id": "tbs-unify-pro32-hv",
+   "category": "vtx",
+   "brand": "TBS",
+   "model": "Unify Pro32 HV",
+   "specs": {
+    "band": "5.8 GHz",
+    "control": "SmartAudio"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  }
+ ]
+}

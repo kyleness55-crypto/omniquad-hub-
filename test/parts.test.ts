@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import lib from '../data/parts.json';
+import lib from './fixtures/parts.json';
 import { PartsLibrary, validateLibrary, parseMotorSize, parsePropCode, parseMountPattern, checkFit, buildTotals, Part } from '../src/core/parts';
 
 const L = lib as PartsLibrary;

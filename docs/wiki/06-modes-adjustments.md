@@ -8,7 +8,7 @@ Modes turn a feature on when a switch channel is inside a range, exactly as in C
 - **No Angle or Horizon range = acro (rate) mode.** If neither is on, the quad flies in acro.
 - **ARM should be on AUX1 for ExpressLRS.**
 
-The AUX3 camera-control ranges are protected and can't be changed here.
+Switch channels you lock in your My quad profile (Home tab), for example a camera-control switch, are shown with a lock and can't be changed here.
 
 ## Adjustments
 Adjustments let a switch or knob change a setting in flight, for example rates or a PID value. Each row has:

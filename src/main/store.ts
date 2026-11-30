@@ -3,7 +3,9 @@
  *   backups\   every diff all (automatic on connect, plus imported ones)
  *   logs\      imported blackbox logs
  *   journal.jsonl
- * Parts come from the bundled data/parts.json.
+ *   catalog\  downloaded copy of the shared parts catalog (newer than the bundled one)
+ *   my-quad.json  the "My quad" profile (board, locked settings, parts on the quad)
+ * Parts come from the parts catalog (bundled catalog/ or the downloaded copy) plus user-parts.json.
  */
 import { appendFile, copyFile, mkdir, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -11,11 +13,21 @@ import { compareDiffs, changesToCli, parseDiff, Change } from '../core/diff';
 import { JournalEntry, parseJournal, serializeEntry } from '../core/journal';
 import { BackupInfo, classifyImport, dateFromBackupName, safeFileName, uniqueName } from '../core/library';
 import { Part, PartsLibrary, validateLibrary } from '../core/parts';
-import { mergeParts } from '../core/claude';
+import { CatalogFile, CatalogManifest, combineParts, isManifest } from '../core/catalog';
+import { EMPTY_PROFILE, LEGACY_PROFILE, QuadProfile, checkProfile } from '../core/quadprofile';
+import { existsSync } from 'node:fs';
 import { PracticeSnapshot } from '../core/practice';
 
 export class Store {
-  constructor(private root: string, private partsFile: string) {}
+  constructor(private root: string, private bundledCatalogDir: string) {}
+
+  get bundledDir() {
+    return this.bundledCatalogDir;
+  }
+
+  get catalogCacheDir() {
+    return path.join(this.root, 'catalog');
+  }
 
   get backupsDir() {
     return path.join(this.root, 'backups');
@@ -156,19 +168,89 @@ export class Store {
 
   // ---- parts ----
   private partsCache?: PartsLibrary;
+  private catalogCache?: { manifest: CatalogManifest; parts: Part[]; from: 'bundled' | 'downloaded' };
+
+  private async readManifest(dir: string): Promise<CatalogManifest | undefined> {
+    try {
+      const m = JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8'));
+      return isManifest(m) ? m : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The newer of the bundled catalog and the downloaded copy. */
+  async catalog(): Promise<{ manifest: CatalogManifest; parts: Part[]; from: 'bundled' | 'downloaded' }> {
+    if (this.catalogCache) return this.catalogCache;
+    const bundled = await this.readManifest(this.bundledCatalogDir);
+    const cached = await this.readManifest(this.catalogCacheDir);
+    const useCache = !!cached && (!bundled || cached.version >= bundled.version);
+    const dir = useCache ? this.catalogCacheDir : this.bundledCatalogDir;
+    const manifest = (useCache ? cached : bundled) ?? { version: 0, updated: '', files: {} };
+    const parts: Part[] = [];
+    for (const f of Object.values(manifest.files)) {
+      try {
+        const j = JSON.parse(await readFile(path.join(dir, f.file), 'utf8')) as CatalogFile;
+        parts.push(...j.parts);
+      } catch {
+        /* a missing file just leaves that type out */
+      }
+    }
+    this.catalogCache = { manifest, parts, from: useCache ? 'downloaded' : 'bundled' };
+    return this.catalogCache;
+  }
+
+  /** Called after a catalog download so the next read picks it up. */
+  dropPartsCache() {
+    this.catalogCache = undefined;
+    this.partsCache = undefined;
+  }
+
   async parts(): Promise<PartsLibrary> {
     if (!this.partsCache) {
-      const lib = JSON.parse(await readFile(this.partsFile, 'utf8')) as PartsLibrary;
-      this.partsCache = { ...lib, parts: mergeParts(lib.parts, await this.userParts()) };
+      const cat = await this.catalog();
+      const prof = await this.quadProfile();
+      this.partsCache = { version: cat.manifest.version, updated: cat.manifest.updated, parts: combineParts(cat.parts, await this.userParts(), new Set(prof.parts)) };
     }
     return this.partsCache;
+  }
+
+  // ---- My quad profile ----
+  private profileCache?: QuadProfile;
+  private get profileFile() {
+    return path.join(this.root, 'my-quad.json');
+  }
+
+  /** Reads my-quad.json. First run: an existing install keeps the values the app used to have built in. */
+  async quadProfile(): Promise<QuadProfile> {
+    if (this.profileCache) return this.profileCache;
+    try {
+      const chk = checkProfile(JSON.parse(await readFile(this.profileFile, 'utf8')));
+      if (chk.profile) return (this.profileCache = chk.profile);
+    } catch {
+      /* first run */
+    }
+    const existing = existsSync(this.journalFile) || existsSync(this.backupsDir);
+    const p = existing ? LEGACY_PROFILE : EMPTY_PROFILE;
+    await this.saveQuadProfile(p);
+    return p;
+  }
+
+  async saveQuadProfile(p: QuadProfile): Promise<QuadProfile> {
+    const chk = checkProfile(p);
+    if (!chk.profile) throw new Error(chk.errors.join(' '));
+    await mkdir(this.root, { recursive: true });
+    await writeFile(this.profileFile, JSON.stringify(chk.profile, null, 1), 'utf8');
+    this.profileCache = chk.profile;
+    this.partsCache = undefined;
+    return chk.profile;
   }
 
   private get userPartsFile() {
     return path.join(this.root, 'user-parts.json');
   }
 
-  /** Parts Kyle added himself (from the Claude panel). Kept out of the bundled file so updates don't erase them. */
+  /** Parts you added yourself (form, link or the Claude panel). Kept out of the catalog so updates don't erase them. */
   async userParts(): Promise<Part[]> {
     try {
       const j = JSON.parse(await readFile(this.userPartsFile, 'utf8'));
@@ -184,6 +266,12 @@ export class Store {
     const errs = validateLibrary({ version: 1, updated: '', parts: mine });
     if (errs.length) throw new Error(errs.join('; '));
     await mkdir(this.root, { recursive: true });
+    await writeFile(this.userPartsFile, JSON.stringify({ version: 1, parts: mine.map(({ owned: _o, mine: _m, ...p }) => p) }, null, 1), 'utf8');
+    this.partsCache = undefined;
+  }
+
+  async removeUserPart(id: string): Promise<void> {
+    const mine = (await this.userParts()).filter((p) => p.id !== id);
     await writeFile(this.userPartsFile, JSON.stringify({ version: 1, parts: mine }, null, 1), 'utf8');
     this.partsCache = undefined;
   }

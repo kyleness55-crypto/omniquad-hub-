@@ -1,0 +1,66 @@
+{
+ "version": 1,
+ "updated": "2026-11-30",
+ "files": {
+  "antenna": {
+   "file": "antenna.json",
+   "sha256": "b5e828fcd187ff4e55d7de801f41ac6cfd0167b06c613665cc21ae953ac90b88",
+   "count": 2
+  },
+  "battery": {
+   "file": "battery.json",
+   "sha256": "ff528bdabb84d79bec4fe5b47fea60a3d32f39a13af472b91d38b227844b8c83",
+   "count": 5
+  },
+  "camera": {
+   "file": "camera.json",
+   "sha256": "94c5ddc32beedaabea6444f7aaafd92b802d5abcca599da31289d2c8a09a53b0",
+   "count": 3
+  },
+  "esc": {
+   "file": "esc.json",
+   "sha256": "c3172a8eba9eb45e789b317c6d8d0b3ca1566e67d3188012fab2e54b0487d994",
+   "count": 2
+  },
+  "fc": {
+   "file": "fc.json",
+   "sha256": "b3471b737fa68859a74caf3b96a1b3bd6790b1dda06192bc824336423a4cdaff",
+   "count": 1
+  },
+  "frame": {
+   "file": "frame.json",
+   "sha256": "5068948ce066a0cbb394d7e7ea3558d069938f7434231b34ac1dd870c3a574b2",
+   "count": 6
+  },
+  "hardware": {
+   "file": "hardware.json",
+   "sha256": "6b5a6c7b18ca5cb21e0e9806170e4c58af118b61d1f63134c9bebabd4daa75ab",
+   "count": 3
+  },
+  "motor": {
+   "file": "motor.json",
+   "sha256": "f18af9a8cd17c7e155534b7d9a05e3267ceec4e728567f10d3441de9c214394e",
+   "count": 4
+  },
+  "prop": {
+   "file": "prop.json",
+   "sha256": "7222a0108eb48f83435738dc5d2e8d059d6b8de82ac1b032e12dc17ee404392c",
+   "count": 3
+  },
+  "radio": {
+   "file": "radio.json",
+   "sha256": "e299c71f075107aa2144d8560e0dc88c8e7993cad43f7fd7fd75d2e63dcc28dc",
+   "count": 3
+  },
+  "receiver": {
+   "file": "receiver.json",
+   "sha256": "47375cbc9d0c747bf0edc8a50677a7f417a8ed0fefa8f1b57fbc7017cd5892e7",
+   "count": 4
+  },
+  "vtx": {
+   "file": "vtx.json",
+   "sha256": "5584da5505ccf2bd20d2f0092af00cce5e2123c582ee97f8cdb9a8abc73e8bd8",
+   "count": 3
+  }
+ }
+}

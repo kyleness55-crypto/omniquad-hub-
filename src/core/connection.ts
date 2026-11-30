@@ -6,7 +6,8 @@ import { EscBus, EscFlashProgress, SILABS_MCUS, carryOverSettings, checkImage, f
 import { FOURWAY, FOURWAY_ACK_OK, decodeFourWay, encodeFourWay, FourWayReply } from './fourway';
 import { BLUEJAY_LAYOUT_SIZE, EscInfo, EscWritePlan, SILABS_EEPROM_OFFSET, SILABS_PAGE_SIZE, parseEscSettings, parseInitFlash } from './esc';
 import { pickFcPort, PortInfo } from './ports';
-import { checkAuxAgainstCurrent, checkCommand, PolicyContext, PolicyResult, PROTECTED_AUX_CHANNEL, PROTECTED_SETTINGS } from './policy';
+import { checkAuxAgainstCurrent, checkCommand, PolicyContext, PolicyResult } from './policy';
+import { isProtectedAux, isProtectedSetting, protectedAuxText, protectedSettings } from './quadprofile';
 import { Receiver, Transport } from './transport';
 import { backupFileName, backupHeader } from './backup';
 import { editsToLines, valuesFromDumps } from './tuning';
@@ -120,7 +121,7 @@ export class ConnectionManager {
     return res;
   }
 
-  /** Check, then send one CLI command. `confirmed` must be true for commands that need Kyle's OK. */
+  /** Check, then send one CLI command. `confirmed` must be true for commands that need the user's OK. */
   async runCommand(line: string, opts: { confirmed?: boolean } = {}): Promise<{ policy: PolicyResult; output?: string }> {
     if (this.live) await this.stopLive();
     if (this.mode !== 'betaflight' || !this.cli) throw new Error('Not connected in Betaflight mode');
@@ -133,7 +134,19 @@ export class ConnectionManager {
     if (policy.verdict === 'deny') return { policy };
     if (policy.verdict === 'confirm' && !opts.confirmed) return { policy };
     const cmd = line.trim().split(/\s+/)[0].toLowerCase();
-    if (cmd === 'save' || cmd === 'exit' || cmd === 'msc') {
+    if (cmd === 'defaults') {
+      // Factory reset: always take a full backup first.
+      const all = await this.cli.run('diff all', 10000);
+      const d = this.deps.now();
+      await this.deps.saveBackup(backupFileName(d).replace(/\.txt$/, '_before-defaults.txt'), backupHeader(d, `Before "${line.trim()}". ${this.identity?.summary ?? ''}`) + all + '\n');
+      if (/\bnosave\b/i.test(line)) {
+        const output = await this.cli.run(line, 15000);
+        this.unsaved = true;
+        this.configCache = undefined;
+        return { policy, output };
+      }
+    }
+    if (cmd === 'save' || cmd === 'exit' || cmd === 'msc' || cmd === 'defaults') {
       await this.cli.run(line, 1000).catch(() => undefined); // FC reboots, no prompt comes back
       this.unsaved = false;
       await this.closeTransport();
@@ -234,7 +247,7 @@ export class ConnectionManager {
   /** Apply serial / aux / feature lines the user confirmed in the app. */
   async applyConfigLines(lines: string[]): Promise<{ applied: string[]; errors: string[] }> {
     const cfg = await this.readConfig();
-    const aux3 = new Set(cfg.entries.map((e) => parseAux(e.line)).filter((a): a is NonNullable<typeof a> => !!a && a.end > a.start && a.channel === PROTECTED_AUX_CHANNEL).map((a) => a.slot));
+    const aux3 = new Set(cfg.entries.map((e) => parseAux(e.line)).filter((a): a is NonNullable<typeof a> => !!a && a.end > a.start && isProtectedAux(a.channel)).map((a) => a.slot));
     for (const l of lines) {
       if (!/^(serial|aux|feature|map|adjrange|led|color|mode_color|vtxtable|vtx)\s/.test(l)) return { applied: [], errors: [`"${l}" isn't a change these tabs can make.`] };
       const a = checkAuxAgainstCurrent(l, aux3);
@@ -244,22 +257,36 @@ export class ConnectionManager {
   }
 
   /**
-   * Apply a preset's lines (not saved). Kyle confirmed the whole preset in the app, so lines that
-   * need a confirm go through; lines the policy refuses are skipped and reported.
+   * Apply a preset's lines (not saved). The user confirmed the whole preset in the app, so lines that
+   * need a confirm go through; lines the policy refuses are skipped and reported. Switch, port and
+   * wiring lines are skipped unless the user ticked "also apply switch, port and wiring lines";
+   * locked switch channels (My quad profile) stay protected either way.
    */
-  async applyPresetLines(lines: string[]): Promise<{ applied: string[]; skipped: Array<{ line: string; reason: string }>; errors: string[] }> {
+  async applyPresetLines(lines: string[], opts: { allowWiring?: boolean } = {}): Promise<{ applied: string[]; skipped: Array<{ line: string; reason: string }>; errors: string[] }> {
     if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
     const applied: string[] = [];
     const skipped: Array<{ line: string; reason: string }> = [];
     const errors: string[] = [];
+    let lockedSlots: Set<number> | undefined;
     for (const line of lines) {
       if (/^(save|exit|defaults|batch|reboot|bl|dfu|msc)\b/i.test(line.trim())) {
         skipped.push({ line, reason: 'Presets never save, reboot or reset. Use Save yourself when you like the result.' });
         continue;
       }
       if (/^(aux|serial|resource|timer|dma|mmix|smix)\b/i.test(line.trim())) {
-        skipped.push({ line, reason: 'Presets may not change switches, ports or wiring here (it protects your AUX3 camera control and your receiver port). Use the Modes or Ports tab.' });
-        continue;
+        if (!opts.allowWiring) {
+          skipped.push({ line, reason: 'Switch, port and wiring lines are skipped unless you tick "Also apply switch, port and wiring lines". Or use the Modes or Ports tab.' });
+          continue;
+        }
+        if (lockedSlots === undefined) {
+          const cfg = await this.readConfig();
+          lockedSlots = new Set(cfg.entries.map((e) => parseAux(e.line)).filter((a): a is NonNullable<typeof a> => !!a && a.end > a.start && isProtectedAux(a.channel)).map((a) => a.slot));
+        }
+        const a = checkAuxAgainstCurrent(line, lockedSlots);
+        if (a.verdict === 'deny') {
+          skipped.push({ line, reason: a.reason });
+          continue;
+        }
       }
       const r = await this.runCommand(line, { confirmed: true });
       if (r.policy.verdict === 'deny') {
@@ -316,7 +343,7 @@ export class ConnectionManager {
   /**
    * Firmware flashing, last step: put the settings from a backup back, line by line, without saving.
    * These are the quad's own earlier values, so locked settings are allowed through here (unchanged);
-   * commands that wipe, flash or reboot are skipped. Kyle saves afterwards with the usual confirm.
+   * commands that wipe, flash or reboot are skipped. the user saves afterwards with the usual confirm.
    */
   async restoreBackup(diffText: string): Promise<{ applied: number; skipped: string[]; errors: string[] }> {
     if (this.live) await this.stopLive();
@@ -347,8 +374,8 @@ export class ConnectionManager {
 
   /**
    * Backups tab "Restore to quad": like Configurator's restore, the FC goes back to defaults in memory
-   * (`defaults nosave`), then the backup's lines are sent. Nothing is saved: Kyle saves afterwards, or
-   * disconnects/reboots to throw it all away. His locked settings and AUX3 camera-control modes are
+   * (`defaults nosave`), then the backup's lines are sent. Nothing is saved: the user saves afterwards, or
+   * disconnects/reboots to throw it all away. Settings and switch channels locked in the My quad profile are
    * kept exactly as they are now, whatever the backup says. A `diff all` of the quad as it is now is
    * saved first.
    */
@@ -370,8 +397,8 @@ export class ConnectionManager {
     const d = this.deps.now();
     const backupPath = await this.deps.saveBackup(backupFileName(d).replace(/\.txt$/, '_before-restore.txt'), backupHeader(d, `Before restoring a backup. ${this.identity?.summary ?? ''}`) + now + '\n');
     const cfg = await this.readConfig(true);
-    const lockedNow = PROTECTED_SETTINGS.filter((n) => cfg.values[n] !== undefined).map((n) => `set ${n} = ${cfg.values[n]}`);
-    const aux3Now = cfg.entries.map((e) => parseAux(e.line)).filter((a): a is NonNullable<ReturnType<typeof parseAux>> => !!a && a.channel === PROTECTED_AUX_CHANNEL && a.end > a.start);
+    const lockedNow = protectedSettings().filter((n) => cfg.values[n] !== undefined).map((n) => `set ${n} = ${cfg.values[n]}`);
+    const aux3Now = cfg.entries.map((e) => parseAux(e.line)).filter((a): a is NonNullable<ReturnType<typeof parseAux>> => !!a && isProtectedAux(a.channel) && a.end > a.start);
     const aux3Slots = new Set(aux3Now.map((a) => a.slot));
     const kept: string[] = [];
 
@@ -389,23 +416,23 @@ export class ConnectionManager {
         continue;
       }
       const set = line.match(/^set\s+(\S+)\s*=/);
-      if (set && (PROTECTED_SETTINGS as readonly string[]).includes(set[1])) continue; // put back below
+      if (set && isProtectedSetting(set[1])) continue; // put back below
       const aux = parseAux(line);
-      if (aux && (aux.channel === PROTECTED_AUX_CHANNEL || aux3Slots.has(aux.slot))) {
-        if (aux.end > aux.start && !aux3Slots.has(aux.slot)) kept.push(`Skipped "${line}": it uses AUX3, your camera control switch.`);
-        else if (aux.end > aux.start && aux.channel !== PROTECTED_AUX_CHANNEL) kept.push(`Skipped "${line}": that mode slot holds your AUX3 camera control now.`);
+      if (aux && (isProtectedAux(aux.channel) || aux3Slots.has(aux.slot))) {
+        if (aux.end > aux.start && !aux3Slots.has(aux.slot)) kept.push(`Skipped "${line}": it uses a locked switch (${protectedAuxText()}).`);
+        else if (aux.end > aux.start && !isProtectedAux(aux.channel)) kept.push(`Skipped "${line}": that mode slot holds your locked ${protectedAuxText()} modes now.`);
         continue;
       }
       const out = await this.cli.run(line, 3000).catch((e) => `###ERROR ${(e as Error).message}`);
       if (/(###ERROR|Invalid|not found|out of range|Parse error)/i.test(out)) errors.push(`${line}: ${out.trim().split('\n')[0]}`);
       else applied++;
     }
-    // Locked settings and AUX3 modes exactly as they were. The profile line first: the locked ones are global.
+    // Locked settings and locked-switch modes exactly as they were. The profile line first: the locked ones are global.
     for (const line of [...lockedNow, ...aux3Now.map((a) => auxLine(a))]) {
       const out = await this.cli.run(line, 3000).catch((e) => `###ERROR ${(e as Error).message}`);
       if (/(###ERROR|Invalid|not found|out of range|Parse error)/i.test(out)) errors.push(`${line}: ${out.trim().split('\n')[0]}`);
     }
-    if (lockedNow.length) kept.push(`Kept as they are now: ${PROTECTED_SETTINGS.filter((n) => cfg.values[n] !== undefined).join(', ')}${aux3Now.length ? ', and your AUX3 camera-control modes' : ''}.`);
+    if (lockedNow.length) kept.push(`Kept as they are now: ${protectedSettings().filter((n) => cfg.values[n] !== undefined).join(', ')}${aux3Now.length ? `, and your ${protectedAuxText()} modes` : ''}.`);
     const prof = [...diffText.matchAll(/^profile\s+(\d+)\s*$/gm)].pop();
     if (prof) await this.cli.run(`profile ${cfg.activeProfile >= 0 ? cfg.activeProfile : prof[1]}`, 3000).catch(() => '');
     this.configCache = undefined;
@@ -615,7 +642,7 @@ export class ConnectionManager {
   /**
    * Flash Bluejay onto one ESC (esc-configurator's flash flow, see escflash.ts).
    * Checks the file matches this ESC's layout and chip before touching anything, then flashes with
-   * brick protection and puts Kyle's settings and song back. Returns the ESC as read afterwards.
+   * brick protection and puts the ESC's settings and song back. Returns the ESC as read afterwards.
    */
   async flashEsc(index: number, image: Uint8Array, onProgress?: (p: EscFlashProgress) => void): Promise<{ info?: EscInfo; carried: string[]; reset: string[]; oldBlock: number[] }> {
     if (this.mode !== 'esc' || !this.transport) throw new Error('Switch to ESC mode first.');

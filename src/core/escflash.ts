@@ -5,7 +5,7 @@
  * Same brick protection as esc-configurator: the settings page is first marked **FLASH*FAILED**
  * and page 1 starts with a jump to the bootloader, so an ESC whose flash is cut off still
  * starts its bootloader and can be flashed again.
- * Kyle's settings and startup song are carried over into the new firmware's settings page.
+ * The ESC's settings and startup song are carried over into the new firmware's settings page.
  */
 import { parseHex, ParsedHex } from './firmware';
 import { BLUEJAY_LAYOUT_SIZE, layoutFor } from './esc';
@@ -100,7 +100,7 @@ export function checkImage(current: Uint8Array, image: Uint8Array, mcu: SilabsMc
 }
 
 /**
- * New settings block: the new firmware's block with Kyle's old values carried over.
+ * New settings block: the new firmware's block with the old values carried over.
  * Same layout revision: every setting byte and the startup song come across unchanged.
  * Different revision: settings that exist in both with a valid value come across, plus the song.
  * Firmware version, revision, layout, MCU and name always come from the new firmware.
@@ -173,7 +173,7 @@ async function writeRange(bus: EscBus, image: Uint8Array, from: number, to: numb
 
 /**
  * esc-configurator's flashSiLabs for 512-byte pages, with the settings page written last
- * (already holding Kyle's carried-over settings).
+ * (already holding the carried-over settings).
  */
 export async function flashSilabs(bus: EscBus, mcu: SilabsMcu, image: Uint8Array, settingsBlock: Uint8Array, current: Uint8Array, onProgress?: (p: EscFlashProgress) => void): Promise<void> {
   if (mcu.pageSize !== 512) throw new Error('Only 512-byte-page EFM8 ESCs are supported.');
@@ -214,7 +214,7 @@ export async function flashSilabs(bus: EscBus, mcu: SilabsMcu, image: Uint8Array
   await writeRange(bus, image, 0, 2 * ps);
   await verify(bus, 0, image.subarray(0, 2 * ps), 'Firmware start');
 
-  // 5. Settings page from the new firmware, with Kyle's settings carried over.
+  // 5. Settings page from the new firmware, with the old settings carried over.
   say(95, 'Putting your settings and song back');
   const page = Uint8Array.from(image.subarray(mcu.eepromOffset, mcu.eepromOffset + ps));
   page.set(settingsBlock.subarray(0, BLUEJAY_LAYOUT_SIZE), 0);

@@ -56,7 +56,7 @@ describe('identity check', () => {
   });
   it('warns on USB power when a non-6S profile is active', () => {
     const r = checkIdentity(VERSION, status(480, 0), 'profile 3');
-    expect(r.problems.map((p) => p.message).join(' ')).toMatch(/PID profile 3 is active, not your 6S profile 0/);
+    expect(r.problems.map((p) => p.message).join(' ')).toMatch(/PID profile 3 is active, not your main profile 0 \(6S\)/);
     expect(checkIdentity(VERSION, status(480, 0), 'profile 0').problems.length).toBe(1);
   });
   it('warns when 6S but profile 1 is active', () => {
@@ -92,7 +92,8 @@ describe('policy (Kyle\'s rules)', () => {
     expect(checkCommand('msc', ctx).verdict).toBe('confirm');
   });
   it('blocks dangerous commands outright', () => {
-    for (const c of ['defaults', 'bl', 'escprog sk 0', 'dshotprog 0 1']) expect(checkCommand(c, ctx).verdict).toBe('deny');
+    for (const c of ['bl', 'dfu', 'escprog sk 0', 'dshotprog 0 1']) expect(checkCommand(c, ctx).verdict).toBe('deny');
+    expect(checkCommand('defaults', ctx).verdict).toBe('confirm');
   });
   it('locks AUX3 camera modes', () => {
     expect(checkCommand('aux 5 32 2 900 1300 0 0', ctx).verdict).toBe('deny');

@@ -1,0 +1,84 @@
+{
+ "category": "battery",
+ "parts": [
+  {
+   "id": "cnhl-6s-1100-130c",
+   "category": "battery",
+   "brand": "CNHL",
+   "model": "6S 1100mAh 130C",
+   "specs": {
+    "cells": 6,
+    "nominalV": 22.2,
+    "capacityMah": 1100,
+    "cRating": 130,
+    "connector": "XT60",
+    "typicalWeightG": 180
+   },
+   "notes": "Weight left blank until weighed (about 180 g is typical).",
+   "source": "Amazon listing title",
+   "verified": false
+  },
+  {
+   "id": "cnhl-black-6s-1300-100c",
+   "category": "battery",
+   "brand": "CNHL",
+   "model": "Black Series 6S 1300mAh 100C",
+   "specs": {
+    "cells": 6,
+    "nominalV": 22.2,
+    "capacityMah": 1300,
+    "cRating": 100,
+    "connector": "XT60"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  },
+  {
+   "id": "ovonic-6s-1100-130c",
+   "category": "battery",
+   "brand": "OVONIC",
+   "model": "6S 1100mAh 130C",
+   "specs": {
+    "cells": 6,
+    "nominalV": 22.2,
+    "capacityMah": 1100,
+    "cRating": 130,
+    "connector": "XT60",
+    "typicalWeightG": 180
+   },
+   "notes": "Weight left blank until weighed: about 180 g is typical for this pack.",
+   "source": "Amazon listing title",
+   "verified": false
+  },
+  {
+   "id": "ovonic-6s-1300-100c",
+   "category": "battery",
+   "brand": "OVONIC",
+   "model": "6S 1300mAh 100C",
+   "specs": {
+    "cells": 6,
+    "nominalV": 22.2,
+    "capacityMah": 1300,
+    "cRating": 100,
+    "connector": "XT60"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  },
+  {
+   "id": "tattu-rline-6s-1300-120c",
+   "category": "battery",
+   "brand": "Tattu",
+   "model": "R-Line 6S 1300mAh 120C",
+   "specs": {
+    "cells": 6,
+    "nominalV": 22.2,
+    "capacityMah": 1300,
+    "cRating": 120,
+    "connector": "XT60"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  }
+ ]
+}

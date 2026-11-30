@@ -7,19 +7,27 @@ OmniQuad Hub is built so a beginner can't easily make a bad mistake. The checks 
 - **Save** (or **Save to FC**) writes them for good and restarts the flight controller. It always asks you to confirm.
 - Disconnecting without saving throws the changes away.
 
-## Protected settings
-These are never changed by the app, a preset, a restore or Claude:
-- `motor_output_limit`
-- `motor_output_reordering`
-- `auto_profile_cell_count`
-- The camera-control modes on **AUX3**
+## Your own locks (My quad profile)
+On the **Home** tab, open the **My quad** card to choose what the app must never touch on your quad:
+- **Locked settings**, for example `motor_output_limit` or `motor_output_reordering`.
+- **Locked switches**, for example the AUX channel your camera control uses.
+- **Motor direction** on the ESC tab and in ESC restores.
 
-Motor direction is also left alone.
+Locked items are never changed by the app, a preset, a restore or Claude. A new install starts with nothing locked; your profile is saved in `Documents\OmniQuad Hub\my-quad.json` and applies only to your copy of the app.
 
-## Blocked in the CLI
-`defaults`, `bl`, `dfu`, `escprog`, `dshotprog`, `flash_erase`, `flash_write`, `serialpassthrough` and `gpspassthrough` are refused in the CLI tab. Flashing firmware only happens through the **Firmware Flasher** and **ESC firmware** screens, which back up first and ask you to confirm.
+## Unlocked, with a warning
+These are allowed, but only after you tick a box and confirm, because a mistake makes the quad fly wrong:
+- **Radio tab:** changing the stick channels CH1-4 (for radios with another channel order).
+- **ESC restore:** taking motor direction from the backup (untick "Keep the motor direction"). Not possible while your profile locks motor direction.
+- **Presets:** applying switch, port and wiring lines (`aux`, `serial`, `resource`...). Your locked switches stay protected.
+- **CLI `defaults`:** asks first and saves a full backup before the reset.
 
-Commands that change things (`set`, `aux`, `save`, `msc` and so on) ask you to confirm first. Read-only commands (`get`, `diff`, `status`, `version` and others) just run.
+## Safety features for everyone
+These stay on whatever your profile says:
+- Save, flashing, and ESC or radio writes always ask first, take a backup and read back.
+- CLI commands that bypass the flashers (`bl`, `dfu`, `escprog`, `dshotprog`, `flash_erase`, `flash_write`, `serialpassthrough`, `gpspassthrough`) are refused. Use the **Firmware Flasher** and **ESC firmware** screens instead.
+- The firmware flasher never removes read protection, and ESCs are flashed one at a time with the layout and chip checked.
+- Commands that change things (`set`, `aux`, `save`, `msc` and so on) ask you to confirm first. Read-only commands (`get`, `diff`, `status`, `version` and others) just run.
 
 ## Motor test
 Motors only spin when all of these are true:
@@ -38,6 +46,7 @@ On top of that:
 | Every connect | `diff all` of the flight controller |
 | Firmware flash | `diff all`, settings restored after flashing |
 | Restore a backup | `diff all` named `..._before-restore` |
+| CLI `defaults` | `diff all` named `..._before-defaults` |
 | ESC write or flash | ESC settings file in `esc-backups` |
 | Radio model write | Model file copy in `radio-backups` |
 

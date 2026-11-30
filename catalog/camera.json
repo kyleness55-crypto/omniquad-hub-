@@ -1,0 +1,50 @@
+{
+ "category": "camera",
+ "parts": [
+  {
+   "id": "caddx-ratel-2",
+   "category": "camera",
+   "brand": "Caddx",
+   "model": "Ratel 2",
+   "specs": {
+    "video": "analog",
+    "resolutionTvl": 1200,
+    "size": "micro",
+    "widthMm": 19
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  },
+  {
+   "id": "runcam-phoenix-2",
+   "category": "camera",
+   "brand": "RunCam",
+   "model": "Phoenix 2",
+   "specs": {
+    "video": "analog",
+    "resolutionTvl": 1000,
+    "size": "micro",
+    "widthMm": 19
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  },
+  {
+   "id": "runcam-robin-3",
+   "category": "camera",
+   "brand": "RunCam",
+   "model": "Robin 3",
+   "weightG": 5.3,
+   "specs": {
+    "video": "analog",
+    "resolutionTvl": 1200,
+    "fovDeg": 150,
+    "size": "nano",
+    "widthMm": 14
+   },
+   "notes": "Nano size (about 14 mm). On a frame made for 19 mm micro cameras it needs a nano-to-micro adapter bracket. Width is the standard nano size, not measured.",
+   "source": "Amazon listing title",
+   "verified": false
+  }
+ ]
+}

@@ -89,11 +89,11 @@ export class RadioService {
   }
 
   /** Backs up, writes and reads back. `expected` is the text the edits were made against. */
-  async writeModel(file: string, edits: ModelEdit[], expected: string): Promise<{ backup: string; text: string; model: Model }> {
+  async writeModel(file: string, edits: ModelEdit[], expected: string, opts: { unlockSticks?: boolean } = {}): Promise<{ backup: string; text: string; model: Model }> {
     const p = this.modelPath(file);
     const now = await readFile(p, 'utf8');
     if (now !== expected) throw new Error('The model file changed on the radio since the app read it. Reload the model and make the changes again. Nothing was written.');
-    const { errors } = checkEdits(parseModel(now), edits);
+    const { errors } = checkEdits(parseModel(now), edits, opts);
     if (errors.length) throw new Error(errors.join(' '));
     const next = applyModelEdits(now, edits);
     parseModel(next); // must still read back

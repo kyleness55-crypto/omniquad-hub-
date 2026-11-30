@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { buildModel, chooseParts } from '../src/core/build3d';
 import { validateLibrary } from '../src/core/parts';
 
-const lib = JSON.parse(readFileSync(new URL('../data/parts.json', import.meta.url), 'utf8'));
+const lib = JSON.parse(readFileSync(new URL('./fixtures/parts.json', import.meta.url), 'utf8'));
 
 describe('3D build viewer model', () => {
   it('library stays valid', () => expect(validateLibrary(lib)).toEqual([]));

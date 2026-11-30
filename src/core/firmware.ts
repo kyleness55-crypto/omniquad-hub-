@@ -140,7 +140,7 @@ export function compareVersions(a: string, b: string): number {
 
 /**
  * Starting choices for a cloud build: whatever the FC was built with (from `version`'s options line),
- * otherwise the setup Kyle flies: ELRS (CRSF) radio and telemetry, analog OSD, DShot.
+ * otherwise the most common setup: ELRS (CRSF) radio and telemetry, analog OSD, DShot.
  */
 export function defaultOptionChoices(groups: BuildOptionGroups, fcOptions: string[] | undefined): string[] {
   const out: string[] = [];

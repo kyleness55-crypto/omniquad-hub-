@@ -1,0 +1,33 @@
+{
+ "category": "antenna",
+ "parts": [
+  {
+   "id": "foxeer-lollipop-4",
+   "category": "antenna",
+   "brand": "Foxeer",
+   "model": "Lollipop 4 5.8GHz",
+   "specs": {
+    "band": "5.8 GHz",
+    "polarization": "RHCP",
+    "pattern": "omnidirectional"
+   },
+   "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
+   "verified": false
+  },
+  {
+   "id": "pagoda-58-rhcp-rpsma",
+   "category": "antenna",
+   "brand": "Generic",
+   "model": "5.8 GHz Pagoda RHCP omni (RP-SMA)",
+   "specs": {
+    "band": "5.8 GHz",
+    "polarization": "RHCP",
+    "pattern": "omnidirectional",
+    "connector": "RP-SMA"
+   },
+   "notes": "Check the VTX connector matches (RP-SMA). Use RHCP on the goggles too.",
+   "source": "Amazon listing title",
+   "verified": false
+  }
+ ]
+}

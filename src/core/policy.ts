@@ -1,16 +1,13 @@
 /**
- * Kyle's fixed rules, enforced in code. Every CLI command the app (or Claude) wants to send goes
+ * The app's command rules, enforced in code. Generic safety rules apply to everyone; personal locks
+ * come from the My quad profile. Every CLI command the app (or Claude) wants to send goes
  * through checkCommand() first.
  */
 
-/** Settings the app must never change. */
-export const PROTECTED_SETTINGS = ['motor_output_limit', 'motor_output_reordering', 'auto_profile_cell_count'] as const;
+import { isProtectedAux, isProtectedSetting, protectedAuxText, quadProfile } from './quadprofile';
 
-/** AUX channel index used by Kyle's camera-control modes (0 = AUX1, so 2 = AUX3). */
-export const PROTECTED_AUX_CHANNEL = 2;
-
-/** Kyle's 6S PID profile. Every profile may be tuned (Kyle's choice, 2026-11-30); this one is what he flies on 6S. */
-export const SIX_S_PROFILE = 0;
+/** The locked settings and switch channels come from the "My quad" profile (quadprofile.ts). */
+export { isProtectedAux, isProtectedSetting, protectedSettings } from './quadprofile';
 
 /** Commands that are safe to run any time (they only read). */
 const READ_ONLY = new Set([
@@ -18,11 +15,11 @@ const READ_ONLY = new Set([
   'rc_smoothing_info', 'vtx_info', 'mcu_id', 'board_name', 'manufacturer_id', 'batch',
 ]);
 
-/** Commands that need Kyle's explicit confirm click. */
-const NEEDS_CONFIRM = new Set(['save', 'msc', 'motor']);
+/** Commands that need an explicit confirm click. */
+const NEEDS_CONFIRM = new Set(['save', 'msc', 'motor', 'defaults']);
 
-/** Commands the app never sends in version 1. */
-const BLOCKED = new Set(['defaults', 'bl', 'dfu', 'escprog', 'dshotprog', 'flash_erase', 'flash_write', 'serialpassthrough', 'gpspassthrough']);
+/** Commands that bypass the app's flashing and ESC flows (use the Firmware Flasher or ESC tab). */
+const BLOCKED = new Set(['bl', 'dfu', 'escprog', 'dshotprog', 'flash_erase', 'flash_write', 'serialpassthrough', 'gpspassthrough']);
 
 export interface PolicyContext {
   /** Currently selected PID profile on the FC. */
@@ -58,8 +55,8 @@ export function checkCommand(line: string, ctx: PolicyContext): PolicyResult {
     if (!m) return { verdict: 'allow' }; // "set" alone or "set name" just prints
     const name = m[1].toLowerCase();
     if (m[2].trim() === '') return { verdict: 'allow' };
-    if ((PROTECTED_SETTINGS as readonly string[]).includes(name)) {
-      return { verdict: 'deny', reason: `${name} is locked by your rules and can't be changed.` };
+    if (isProtectedSetting(name)) {
+      return { verdict: 'deny', reason: `${name} is locked in your My quad profile and can't be changed.` };
     }
     return { verdict: 'allow' };
   }
@@ -67,8 +64,9 @@ export function checkCommand(line: string, ctx: PolicyContext): PolicyResult {
   if (cmd === 'aux') {
     // aux <slot> <modeId> <auxChannel> <start> <end> <logic> <linkedTo>
     if (rest.length < 3) return { verdict: 'allow' };
-    if (Number(rest[2]) === PROTECTED_AUX_CHANNEL) {
-      return { verdict: 'deny', reason: 'AUX3 camera-control modes are locked by your rules.' };
+    if (isProtectedAux(Number(rest[2]))) {
+      const a = quadProfile().protectedAux.find((x) => x.channel === Number(rest[2]));
+      return { verdict: 'deny', reason: `AUX${Number(rest[2]) + 1} ${a?.label ?? ''} modes are locked in your My quad profile.` };
     }
     return { verdict: 'confirm', reason: 'Changing modes affects arming and flight modes.' };
   }
@@ -81,13 +79,13 @@ export function checkCommand(line: string, ctx: PolicyContext): PolicyResult {
 }
 
 /**
- * Check an aux line against the FC's current aux table: a slot that currently sits on AUX3
- * may not be overwritten either.
+ * Check an aux line against the FC's current aux table: a mode slot that currently sits on a locked
+ * switch channel (My quad profile) may not be overwritten either.
  */
-export function checkAuxAgainstCurrent(line: string, auxSlotsOnAux3: ReadonlySet<number>): PolicyResult {
+export function checkAuxAgainstCurrent(line: string, lockedSlots: ReadonlySet<number>): PolicyResult {
   const m = line.trim().match(/^aux\s+(\d+)/i);
-  if (m && auxSlotsOnAux3.has(Number(m[1]))) {
-    return { verdict: 'deny', reason: `Mode slot ${m[1]} is one of your AUX3 camera-control modes and is locked.` };
+  if (m && lockedSlots.has(Number(m[1]))) {
+    return { verdict: 'deny', reason: `Mode slot ${m[1]} is one of your locked ${protectedAuxText()} modes (My quad profile).` };
   }
   return { verdict: 'allow' };
 }
@@ -100,6 +98,8 @@ function confirmReason(cmd: string): string {
       return 'This reboots the FC as a USB drive so Windows can read the SD card. Unplug USB to return.';
     case 'motor':
       return 'This spins a motor. Take the props off first.';
+    case 'defaults':
+      return 'This resets the FC to factory settings. A backup is taken first; nothing is permanent until you save.';
     default:
       return `"${cmd}" needs your OK.`;
   }

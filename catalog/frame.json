@@ -1,0 +1,190 @@
+{
+ "category": "frame",
+ "parts": [
+  {
+   "id": "geprc-mark5-pro",
+   "category": "frame",
+   "brand": "GEPRC",
+   "model": "Mark5 (GEP-MK5) Pro",
+   "specs": {
+    "maxPropIn": 5.1,
+    "stackMountMm": [
+     30.5
+    ],
+    "motorMountMm": [
+     16
+    ],
+    "cameraWidthMm": [
+     19
+    ]
+   },
+   "links": [
+    {
+     "store": "Amazon",
+     "url": "https://www.amazon.com/GEPRC-Mark5-GEP-MK5-Freestyle-Frame/dp/B0BDTR9VPF",
+     "priceUsd": [
+      70,
+      90
+     ],
+     "checked": "2026-11-29",
+     "note": "Typical range, not live."
+    }
+   ],
+   "notes": "Aimed at HD/digital builds.",
+   "source": "Maker listing",
+   "verified": false
+  },
+  {
+   "id": "geprc-mark5-standard",
+   "category": "frame",
+   "brand": "GEPRC",
+   "model": "Mark5 (GEP-MK5) Standard, analog",
+   "specs": {
+    "maxPropIn": 5.1,
+    "armThicknessMm": 5,
+    "stackMountMm": [
+     30.5
+    ],
+    "motorMountMm": [
+     16
+    ],
+    "cameraWidthMm": [
+     19
+    ]
+   },
+   "links": [
+    {
+     "store": "Amazon",
+     "url": "https://www.amazon.com/GEPRC-GEP-MK5-Frame-Standard-Black/dp/B09XCL8JCP",
+     "priceUsd": [
+      55,
+      70
+     ],
+     "checked": "2026-11-29",
+     "note": "Typical range, not live. Check it is sold by GEPRC."
+    }
+   ],
+   "notes": "Separate replaceable arms, big spares supply. Use M3 x 8 mm motor screws.",
+   "source": "Maker listing",
+   "verified": false
+  },
+  {
+   "id": "hglrc-nblade-max",
+   "category": "frame",
+   "brand": "HGLRC",
+   "model": "Nblade MAX 5 inch (True X)",
+   "specs": {
+    "maxPropIn": 5.1,
+    "armThicknessMm": 6,
+    "plateGapMm": 21,
+    "stackMountMm": [
+     30.5,
+     20
+    ],
+    "motorMountMm": [
+     16
+    ],
+    "cameraWidthMm": [
+     19,
+     20
+    ],
+    "approxWeightG": 220,
+    "layout": "True X"
+   },
+   "links": [
+    {
+     "store": "Amazon (search)",
+     "url": "https://www.amazon.com/s?k=HGLRC+Nblade+MAX+frame",
+     "note": "Buy the True X version (not DC). Check it is sold by HGLRC."
+    }
+   ],
+   "notes": "Heavy and tough (about 220 g). 5.1 in props are a tight fit. M3x10 motor screws included.",
+   "source": "Amazon listing screenshots",
+   "verified": false
+  },
+  {
+   "id": "iflight-nazgul-xl5-eco-v1-1",
+   "category": "frame",
+   "brand": "iFlight",
+   "model": "Nazgul XL5 ECO V1.1",
+   "specs": {
+    "maxPropIn": 5.1,
+    "stackMountMm": [
+     30.5
+    ],
+    "motorMountMm": [
+     16
+    ],
+    "cameraWidthMm": [
+     19
+    ]
+   },
+   "links": [
+    {
+     "store": "Amazon",
+     "url": "https://www.amazon.com/iFlight-Nazgul5-Nazgul-Frame-freestyle/dp/B0GWQ6Z74P",
+     "priceUsd": [
+      40,
+      55
+     ],
+     "checked": "2026-11-29",
+     "note": "Typical range, not live. Listing title is odd: confirm it is sold by iFlight."
+    }
+   ],
+   "notes": "Budget, solid.",
+   "source": "Maker listing",
+   "verified": false
+  },
+  {
+   "id": "readytosky-250-5in",
+   "category": "frame",
+   "brand": "Readytosky",
+   "model": "250 mm 5 inch frame",
+   "specs": {
+    "wheelbaseMm": 250,
+    "maxPropIn": 5.1,
+    "stackMountMm": [
+     30.5
+    ],
+    "motorMountMm": [
+     16
+    ]
+   },
+   "notes": "Budget carbon frame. Thinner arms than the Mark5, so Mark5 motor screws may be too long or short: check the length.",
+   "source": "Owner build notes",
+   "verified": false
+  },
+  {
+   "id": "speedybee-mario-5",
+   "category": "frame",
+   "brand": "SpeedyBee",
+   "model": "Mario 5",
+   "specs": {
+    "maxPropIn": 5.1,
+    "stackMountMm": [
+     30.5
+    ],
+    "motorMountMm": [
+     16
+    ],
+    "cameraWidthMm": [
+     19
+    ]
+   },
+   "links": [
+    {
+     "store": "Amazon (search)",
+     "url": "https://www.amazon.com/s?k=SpeedyBee+Mario+5+frame",
+     "priceUsd": [
+      60,
+      80
+     ],
+     "checked": "2026-11-29",
+     "note": "Typical range, not live. Most listings are digital (O4) versions: buy one sold by SpeedyBee."
+    }
+   ],
+   "source": "Maker listing",
+   "verified": false
+  }
+ ]
+}

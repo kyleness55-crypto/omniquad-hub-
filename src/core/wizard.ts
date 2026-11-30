@@ -29,7 +29,7 @@ export interface Suggestion {
   why: string;
 }
 
-/** Defaults from the parts Kyle owns (frame, motors, props, battery). */
+/** Defaults from the parts on the quad (My quad profile) (frame, motors, props, battery). */
 export function wizardDefaults(parts: Part[]): WizardInput {
   const owned = parts.filter((p) => p.owned);
   const prop = owned.find((p) => p.category === 'prop');

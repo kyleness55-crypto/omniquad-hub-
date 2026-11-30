@@ -252,3 +252,4 @@ details.compat table { margin-top: 10px; }
 details.compat td:first-child { white-space: nowrap; width: 1%; }
 .cs-tested { color: #3fb950; } .cs-built { color: #7ab8ff; } .cs-readonly { color: var(--warn); } .cs-notyet { color: var(--muted); } .cs-no { color: var(--stop); }
 .cs-guide { color: var(--warn); }
+textarea.grow { width: 100%; box-sizing: border-box; min-height: 4em; }

@@ -1,5 +1,5 @@
 /**
- * Motor test (Configurator's Motors tab sliders), with the safety locks Kyle chose on 2026-11-30:
+ * Motor test (Configurator's Motors tab sliders), with safety locks for everyone:
  * props-off tick, battery plugged in, throttle capped, and everything stops when the app stops
  * sending (tab change, unplug, window closed).
  */

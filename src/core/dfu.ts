@@ -3,7 +3,7 @@
  * and rewritten with async/await. The USB access is behind DfuDevice so it can be tested.
  * Differences from Configurator, on purpose:
  *  - never runs the "unprotect" (mass erase of a read-protected chip): it stops and explains instead;
- *  - only flashes internal flash (F4/F7 class boards, like Kyle's F405).
+ *  - only flashes internal flash (F4/F7 class boards, such as F405).
  */
 import type { ParsedHex } from './firmware';
 

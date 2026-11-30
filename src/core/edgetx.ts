@@ -341,14 +341,18 @@ const inputName = (model: Model, i: number) => {
 export const fmtTime = (s: number) => (s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : 'off (counts up)');
 
 /** Problems that stop an edit list from being written. Warnings are returned separately. */
-export function checkEdits(model: Model, edits: ModelEdit[]): { errors: string[]; warnings: string[] } {
+/** opts.unlockSticks: allow changing CH1-4 (some radios use another channel order); a warning instead of a stop. */
+export function checkEdits(model: Model, edits: ModelEdit[], opts: { unlockSticks?: boolean } = {}): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
   const warnings: string[] = [];
   for (const e of edits) {
     if (e.kind === 'mixSource' || e.kind === 'mixWeight' || e.kind === 'removeMix') {
       const m = model.mixes[e.mix];
       if (!m) { errors.push('A mix line no longer exists. Reload the model.'); continue; }
-      if (m.destCh < 4 && e.kind !== 'mixWeight') errors.push(`CH${m.destCh + 1} is a stick channel (roll, pitch, throttle or yaw). The app won't change its source: that would make the quad fly wrong.`);
+      if (m.destCh < 4 && e.kind !== 'mixWeight') {
+        if (opts.unlockSticks) warnings.push(`CH${m.destCh + 1} is a stick channel. Check every stick moves the right thing on the Receiver tab before you arm.`);
+        else errors.push(`CH${m.destCh + 1} is a stick channel (roll, pitch, throttle or yaw). Tick "Unlock stick channels" first if your radio really needs this.`);
+      }
       if (e.kind === 'mixSource' && !SRC_OK.test(e.src)) errors.push(`"${e.src}" isn't a source the app knows.`);
       if (e.kind === 'mixWeight' && (e.weight < -100 || e.weight > 100 || !Number.isInteger(e.weight))) errors.push('Mix weight must be a whole number from -100 to 100.');
       if (e.kind === 'mixWeight' && m.destCh < 4) warnings.push(`CH${m.destCh + 1} is a stick channel: changing its weight changes how far the stick reaches. Usually leave it at 100%.`);

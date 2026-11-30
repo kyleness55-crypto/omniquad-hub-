@@ -1,5 +1,5 @@
 /**
- * Journal: an automatic note of every connect, backup, change and save, plus Kyle's own notes.
+ * Journal: an automatic note of every connect, backup, change and save, plus the user's own notes.
  * Stored as one JSON object per line (journal.jsonl) so a damaged line never loses the rest.
  */
 

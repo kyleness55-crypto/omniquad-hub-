@@ -1,11 +1,11 @@
 /**
  * Firmware tab, main process side. Order of a flash:
- *   1. get the firmware (Betaflight cloud build for the board, or a .hex file Kyle picks)
+ *   1. get the firmware (Betaflight cloud build for the board, or a .hex file the user picks)
  *   2. check it is for this board
  *   3. back up (diff all), then `bl` so the FC restarts into its USB bootloader
  *   4. erase, write, read back and compare, restart
- *   5. after Kyle reconnects: put the backup's settings back (he saves with the usual confirm)
- * Nothing starts without Kyle pressing Flash and confirming.
+ *   5. after the user reconnects: put the backup's settings back (they save with the usual confirm)
+ * Nothing starts without the user pressing Flash and confirming.
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';

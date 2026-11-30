@@ -4,7 +4,7 @@
  * values and ranges from the FC itself (`get <name>`), so they always match the firmware.
  */
 import { DiffEntry } from './diff';
-import { PROTECTED_SETTINGS } from './policy';
+import { isProtectedSetting } from './quadprofile';
 import { SETTINGS } from './settings';
 
 export interface TabField {
@@ -120,8 +120,8 @@ export const TAB_SPECS: TabSpec[] = [
           f('vbat_warning_cell_voltage', 'Warning cell voltage (x0.01 V)'),
           f('vbat_max_cell_voltage', 'Maximum cell voltage (x0.01 V)'),
           f('vbat_full_cell_voltage', 'Full cell voltage (x0.01 V)'),
-          f('bat_capacity', 'Capacity (mAh)', 'Your OVONIC pack is 1100 mAh.'),
-          f('auto_profile_cell_count', 'Auto profile by cell count', 'Locked by your rules (picks the 6S/4S/5S PID profile).'),
+          f('bat_capacity', 'Capacity (mAh)', 'Your pack size, printed on the battery. Used for the mAh-used warning.'),
+          f('auto_profile_cell_count', 'Auto profile by cell count', 'The FC picks this PID profile when a battery with this many cells is plugged in (0 = stay on the current profile).'),
         ],
       },
       {
@@ -214,7 +214,7 @@ export const TAB_SPECS: TabSpec[] = [
   {
     id: 'vtx',
     title: 'Video Transmitter',
-    intro: 'Your AKK VTX is controlled over SmartAudio. Band, channel and power below are what the FC asks the VTX for; your AUX2 switch can still change power in flight.',
+    intro: 'For a VTX the FC controls (SmartAudio, Tramp or MSP). Band, channel and power below are what the FC asks the VTX for; a power switch set up below can still change power in flight.',
     sections: [
       {
         title: 'Other VTX settings',
@@ -330,7 +330,7 @@ export function parseGet(text: string): Record<string, SettingMeta> {
 }
 
 export function isLockedSetting(name: string): boolean {
-  return (PROTECTED_SETTINGS as readonly string[]).includes(name);
+  return isProtectedSetting(name);
 }
 
 /** Map of setting name -> value from dump entries. */

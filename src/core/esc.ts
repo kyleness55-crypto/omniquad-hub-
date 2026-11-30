@@ -2,6 +2,7 @@
  * ESC tab: reading BLHeli_S / Bluejay settings over the 4-way interface, like esc-configurator.
  * Settings, options and labels come from esc-configurator (src/sources/Bluejay), per layout revision.
  */
+import { quadProfile } from './quadprofile';
 
 import { BLUEJAY_LAYOUTS } from './bluejay-layouts';
 
@@ -54,7 +55,7 @@ export interface BluejayLayout {
 
 /** Settings the app won't change, with the reason shown next to them. */
 export const LOCKED_ESC: Record<string, string> = {
-  MOTOR_DIRECTION: 'Locked by your rules (directions are set to match motor_output_reordering).',
+  MOTOR_DIRECTION: 'Locked in your My quad profile (directions match how the motors are wired). Unlock it there if you really need to change it.',
 };
 
 export interface EscSetting {
@@ -90,7 +91,7 @@ export interface EscInfo {
   known: boolean;
   settings: EscSetting[];
   melody?: { bytes: number[]; rtttl: string; waitMs: number };
-  /** Raw settings block, kept so a write changes only what Kyle edits. */
+  /** Raw settings block, kept so a write changes only what the user edits. */
   raw: number[];
 }
 
@@ -152,7 +153,7 @@ export function parseEscSettings(index: number, b: Uint8Array): EscInfo {
     if (f.type === 'enum') text = f.options?.find((o) => o.value === raw)?.label ?? `Unknown (${raw})`;
     else if (f.type === 'bool') text = raw ? 'On' : 'Off';
     else text = String(shown);
-    const lockReason = LOCKED_ESC[f.name];
+    const lockReason = f.name === 'MOTOR_DIRECTION' && !quadProfile().lockMotorDirection ? undefined : LOCKED_ESC[f.name];
     info.settings.push({
       name: f.name, label: f.label, group: f.group, individual: f.individual, type: f.type, raw, shown, text,
       editable: !lockReason, lockReason,
@@ -402,8 +403,7 @@ export function planEscWrite(info: EscInfo, edits: Record<string, number>, song?
       }
     }
     if (name === 'POWER_RATING' && raw === 1) {
-      plan.errors.push(`${who}: ESC Power Rating 1S is only for 1S quads. Yours is 6S: keep 2S+.`);
-      continue;
+      plan.changes.push(`${who}: note, Power Rating 1S is only for 1S quads. On a 2S or bigger pack keep it at 2S+.`);
     }
     if (raw === s.raw) continue;
     plan.newBytes[f.offset] = raw;
@@ -431,10 +431,12 @@ export function planEscWrite(info: EscInfo, edits: Record<string, number>, song?
 
 /**
  * Put an ESC back to a saved settings block (ESC Configurator has no undo; this is the app's).
- * Only for the same firmware, layout and settings revision. Motor direction always stays as it is now
- * (Kyle's rule), and the firmware's own name/version/layout bytes are never written from the backup.
+ * Only for the same firmware, layout and settings revision. Motor direction stays as it is now unless
+ * keepDirection is false (on by default, and always on while the My quad profile locks direction).
+ * The firmware's own name/version/layout bytes are never written from the backup.
  */
-export function planEscRestore(info: EscInfo, backup: { raw: number[]; layout: string; firmware: string }): EscWritePlan {
+export function planEscRestore(info: EscInfo, backup: { raw: number[]; layout: string; firmware: string }, opts: { keepDirection?: boolean } = {}): EscWritePlan {
+  const keepDir = opts.keepDirection !== false || quadProfile().lockMotorDirection;
   const plan: EscWritePlan = { index: info.index, oldBytes: info.raw.slice(), newBytes: info.raw.slice(), changes: [], errors: [] };
   const who = `ESC ${info.index + 1}`;
   const raw = backup.raw ?? [];
@@ -448,7 +450,7 @@ export function planEscRestore(info: EscInfo, backup: { raw: number[]; layout: s
     plan.errors.push(`${who}: the backup is from a different Bluejay version (${raw[0]}.${raw[1]}, settings revision ${raw[2]}). Flash that version first, or set it by hand.`);
   }
   if (plan.errors.length) return plan;
-  const keep = (i: number) => i <= 2 || i === 0x0b || (i >= 0x40 && i < 0x70);
+  const keep = (i: number) => i <= 2 || (keepDir && i === 0x0b) || (i >= 0x40 && i < 0x70);
   plan.newBytes = info.raw.map((b, i) => (keep(i) ? b : raw[i]));
   const before = parseEscSettings(info.index, Uint8Array.from(plan.oldBytes));
   const after = parseEscSettings(info.index, Uint8Array.from(plan.newBytes));

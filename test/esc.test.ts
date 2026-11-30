@@ -120,13 +120,24 @@ describe('song editor', () => {
 });
 
 describe('writing ESC settings', () => {
+  it('allows Power Rating 1S (for 1S builds) with a note, and motor direction when the profile does not lock it', async () => {
+    const { planEscWrite } = await import('../src/core/esc');
+    const { setQuadProfile, EMPTY_PROFILE } = await import('../src/core/quadprofile');
+    const info = parseEscSettings(0, Uint8Array.from(bluejayBlock()));
+    expect(planEscWrite(info, { POWER_RATING: 1 }).changes.join(' ')).toMatch(/only for 1S quads/);
+    expect(planEscWrite(info, { MOTOR_DIRECTION: 2 }).errors.join(' ')).toMatch(/locked/);
+    setQuadProfile(EMPTY_PROFILE);
+    const info2 = parseEscSettings(0, Uint8Array.from(bluejayBlock()));
+    const p = planEscWrite(info2, { MOTOR_DIRECTION: 2 });
+    expect(p.errors).toEqual([]);
+    expect(p.newBytes[0x0b]).toBe(2);
+  });
   it('plans only the edited bytes and refuses locked or bad values', async () => {
     const { planEscWrite } = await import('../src/core/esc');
     const info = parseEscSettings(0, Uint8Array.from(bluejayBlock()));
-    const p = planEscWrite(info, { COMMUTATION_TIMING: 3, STARTUP_POWER_MAX: 1100, MOTOR_DIRECTION: 2, POWER_RATING: 1, BEACON_DELAY: 9 });
+    const p = planEscWrite(info, { COMMUTATION_TIMING: 3, STARTUP_POWER_MAX: 1100, MOTOR_DIRECTION: 2, BEACON_DELAY: 9 });
     expect(p.changes).toEqual(['ESC 1: Motor Timing 22.5° (MediumHigh) → 15° (Medium)', 'ESC 1: Maximum Startup Power (Protection) 1048 → 1100']);
     expect(p.errors.join(' ')).toMatch(/Motor Direction is locked/);
-    expect(p.errors.join(' ')).toMatch(/keep 2S\+/);
     expect(p.errors.join(' ')).toMatch(/Beacon Delay can't be 9/);
     const diff = p.newBytes.map((b, i) => (b !== p.oldBytes[i] ? i : -1)).filter((i) => i >= 0);
     expect(diff).toEqual([0x07, 0x15]);
