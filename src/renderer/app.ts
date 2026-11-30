@@ -55,7 +55,7 @@ interface FwCheck { level: 'stop' | 'warn'; text: string }
 interface FwLoaded { name: string; bytes: number; checks: FwCheck[] }
 interface FwStatus { connected: boolean; board?: string; target?: string; firmware?: string; unsaved: boolean; fcOptions?: string[]; dfu: boolean; firmwareLoaded?: { source: string; name: string; target?: string; release?: string; bytes: number }; lastBackup?: { path: string; at: string }; busy: boolean; practice: boolean }
 interface ClaudeSpend { month: string; usd: number; capUsd: number }
-interface ClaudeStatus { hasKey: boolean; canEncrypt: boolean; spend: ClaudeSpend; busy: boolean; turns: number; model: string }
+interface ClaudeStatus { enabled: boolean; hasKey: boolean; canEncrypt: boolean; spend: ClaudeSpend; busy: boolean; turns: number; model: string }
 interface ClaudePart { id: string; category: string; brand: string; model: string; weightG?: number; specs: Record<string, unknown>; links?: Array<{ store: string; url: string; priceUsd?: [number, number] }>; notes?: string; source: string }
 interface ClaudeAnswer { text: string; cli: string[][]; proposals: Array<{ id: string; part: ClaudePart }>; costUsd: number; spend: ClaudeSpend; note?: string }
 interface Window {
@@ -150,6 +150,7 @@ interface Window {
       onUpdateProgress(cb: (p: { percent: number; transferred: number; total: number }) => void): void;
       onUpdateError(cb: (msg: string) => void): void;
       claudeStatus(): Promise<ClaudeStatus>;
+      claudeSetEnabled(on: boolean): Promise<ClaudeStatus>;
       claudeSetKey(key: string): Promise<ClaudeStatus>;
       claudeClearKey(): Promise<ClaudeStatus>;
       claudeSetCap(usd: number): Promise<ClaudeStatus>;
@@ -2147,6 +2148,7 @@ function importReport(): string {
 
 async function homeTab(): Promise<string> {
   const h = await window.omni.home();
+  if (!cl.status) cl.status = await window.omni.claudeStatus().catch(() => undefined);
   const conn = state.mode === 'disconnected' ? 'Not connected. Props off, battery first, then USB, then <b>Connect</b>.' : esc(state.identity?.summary ?? `Connected in ${state.mode} mode`);
   const att = h.attention.length ? h.attention.map((a) => `<div class="problem ${a.level === 'warn' ? '' : 'info'}">${esc(a.text)}</div>`).join('') : '<div class="ok">Nothing needs your attention.</div>';
   const t = h.totals;
@@ -2158,6 +2160,7 @@ async function homeTab(): Promise<string> {
       <tr><td>Last backup</td><td>${h.lastBackup ? `${when(h.lastBackup.at)} (${h.backupCount} saved)` : 'none yet'}</td></tr>
       <tr><td>Blackbox logs</td><td>${h.logCount}</td></tr></table></div>
     <div class="card"><h3>Worth a look</h3>${att}</div>
+    ${claudeHomeCard()}
     ${await myQuadCard()}
     <div class="card"><h3>Recent activity</h3>${recent}<p><button data-go="journal">Open Journal</button></p></div>`;
 }
@@ -2222,6 +2225,8 @@ function readMyQuad(): QuadProfileR {
 }
 
 function wireMyQuad() {
+  document.getElementById('claude-on')?.addEventListener('click', () => setClaudeOn(true));
+  document.getElementById('claude-off')?.addEventListener('click', () => setClaudeOn(false));
   if (!document.getElementById('mq-card')) return;
   const keep = () => { mq.draft = readMyQuad(); };
   document.getElementById('mq-card')?.addEventListener('toggle', (e) => { mq.open = (e.target as HTMLDetailsElement).open; });
@@ -2387,11 +2392,11 @@ function addPartCard(): string {
     .join('');
   const msg = pa.msg ? `<div class="${pa.msg.kind === 'ok' ? 'ok' : pa.msg.kind === 'info' ? 'problem info' : 'problem stop'}">${esc(pa.msg.text)}</div>` : '';
   return `<details class="card" id="pa-card" ${pa.open ? 'open' : ''}><summary><h3 style="display:inline">${pa.editId ? 'Edit part' : 'Add a part'}</h3> <span class="muted small-text">from a link, pasted specs, or by hand</span></summary>
-    <div class="card inner"><h4>Let Claude read the specs</h4>
+    ${claudeOn() ? `<div class="card inner"><h4>Let Claude read the specs</h4>
       <p class="muted small-text">Paste a product link, or copy the listing text (title, specs table) and paste it here. Store pages like Amazon often block apps from reading them, so pasted text is the surest way. Claude only fills in numbers it can see; you check them before saving. Uses your Claude key (a few cents).</p>
       <div class="row">${inp('pa-url', pa.url, 'https://… product page', 'grow')}</div>
       <textarea id="pa-text" rows="4" class="grow" placeholder="…or paste the listing text here">${esc(pa.text)}</textarea>
-      <p><button id="pa-read" ${pa.busy ? 'disabled' : ''}>${pa.busy ? 'Reading…' : 'Read specs with Claude'}</button></p></div>
+      <p><button id="pa-read" ${pa.busy ? 'disabled' : ''}>${pa.busy ? 'Reading…' : 'Read specs with Claude'}</button></p></div>` : '<p class="muted small-text">Tip: turn on the Claude panel (Home tab) and Claude can fill this in from a product link or pasted listing.</p>'}
     <table class="kv tunekv">
       <tr><td>Part type</td><td><select id="pa-cat">${Object.entries(F.labels).map(([k, l]) => `<option value="${k}" ${k === f.category ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td></tr>
       <tr><td>Brand</td><td>${inp('pa-brand', f.brand, 'e.g. T-Motor')}</td></tr>
@@ -3626,7 +3631,7 @@ function renderClaude() {
     .join('');
   const live = cl.busy ? `<div class="cl-claude">${cl.streaming ? claudeHtml(cl.streaming, [], -1) : '<p class="muted">Thinking…</p>'}</div>` : '';
   host.innerHTML = `
-    <div class="cl-chat" id="cl-chat">${chat || '<p class="muted">Ask about anything on screen, like "what does this do?", "is this OK for my quad?", or "find me a 1300mAh 6S pack on Amazon". Claude sees the screen you are on and can search the web.</p>'}${live}</div>
+    <div class="cl-chat" id="cl-chat">${chat || '<p class="muted">Ask about anything on screen, like "what does this do?", "is this OK for my quad?", or "find me a 1300mAh 6S pack". Claude sees the screen you are on and can search the web.</p>'}${live}</div>
     ${msg}
     <textarea id="cl-q" rows="3" placeholder="Ask about this screen… (Ctrl+Enter)" ${cl.busy ? 'disabled' : ''}></textarea>
     <div class="cl-row">${cl.busy ? '<button id="cl-stop">Stop</button>' : '<button id="cl-ask" class="primary">Ask</button>'}
@@ -3736,7 +3741,29 @@ async function initClaude() {
   } catch (e) {
     cl.msg = { kind: 'stop', text: String((e as Error)?.message ?? e) };
   }
+  applyClaudeShown();
   renderClaude();
+}
+
+/** The Claude panel is off by default; the Home tab turns it on. Hidden panel = no column. */
+const claudeOn = () => cl.status?.enabled === true;
+function applyClaudeShown() {
+  document.body.classList.toggle('no-claude', !claudeOn());
+}
+async function setClaudeOn(on: boolean) {
+  cl.status = await window.omni.claudeSetEnabled(on);
+  applyClaudeShown();
+  renderClaude();
+  render();
+}
+
+function claudeHomeCard(): string {
+  const s = cl.status;
+  if (!s) return '';
+  return `<div class="card"><h3>Claude panel</h3>
+    ${s.enabled
+      ? `<p>On. Ask questions in the panel on the right${s.hasKey ? '' : ' (add your Anthropic API key there first)'}. It only uses your API credit when you ask something.</p><p><button id="claude-off">Turn off Claude panel</button></p>`
+      : `<p class="muted">Optional helper that answers questions about what's on screen, suggests CLI lines and finds parts. It uses your own Anthropic API key (billed by Anthropic, with a monthly cap you set). Off until you turn it on${s.hasKey ? '; your saved key is kept' : ''}.</p><p><button id="claude-on" class="primary">Turn on Claude panel</button></p>`}</div>`;
 }
 
 init();

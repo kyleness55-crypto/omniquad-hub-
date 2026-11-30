@@ -29,6 +29,7 @@ import type { Store } from './store';
 
 const KEY_FILE = 'key.bin';
 const SPEND_FILE = 'spend.json';
+const PANEL_FILE = 'panel.json';
 const MAX_ROUNDS = 6;
 
 export interface AskInput {
@@ -60,8 +61,24 @@ export class ClaudePanel {
     return currentSpend(await this.store.readJson<SpendLog>(SPEND_FILE), new Date());
   }
 
+  /** The panel is off until the user turns it on (Home tab). The saved key is kept either way. */
+  async enabled(): Promise<boolean> {
+    return (await this.store.readJson<{ enabled?: boolean }>(PANEL_FILE))?.enabled === true;
+  }
+
+  async setEnabled(on: boolean) {
+    await this.store.writeJson(PANEL_FILE, { enabled: on === true });
+    if (!on) this.stop();
+    return this.status();
+  }
+
+  private async mustBeOn() {
+    if (!(await this.enabled())) throw new Error('The Claude panel is off. Turn it on from the Home tab.');
+  }
+
   async status() {
     return {
+      enabled: await this.enabled(),
       hasKey: !!(await this.store.readBinary(KEY_FILE)),
       canEncrypt: safeStorage.isEncryptionAvailable(),
       spend: await this.spend(),
@@ -108,6 +125,7 @@ export class ClaudePanel {
   }
 
   async ask(input: AskInput): Promise<AskResult> {
+    await this.mustBeOn();
     if (this.busy) throw new Error('Claude is still answering the last question.');
     let spend = await this.spend();
     const cap = capProblem(spend);
@@ -219,6 +237,7 @@ export class ClaudePanel {
    * Nothing is saved: the user checks and edits the draft first. Separate from the chat history.
    */
   async extractPart(input: { url?: string; text?: string }): Promise<{ form?: PartForm; message: string; costUsd: number }> {
+    await this.mustBeOn();
     if (this.busy) throw new Error('Claude is still answering the last question.');
     let spend = await this.spend();
     const cap = capProblem(spend);

@@ -55,7 +55,8 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 - **Journal** of every change, **Build & Parts** list, and a **3D Build** view with weight, thrust-to-weight and flight-time estimates.
 - **Practice mode:** a pretend quad built from your real settings, so you can explore without plugging anything in.
 
-### Claude panel
+### Claude panel (optional, off by default)
+- Turn it on from the **Home** tab. Nothing is sent to Claude while it's off.
 - Ask "what does this do?" or "is this OK for my quad?" about whatever is on screen. It can also search the web, for example to find parts.
 - Uses **your own Anthropic API key** (stored encrypted on your PC) with a **monthly spending cap**.
 - **Claude only suggests.** Suggested CLI lines go into a review box, and the app's safety rules still check them.
@@ -80,7 +81,7 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 2. **Props off.** Plug the **battery in first, then USB**.
 3. Pick **Betaflight** in the Mode dropdown and click **Connect**. A backup is saved straight away.
 4. For ESCs pick **ESC**. For your radio pick **Radio (EdgeTX)** and set the radio to USB Storage.
-5. Optional: add your Anthropic API key in the Claude panel's **Settings**.
+5. Optional: turn on the Claude panel from the **Home** tab and add your Anthropic API key in its **Settings**. The app works fully without it.
 
 The full [user guide](docs/wiki/README.md) walks through every tab, tuning, logs, ESCs, the radio and troubleshooting.
 

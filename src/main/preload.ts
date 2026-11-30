@@ -99,6 +99,7 @@ contextBridge.exposeInMainWorld('omni', {
   fwRestore: () => ipcRenderer.invoke('fw:restore'),
   onFwProgress: (cb: (p: { stage: string; percent: number; text: string }) => void) => ipcRenderer.on('fw:progress', (_e, p) => cb(p)),
   claudeStatus: () => ipcRenderer.invoke('claude:status'),
+  claudeSetEnabled: (on: boolean) => ipcRenderer.invoke('claude:setEnabled', on),
   claudeSetKey: (key: string) => ipcRenderer.invoke('claude:setKey', key),
   claudeClearKey: () => ipcRenderer.invoke('claude:clearKey'),
   claudeSetCap: (usd: number) => ipcRenderer.invoke('claude:setCap', usd),

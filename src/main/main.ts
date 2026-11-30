@@ -678,6 +678,7 @@ ipcMain.handle('presets:saveMine', async (_e, title: string, description: string
 // ---- Claude panel (the user's own API key; Claude only suggests, never changes settings) ----
 const claude = new ClaudePanel(store, (ch, payload) => win?.webContents.send(ch, payload));
 ipcMain.handle('claude:status', () => claude.status());
+ipcMain.handle('claude:setEnabled', (_e, on: boolean) => claude.setEnabled(on === true));
 ipcMain.handle('claude:setKey', (_e, key: string) => claude.setKey(String(key ?? '')));
 ipcMain.handle('claude:clearKey', () => claude.clearKey());
 ipcMain.handle('claude:setCap', (_e, usd: number) => claude.setCap(Number(usd)));
