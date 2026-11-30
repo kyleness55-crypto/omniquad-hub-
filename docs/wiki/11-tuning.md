@@ -9,6 +9,9 @@ Three sub-tabs, as in Configurator:
 - **Rateprofile Settings:** rates (Actual: centre sensitivity, max rate, expo) with a graph of stick to rotation speed, and throttle mid/expo.
 - **Filter Settings:** gyro and D-term filter sliders, dynamic notch and the RPM filter.
 
+### Props and the RPM filter
+At the top of Filter Settings, pick your prop's blade count (it's read from Build & Parts when it can be). For **tri-blade** props the app suggests `rpm_filter_weights = 100,0,80`. Tri-blades make strong noise at the motor frequency and at 3x it, but very little at 2x, so the 2nd harmonic isn't filtered (less delay) while the 3rd stays at 80%. For 2-blade props, or if you're unsure, it suggests the Betaflight default `100,100,100`. **Put this into the tabs** only adds edits: Apply sends them, and Save keeps them after you confirm. Fly a pack afterwards and compare the noise spectrum and motor temperatures.
+
 **PID profiles:** the dropdown picks which PID profile you're editing. The badge at the top shows which one is active on the quad. The flight controller can pick a profile from the battery's cell count.
 
 ## Starting tune wizard

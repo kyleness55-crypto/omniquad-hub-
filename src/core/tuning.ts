@@ -152,6 +152,7 @@ export const SECTIONS: Section[] = [
       { name: 'rpm_filter_harmonics', label: 'RPM filter harmonics' },
       { name: 'rpm_filter_q', label: 'RPM filter Q' },
       { name: 'rpm_filter_min_hz', label: 'RPM filter min (Hz)' },
+      { name: 'rpm_filter_weights', label: 'RPM filter weights (harmonic 1, 2, 3 in %)' },
     ],
   },
 ];
@@ -210,6 +211,14 @@ export function editsToLines(current: Record<string, string>, edited: Record<str
         errors.push(`${name} must be one of ${opts.join(', ')}.`);
         continue;
       }
+    } else if (ARRAY_SETTINGS.has(name)) {
+      const parts = value.split(',').map((x) => x.trim());
+      if (parts.length !== 3 || parts.some((x) => !/^\d{1,3}$/.test(x) || Number(x) > 100)) {
+        errors.push(`${name} must be three numbers from 0 to 100, like 100,0,80.`);
+        continue;
+      }
+      lines.push(`set ${name} = ${parts.join(',')}`);
+      continue;
     } else {
       if (!/^-?\d+$/.test(value)) {
         errors.push(`${name} must be a whole number.`);
@@ -236,4 +245,36 @@ export function actualRates(v: Record<string, string>, axis: 'roll' | 'pitch' | 
   const ex = Number(v[`${axis}_expo`]);
   if ([rc, sr, ex].some(Number.isNaN)) return undefined;
   return { centerDps: rc * 10, maxDps: sr * 10, expo: ex / 100 };
+}
+
+/** Settings that hold a comma list (edited as text). */
+export const ARRAY_SETTINGS: ReadonlySet<string> = new Set(['rpm_filter_weights']);
+
+export interface PropFilterSuggestion {
+  blades: number;
+  values: Record<string, string>;
+  why: string[];
+}
+
+/**
+ * RPM filter weighting by prop blade count (Betaflight 4.5 rpm_filter_weights: how hard each of the
+ * three motor harmonics is filtered). Tri-blades put very little noise on the 2nd harmonic, so it
+ * can be switched off (less filter delay) while the 3rd stays strong.
+ */
+export function propFilterSuggestion(blades: number): PropFilterSuggestion {
+  if (blades === 3)
+    return {
+      blades,
+      values: { rpm_filter_harmonics: '3', rpm_filter_weights: '100,0,80' },
+      why: [
+        'Tri-blade props make strong noise at the motor frequency (harmonic 1) and at 3x it (harmonic 3), but very little at 2x.',
+        'Weights 100,0,80: full filtering on harmonic 1, none on harmonic 2, 80% on harmonic 3. Less filtering where there is no noise means less delay, so the quad feels a little sharper.',
+        'Keeps all 3 harmonics on (rpm_filter_harmonics 3) so harmonic 3 is still filtered.',
+      ],
+    };
+  return {
+    blades,
+    values: { rpm_filter_harmonics: '3', rpm_filter_weights: '100,100,100' },
+    why: ['Betaflight default: all three harmonics filtered fully. Right for 2-blade props, and the safe choice when unsure.'],
+  };
 }

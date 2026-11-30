@@ -16,7 +16,7 @@ import { buildModel, chooseParts, SLOTS } from '../core/build3d';
 import { PROFILE_SETTINGS, SETTINGS } from '../core/settings';
 import { ALL_TAB_SETTINGS, FEATURE_LABELS, TAB_SPECS } from '../core/tabs';
 import { BAUDS, MODE_NAMES, PORT_GROUPS, checkAuxEdits, checkPorts, decodeOsdPos, encodeOsdPos, parseAux, parseSerial, serialLine, AuxRange, SerialPortCfg } from '../core/portsmodes';
-import { PID_COLUMNS, PID_TABLE, SECTIONS, TUNING_SETTINGS, isLocked, optionsFor } from '../core/tuning';
+import { PID_COLUMNS, PID_TABLE, SECTIONS, TUNING_SETTINGS, isLocked, optionsFor, propFilterSuggestion } from '../core/tuning';
 import { listPorts, openPort } from './serial';
 import { Store } from './store';
 import { ClaudePanel, AskInput } from './claude-panel';
@@ -562,6 +562,12 @@ ipcMain.handle('radio:openElrs', () => shell.openExternal('http://10.0.0.1/'));
 
 ipcMain.handle('lib:compare', (_e, older: string, newer: string) => store.compareBackups(older, newer));
 ipcMain.handle('lib:logs', () => store.listLogs());
+ipcMain.handle('tune:propFilter', async (_e, blades?: number) => {
+  const prop = (await store.parts()).parts.find((p) => p.owned && p.category === 'prop');
+  const fromParts = typeof prop?.specs?.blades === 'number' ? (prop.specs.blades as number) : undefined;
+  const b = Number(blades ?? fromParts ?? 2);
+  return { prop: prop ? `${prop.brand} ${prop.model}` : undefined, fromParts, suggestion: propFilterSuggestion(b) };
+});
 ipcMain.handle('wizard:defaults', async () => wizardDefaults((await store.parts()).parts));
 ipcMain.handle('feel:goals', () => FEEL_GOALS);
 ipcMain.handle('feel:nudge', (_e, goal: FeelGoal, current: Record<string, string>) => feelNudge(goal, current));

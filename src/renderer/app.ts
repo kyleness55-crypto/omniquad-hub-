@@ -150,6 +150,7 @@ interface Window {
       fwFlash(opts: { wholeChip: boolean; acceptWarnings: boolean }): Promise<{ ok: true; backup?: string; bytes: number; state: AppState }>;
       fwStop(): Promise<void>;
       compat(): Promise<CompatData>;
+      propFilter(blades?: number): Promise<PropFilterR>;
       radioState(): Promise<RadioStateR>;
       radioConnect(pickFolder: boolean): Promise<{ ok: boolean; message?: string; state: RadioStateR }>;
       radioDisconnect(): Promise<RadioStateR>;
@@ -1340,8 +1341,41 @@ function tuneInput(name: string): string {
   if (m.options) {
     return `<select class="tune${changed}" data-tune="${esc(name)}" title="${title}" ${dis ? 'disabled' : ''}>${m.options.map((o) => `<option ${o === val.toUpperCase() ? 'selected' : ''}>${o}</option>`).join('')}</select>${lock}`;
   }
+  if (name === 'rpm_filter_weights') return `<input type="text" class="tune${changed}" style="width:110px" data-tune="${esc(name)}" value="${esc(val)}" title="${title}" placeholder="100,100,100" ${dis ? 'disabled' : ''}>${lock}`;
   return `<input type="number" class="tune num${changed}" data-tune="${esc(name)}" value="${esc(val)}" ${m.min !== undefined ? `min="${m.min}" max="${m.max}"` : ''} title="${title}" ${dis ? 'disabled' : ''}>${lock}`;
 }
+
+// ---- Prop blades -> RPM filter weights (Filter Settings) ----
+interface PropFilterR { prop?: string; fromParts?: number; suggestion: { blades: number; values: Record<string, string>; why: string[] } }
+const propF: { data?: PropFilterR; blades?: number; loading?: boolean } = {};
+function propFilterCard(): string {
+  if (!propF.data) {
+    if (!propF.loading) {
+      propF.loading = true;
+      void window.omni.propFilter(propF.blades).then((d) => {
+        propF.data = d;
+        propF.blades ??= d.suggestion.blades;
+        if (activeTab === 'pid') render();
+      }).catch(() => undefined).finally(() => (propF.loading = false));
+    }
+    return '';
+  }
+  const d = propF.data;
+  const s = d.suggestion;
+  const cur = { h: tune.edits.rpm_filter_harmonics ?? tune.values?.rpm_filter_harmonics, w: (tune.edits.rpm_filter_weights ?? tune.values?.rpm_filter_weights ?? '').replace(/\s/g, '') };
+  const onFc = tune.values?.rpm_filter_harmonics === s.values.rpm_filter_harmonics && (tune.values?.rpm_filter_weights ?? '').replace(/\s/g, '') === s.values.rpm_filter_weights;
+  const already = cur.h === s.values.rpm_filter_harmonics && cur.w === s.values.rpm_filter_weights;
+  const opt = (b: number, label: string) => `<option value="${b}" ${b === s.blades ? 'selected' : ''}>${label}</option>`;
+  return `<div class="card"><h3>Props and the RPM filter</h3>
+    <p>Prop blades: <select id="prop-blades">${opt(2, '2 blades')}${opt(3, '3 blades (tri-blade)')}${opt(4, '4 or more blades')}</select>
+    <span class="muted small-text">${d.prop ? `Your props in Build &amp; Parts: ${esc(d.prop)}${d.fromParts ? ` (${d.fromParts} blades)` : ''}.` : 'No props in Build &amp; Parts yet.'}</span></p>
+    <p>Suggested: <code>rpm_filter_harmonics = ${esc(s.values.rpm_filter_harmonics)}</code>, <code>rpm_filter_weights = ${esc(s.values.rpm_filter_weights)}</code>
+      <span class="muted small-text">(now: ${esc(cur.h ?? '?')} and ${esc(cur.w || '?')})</span></p>
+    <ul class="small-text">${s.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
+    ${onFc ? '<div class="ok">Your quad is already set this way.</div>' : already ? '<div class="ok">Added as edits below. Press Apply to send them, fly a pack, then Save if you like it.</div>' : `<p><button id="prop-use" class="primary">Put this into the tabs</button> <span class="muted small-text">Shows as edits below. Nothing reaches the quad until you press Apply, and nothing is kept until you Save and confirm.</span></p>`}
+    <p class="muted small-text">After changing it, fly a pack with blackbox on and compare the noise spectrum and motor temperatures with your last log.</p></div>`;
+}
+
 
 function rateSummary(): string {
   const v = { ...tune.values, ...tune.edits };
@@ -1443,7 +1477,7 @@ async function pidTab(): Promise<string> {
     <button id="tune-reload">Reload from FC</button>
     <button id="tune-save" ${state.unsaved ? '' : 'disabled'}>Save to FC</button>
     <span class="muted small-text">${state.unsaved ? 'Applied but not saved: the FC forgets them on reboot until you Save.' : 'Apply sends changes to the FC; Save keeps them (and reboots it).'}</span></div></div>`;
-  return `<h2>PID Tuning</h2>${profileBar}${feelCard()}${wizardCard()}${subnav}${tune.sub === 'pid' ? pidTable : ''}${sections}${bar}`;
+  return `<h2>PID Tuning</h2>${profileBar}${feelCard()}${wizardCard()}${subnav}${tune.sub === 'pid' ? pidTable : ''}${tune.sub === 'filters' ? propFilterCard() : ''}${sections}${bar}`;
 }
 
 function readWizardForm(): WizardIn {
@@ -1485,6 +1519,16 @@ function wireTune() {
     feel.result = await window.omni.feelNudge(feel.goal, { ...tune.values, ...tune.edits });
     render();
   }));
+  document.getElementById('prop-blades')?.addEventListener('change', (e) => {
+    propF.blades = Number((e.target as HTMLSelectElement).value);
+    propF.data = undefined;
+    render();
+  });
+  document.getElementById('prop-use')?.addEventListener('click', () => {
+    for (const [k, v] of Object.entries(propF.data?.suggestion.values ?? {})) tune.edits[k] = v;
+    tune.msg = { kind: 'ok', text: 'Prop setting added as edits (highlighted). Press Apply, fly a pack, then Save if you like it.' };
+    render();
+  });
   document.getElementById('feel-use')?.addEventListener('click', () => {
     for (const x of feel.result?.suggestions ?? []) tune.edits[x.name] = x.value;
     tune.msg = { kind: 'ok', text: 'Feel step added as edits (highlighted). Press Apply to try it; Save only after a test pack you liked.' };

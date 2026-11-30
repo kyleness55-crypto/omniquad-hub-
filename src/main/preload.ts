@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('omni', {
   analyzeLog: (name: string) => ipcRenderer.invoke('logs:analyze', name),
   logViewer: (name: string, part: number) => ipcRenderer.invoke('logs:viewer', name, part),
   wizardDefaults: () => ipcRenderer.invoke('wizard:defaults'),
+  propFilter: (blades?: number) => ipcRenderer.invoke('tune:propFilter', blades),
   feelGoals: () => ipcRenderer.invoke('feel:goals'),
   feelNudge: (goal: string, current: Record<string, string>) => ipcRenderer.invoke('feel:nudge', goal, current),
   wizardSuggest: (input: unknown) => ipcRenderer.invoke('wizard:suggest', input),
