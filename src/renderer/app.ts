@@ -74,6 +74,11 @@ interface Window {
       applyOsd(items: Array<{ name: string; x: number; y: number; visible: boolean }>): Promise<ApplyResult>;
       sdInfo(): Promise<string>;
       readEscs(): Promise<EscReadResult>;
+      escFwReleases(): Promise<Array<{ tag: string; name: string; date: string }>>;
+      escFwDownload(tag: string, pwm: number): Promise<{ name: string; source: string } | undefined>;
+      escFwLoadFile(): Promise<{ name: string; source: string } | undefined>;
+      escFwFlash(indexes: number[]): Promise<{ ok: boolean; results: Array<{ index: number; ok: boolean; error?: string; carried?: string[]; reset?: string[] }>; backup: string; escs: EscInfoRow[]; mismatches: string[] }>;
+      onEscFwProgress(cb: (p: { esc: number; percent: number; text: string }) => void): void;
       analyzeLog(name: string): Promise<LogReport[]>;
       wizardDefaults(): Promise<WizardIn>;
       feelGoals(): Promise<Array<{ id: string; label: string; hint: string }>>;
@@ -362,7 +367,7 @@ function escTab(): string {
   const settingsCard = `<div class="card"><h3>Common settings</h3><p class="muted small-text">Applied to every ESC, like ESC Configurator.</p>${commonHtml}</div>
     <div class="card"><h3>Individual settings</h3>${indHtml}</div>`;
   const songs = songCard(infos);
-  return head + errors + unk + mism + info + settingsCard + songs;
+  return head + errors + unk + mism + info + settingsCard + songs + escFwCard(infos, pending);
 }
 
 function escOrigSong(e: EscInfoRow | undefined): string {
@@ -431,7 +436,113 @@ async function checkSongs() {
   }
 }
 
+const escErr = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+// ---- ESC firmware (Bluejay flasher), like ESC Configurator's "Flash" ----
+const escFw: {
+  releases?: Array<{ tag: string; name: string; date: string }>;
+  loading?: boolean;
+  tag?: string;
+  pwm: number;
+  loaded?: { name: string; source: string };
+  pick: Record<number, boolean>;
+  flashing?: boolean;
+  progress?: { esc: number; percent: number; text: string };
+  msg?: { kind: 'ok' | 'warn' | 'stop'; text: string };
+  tried?: boolean;
+} = { pwm: 24, pick: {} };
+
+function escFwCard(infos: EscInfoRow[], pending: number): string {
+  if (!infos.length) return '';
+  const now = infos[0];
+  const rel = escFw.releases ?? [];
+  const tag = escFw.tag ?? rel[0]?.tag;
+  const needsPwm = !!tag && /^v0\.(\d|1\d|2[01])(\.|$)/.test(tag);
+  const picked = infos.filter((e) => escFw.pick[e.index] !== false);
+  const busy = escFw.flashing || escReading || escWriting;
+  const prog = escFw.flashing ? (escFw.progress ? `<progress id="escfw-bar" max="100" value="${escFw.progress.percent}"></progress><div class="small-text" id="escfw-text">ESC ${escFw.progress.esc + 1}: ${esc(escFw.progress.text)}</div>` : '<div class="small-text">Starting…</div>') : '';
+  return `<div class="card"><h3>ESC firmware</h3>
+    <p class="muted">Like ESC Configurator's Flash. Your ESCs have <b>${esc(`${now.firmware} ${now.version ?? ''}`)}</b>, layout <b>${esc(now.layout)}</b>. You only need this to change Bluejay versions.</p>
+    <div class="row"><label>Bluejay version: <select id="escfw-tag" ${busy ? 'disabled' : ''}>${rel.length ? rel.map((r) => `<option value="${esc(r.tag)}" ${r.tag === tag ? 'selected' : ''}>${esc(r.tag)}${r.date ? ` (${esc(r.date)})` : ''}</option>`).join('') : `<option>${escFw.loading ? 'Loading…' : 'Not loaded'}</option>`}</select></label>
+    ${needsPwm ? `<label>PWM: <select id="escfw-pwm" ${busy ? 'disabled' : ''}>${[24, 48, 96].map((k) => `<option value="${k}" ${k === escFw.pwm ? 'selected' : ''}>${k} kHz${k === 24 ? ' (yours now)' : ''}</option>`).join('')}</select></label>` : ''}
+    <button id="escfw-get" ${busy || !tag ? 'disabled' : ''}>Download</button>
+    <button id="escfw-file" ${busy ? 'disabled' : ''}>Load .hex file…</button></div>
+    ${escFw.loaded ? `<p>Ready: <b>${esc(escFw.loaded.name)}</b></p>` : ''}
+    <div class="row">${infos.map((e) => `<label class="chk"><input type="checkbox" class="escfw-pick" data-esc="${e.index}" ${escFw.pick[e.index] !== false ? 'checked' : ''} ${busy ? 'disabled' : ''}> ESC ${e.index + 1}</label>`).join('')}</div>
+    <div class="row"><button id="escfw-flash" class="danger" ${!escFw.loaded || !picked.length || busy || pending ? 'disabled' : ''}>${escFw.flashing ? 'Flashing…' : `Flash ${picked.length} ESC${picked.length === 1 ? '' : 's'}`}</button></div>
+    ${pending ? `<p class="muted small-text">Write or undo your setting edits first.</p>` : ''}
+    ${prog}
+    ${escFw.msg ? `<div class="problem ${escFw.msg.kind === 'ok' ? 'info' : escFw.msg.kind}">${esc(escFw.msg.text)}</div>` : ''}
+    <p class="muted small-text">Before writing, the app checks the file is Bluejay for your layout and chip. It saves a backup of all ESCs first, then flashes one ESC at a time and stops at the first problem. Your settings and startup song are put back afterwards. If a flash is cut off, the ESC still starts its bootloader, so you can flash it again. Props off, and keep the battery plugged in.</p></div>`;
+}
+
+function wireEscFw() {
+  if (!document.getElementById('escfw-tag')) return;
+  if (!escFw.releases && !escFw.loading && !escFw.tried) {
+    escFw.loading = true;
+    escFw.tried = true;
+    window.omni.escFwReleases().then((r) => (escFw.releases = r)).catch((e) => (escFw.msg = { kind: 'warn', text: `Couldn't get the Bluejay versions from GitHub (${escErr(e)}). You can still load a .hex file.` })).finally(() => {
+      escFw.loading = false;
+      if (activeTab === 'esc') render();
+    });
+  }
+  document.getElementById('escfw-tag')?.addEventListener('change', (ev) => {
+    escFw.tag = (ev.target as HTMLSelectElement).value;
+    escFw.loaded = undefined;
+    render();
+  });
+  document.getElementById('escfw-pwm')?.addEventListener('change', (ev) => {
+    escFw.pwm = Number((ev.target as HTMLSelectElement).value);
+    escFw.loaded = undefined;
+    render();
+  });
+  document.querySelectorAll<HTMLInputElement>('.escfw-pick').forEach((c) => c.addEventListener('change', () => {
+    escFw.pick[Number(c.dataset.esc)] = c.checked;
+    render();
+  }));
+  const load = async (f: () => Promise<{ name: string; source: string } | undefined>) => {
+    escFw.msg = undefined;
+    try {
+      const r = await f();
+      if (r) escFw.loaded = r;
+    } catch (e) {
+      escFw.msg = { kind: 'stop', text: escErr(e) };
+    }
+    render();
+  };
+  document.getElementById('escfw-get')?.addEventListener('click', () => load(() => window.omni.escFwDownload(escFw.tag ?? escFw.releases?.[0]?.tag ?? '', escFw.pwm)));
+  document.getElementById('escfw-file')?.addEventListener('click', () => load(() => window.omni.escFwLoadFile()));
+  document.getElementById('escfw-flash')?.addEventListener('click', async () => {
+    const list = escInfos().filter((e) => escFw.pick[e.index] !== false).map((e) => e.index);
+    if (!escFw.loaded || !list.length) return;
+    if (!confirm(`Flash ${escFw.loaded.name} to ESC ${list.map((i) => i + 1).join(', ')}?\n\nA backup of all ESCs is saved first. Your settings and startup song are put back after.\nProps off. Don't unplug the battery or USB until it says done.`)) return;
+    escFw.flashing = true;
+    escFw.msg = undefined;
+    render();
+    try {
+      const r = await window.omni.escFwFlash(list);
+      if (escRead) {
+        escRead = { ...escRead, escs: escRead.escs.map((x) => ({ ...x, info: r.escs.find((y) => y.index === x.index) ?? x.info })), mismatches: r.mismatches };
+      }
+      escSongs = [];
+      const done = r.results.filter((x) => x.ok);
+      const reset = [...new Set(done.flatMap((x) => x.reset ?? []))];
+      const bad = r.results.find((x) => !x.ok);
+      escFw.msg = bad
+        ? { kind: 'stop', text: `${bad.error} ${done.length ? `ESC ${done.map((x) => x.index + 1).join(', ')} flashed fine.` : ''} Don't fly. Flash the ESC that failed again: it starts its bootloader even after a cut-off flash.` }
+        : { kind: 'ok', text: `Flashed ESC ${done.map((x) => x.index + 1).join(', ')}. Settings and song carried over${reset.length ? `, except these, which went back to the new firmware's default: ${reset.join(', ')}` : ''}. Backup: ${r.backup}` };
+    } catch (e) {
+      escFw.msg = { kind: 'stop', text: escErr(e) };
+    } finally {
+      escFw.flashing = false;
+      escFw.progress = undefined;
+      render();
+    }
+  });
+}
+
 function wireEsc() {
+  wireEscFw();
   if (!presets.length && document.getElementById('song-preset')) {
     window.omni.melodyPresets().then((p) => {
       presets = p;
@@ -2589,6 +2700,15 @@ function wireFirmware() {
   }));
 }
 
+window.omni.onEscFwProgress?.((p) => {
+  escFw.progress = p;
+  const bar = document.getElementById('escfw-bar') as HTMLProgressElement | null;
+  if (bar && activeTab === 'esc') {
+    bar.value = p.percent;
+    const t = document.getElementById('escfw-text');
+    if (t) t.textContent = `ESC ${p.esc + 1}: ${p.text}`;
+  } else if (activeTab === 'esc') render();
+});
 window.omni.onFwProgress?.((p) => {
   fwState.progress = p;
   const bar = document.querySelector<HTMLProgressElement>('#content progress');

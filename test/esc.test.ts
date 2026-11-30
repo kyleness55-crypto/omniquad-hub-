@@ -172,3 +172,39 @@ describe('writing ESC settings', () => {
     expect(fc.escEeprom[0][0x15]).toBe(4);
   });
 });
+
+describe('flashing ESC firmware', () => {
+  const newImage = (layout = '#J_H_70#') => {
+    const img = new Uint8Array(8192).fill(0xff);
+    for (let i = 0; i < 0x1a00; i++) img[i] = (i * 7 + 3) & 0xff;
+    const blk = Uint8Array.from(bluejayBlock());
+    blk[1] = 21; blk[21] = 4; blk[0x80] = 0;
+    for (let i = 0; i < 16; i++) blk[0x40 + i] = i < layout.length ? layout.charCodeAt(i) : 0x20;
+    img.set(blk, 0x1a00);
+    return img;
+  };
+
+  it('flashes one ESC and keeps its settings, direction and song', async () => {
+    const { fc, mgr } = setup();
+    await mgr.connect('esc');
+    fc.escEeprom[1][0x15] = 3; // Kyle's timing differs from the file's default
+    const songBefore = fc.escEeprom[1].slice(0x70, 0xf0);
+    const img = newImage();
+    const r = await mgr.flashEsc(1, img);
+    expect(Array.from(fc.escFlash[1].slice(0, 0x1a00))).toEqual(Array.from(img.slice(0, 0x1a00)));
+    expect(fc.escEeprom[1][0x15]).toBe(3);
+    expect(fc.escEeprom[1][0x0b]).toBe(2);
+    expect(fc.escEeprom[1].slice(0x70, 0xf0)).toEqual(songBefore);
+    expect(r.info!.firmware).toBe('Bluejay');
+    expect(Array.from(fc.escFlash[0].slice(0, 4))).toEqual([0x5a, 0x5a, 0x5a, 0x5a]); // other ESCs untouched
+  });
+
+  it('refuses a file for another layout without writing', async () => {
+    const { fc, mgr } = setup();
+    await mgr.connect('esc');
+    const before = fc.escEeprom[0].slice();
+    await expect(mgr.flashEsc(0, newImage('#A_H_70#'))).rejects.toThrow(/Nothing was written.*layout A_H_70/);
+    expect(fc.escEeprom[0]).toEqual(before);
+    expect(fc.fourWayCmds).not.toContain(FOURWAY.DevicePageErase);
+  });
+});

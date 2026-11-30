@@ -1,6 +1,7 @@
 import { CliSession } from './cli';
 import { checkIdentity, IdentityReport, USB_ONLY_VOLTS, parseStatus } from './identity';
 import { MSP, decodeMspV1, encodeMspV1, MspFrame, parseBatteryState, BatteryState, batteryStillSettling, parseRc, activeBoxIds } from './msp';
+import { EscBus, EscFlashProgress, SILABS_MCUS, carryOverSettings, checkImage, flashSilabs } from './escflash';
 import { FOURWAY, FOURWAY_ACK_OK, decodeFourWay, encodeFourWay, FourWayReply } from './fourway';
 import { BLUEJAY_LAYOUT_SIZE, EscInfo, EscWritePlan, SILABS_EEPROM_OFFSET, SILABS_PAGE_SIZE, parseEscSettings, parseInitFlash } from './esc';
 import { pickFcPort, PortInfo } from './ports';
@@ -526,6 +527,41 @@ export class ConnectionManager {
       rx.dispose();
     }
     return out;
+  }
+
+  /**
+   * Flash Bluejay onto one ESC (esc-configurator's flash flow, see escflash.ts).
+   * Checks the file matches this ESC's layout and chip before touching anything, then flashes with
+   * brick protection and puts Kyle's settings and song back. Returns the ESC as read afterwards.
+   */
+  async flashEsc(index: number, image: Uint8Array, onProgress?: (p: EscFlashProgress) => void): Promise<{ info?: EscInfo; carried: string[]; reset: string[]; oldBlock: number[] }> {
+    if (this.mode !== 'esc' || !this.transport) throw new Error('Switch to ESC mode first.');
+    if (index < 0 || index >= this.escCount) throw new Error(`There is no ESC ${index + 1}.`);
+    const rx = new Receiver(this.transport);
+    try {
+      const chip = parseInitFlash((await this.fourWay(rx, FOURWAY.DeviceInitFlash, [index], 0, 5)).params);
+      const mcu = SILABS_MCUS[chip.signature];
+      if (!chip.silabs || !mcu) throw new Error(`ESC ${index + 1} has chip 0x${chip.signature.toString(16)}, which the app can't flash (only EFM8 BB1/BB2).`);
+      if (image.length !== mcu.flashSize) throw new Error('The firmware image is the wrong size for this chip.');
+      const current = (await this.fourWay(rx, FOURWAY.DeviceRead, [BLUEJAY_LAYOUT_SIZE], mcu.eepromOffset)).params;
+      const check = checkImage(current, image, mcu);
+      if (!check.ok) throw new Error(`Nothing was written. ${check.problems.join(' ')}`);
+      const { block, carried, reset } = carryOverSettings(current, image.subarray(mcu.eepromOffset, mcu.eepromOffset + BLUEJAY_LAYOUT_SIZE));
+      const bus: EscBus = {
+        erasePage: async (page) => {
+          await this.fourWay(rx, FOURWAY.DevicePageErase, [page], 0);
+        },
+        write: async (address, data) => {
+          await this.fourWay(rx, FOURWAY.DeviceWrite, Array.from(data), address);
+        },
+        read: async (address, length) => (await this.fourWay(rx, FOURWAY.DeviceRead, [length & 0xff], address)).params,
+      };
+      await flashSilabs(bus, mcu, image, block, current, onProgress);
+      const after = (await this.fourWay(rx, FOURWAY.DeviceRead, [BLUEJAY_LAYOUT_SIZE], mcu.eepromOffset)).params;
+      return { info: parseEscSettings(index, after), carried, reset, oldBlock: Array.from(current) };
+    } finally {
+      rx.dispose();
+    }
   }
 
   /** One 4-way request with retries, like esc-configurator's sendMessagePromised. */

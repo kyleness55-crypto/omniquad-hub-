@@ -19,6 +19,7 @@ import { PID_COLUMNS, PID_TABLE, SECTIONS, TUNING_SETTINGS, isLocked, optionsFor
 import { listPorts, openPort } from './serial';
 import { Store } from './store';
 import { ClaudePanel, AskInput } from './claude-panel';
+import { EscFirmwareService } from './esc-flash';
 import { FirmwareService } from './firmware-flash';
 import { buildBugReport, bugReportFileName } from '../core/bugreport';
 import { PRESETS_BASE, Preset, PresetIndexEntry, checkPresetLines, defaultChoices, ownPresetText, parsePreset, presetLines } from '../core/presets';
@@ -316,6 +317,50 @@ ipcMain.handle('esc:read', async () => {
   const fw = infos[0] ? `${infos[0].firmware} ${infos[0].version ?? ''}`.trim() : 'unknown firmware';
   await journal('esc', `Read ${infos.length} of ${escs.length} ESCs (${fw})`);
   return { escs, mismatches: mismatchedSettings(infos) };
+});
+// ---- ESC firmware (Bluejay flasher) ----
+const escFw = new EscFirmwareService(app.getVersion());
+const escFwInfo = () => (escFw.firmware ? { name: escFw.firmware.name, source: escFw.firmware.source } : undefined);
+ipcMain.handle('escfw:releases', () => escFw.releases());
+ipcMain.handle('escfw:download', async (_e, tag: string, pwm: number) => {
+  const layout = lastEscs[0]?.layout;
+  if (!layout) throw new Error('Read the ESCs first, so the app knows their layout.');
+  await escFw.download(String(tag), layout, Number(pwm) || 24);
+  return escFwInfo();
+});
+ipcMain.handle('escfw:loadFile', async () => {
+  if (!win) return undefined;
+  const pick = await dialog.showOpenDialog(win, { title: 'Pick a Bluejay .hex file', filters: [{ name: 'ESC firmware', extensions: ['hex'] }], properties: ['openFile'] });
+  if (pick.canceled || !pick.filePaths[0]) return undefined;
+  await escFw.loadFile(pick.filePaths[0]);
+  return escFwInfo();
+});
+ipcMain.handle('escfw:flash', async (_e, indexes: number[]) => {
+  if (practice) throw new Error("Practice mode can't flash ESCs. Stop practice and connect the real quad.");
+  if (!escFw.firmware) throw new Error('Load ESC firmware first.');
+  if (escFw.busy) throw new Error('Already flashing.');
+  const list = (Array.isArray(indexes) ? indexes : []).map(Number).filter((i) => lastEscs.some((x) => x.index === i));
+  if (!list.length) throw new Error('Read the ESCs first, then pick which ones to flash.');
+  escFw.busy = true;
+  try {
+    const backup = await store.saveEscBackup(new Date(), lastEscs.map((x) => ({ index: x.index, raw: x.raw, firmware: x.firmware, version: x.version, layout: x.layout })));
+    const results: Array<{ index: number; ok: boolean; error?: string; carried?: string[]; reset?: string[] }> = [];
+    for (const i of list) {
+      try {
+        const r = await conn.flashEsc(i, escFw.firmware.image, (p) => win?.webContents.send('escfw:progress', { esc: i, ...p }));
+        if (r.info) lastEscs = lastEscs.map((x) => (x.index === i ? r.info! : x));
+        results.push({ index: i, ok: true, carried: r.carried, reset: r.reset });
+      } catch (e) {
+        results.push({ index: i, ok: false, error: `ESC ${i + 1}: ${(e as Error).message}` });
+        break; // stop at the first problem, so only one ESC can be left half-flashed
+      }
+    }
+    const done = results.filter((r) => r.ok).map((r) => r.index + 1);
+    await journal('esc', `ESC firmware ${escFw.firmware.name} flashed to ESC ${done.join(', ') || 'none'}${results.some((r) => !r.ok) ? ' (stopped on a problem)' : ''}`, path.basename(backup));
+    return { ok: results.every((r) => r.ok) && results.length === list.length, results, backup, escs: lastEscs, mismatches: mismatchedSettings(lastEscs) };
+  } finally {
+    escFw.busy = false;
+  }
 });
 ipcMain.handle('cfg:sdInfo', async () => (await conn.runCommand('sd_info')).output ?? '');
 

@@ -49,6 +49,17 @@ export class FakeFc {
   private escTarget = 0;
   /** Each ESC's settings block (from 0x1A00). */
   escEeprom: number[][] = [0, 1, 2, 3].map((i) => bluejayBlock(i === 1 || i === 2 ? 2 : 1));
+  /** The rest of each ESC's 8 KB flash (the settings page lives in escEeprom). */
+  escFlash: Uint8Array[] = [0, 1, 2, 3].map(() => new Uint8Array(8192).fill(0x5a));
+  /** Byte address -> value, sending settings-page addresses to escEeprom. */
+  private escPoke(addr: number, v: number) {
+    if (addr >= 0x1a00 && addr < 0x1c00) this.escEeprom[this.escTarget][addr - 0x1a00] = v;
+    else this.escFlash[this.escTarget][addr] &= v;
+  }
+  private escPeek(addr: number): number {
+    if (addr >= 0x1a00 && addr < 0x1c00) return this.escEeprom[this.escTarget]?.[addr - 0x1a00] ?? 0xff;
+    return this.escFlash[this.escTarget]?.[addr] ?? 0xff;
+  }
   /** A few real 4.5.5 defaults (Kyle's quad), enough for the PID Tuning tab. */
   settings: Record<string, { scope: 'master' | 'profile' | 'rateprofile'; value: string }> = {
     gyro_lpf1_static_hz: { scope: 'master', value: '250' },
@@ -291,17 +302,17 @@ export class FakeFc {
     } else if (bytes[1] === FOURWAY.DevicePageErase) {
       const mem = this.escEeprom[this.escTarget];
       if (bytes[5] === 0x1a00 / 512 && mem) mem.fill(0xff);
+      else if (bytes[5] < 0x1a00 / 512) this.escFlash[this.escTarget].fill(0xff, bytes[5] * 512, (bytes[5] + 1) * 512);
+      else ack = 0x09; // the bootloader refuses its own pages
     } else if (bytes[1] === FOURWAY.DeviceWrite) {
       const addr = (bytes[2] << 8) | bytes[3];
       const n = bytes[4] === 0 ? 256 : bytes[4];
-      const mem = this.escEeprom[this.escTarget];
       const data = (this.opts.escWriteFails ?? 0) > 0 && this.opts.escWriteFails!-- > 0 ? [] : Array.from(bytes.slice(5, 5 + n));
-      data.forEach((v, i) => (mem[addr - 0x1a00 + i] = v));
+      data.forEach((v, i) => this.escPoke(addr + i, v));
     } else if (bytes[1] === FOURWAY.DeviceRead) {
       const addr = (bytes[2] << 8) | bytes[3];
       const n = bytes[5] === 0 ? 256 : bytes[5];
-      const mem = this.escEeprom[this.escTarget] ?? [];
-      params = Array.from({ length: n }, (_, i) => mem[addr - 0x1a00 + i] ?? 0xff);
+      params = Array.from({ length: n }, (_, i) => this.escPeek(addr + i));
     }
     const frame = new Uint8Array([0x2e, bytes[1], bytes[2], bytes[3], params.length & 0xff, ...params, ack]);
     const crc = crc16Xmodem(frame);
