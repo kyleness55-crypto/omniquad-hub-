@@ -187,37 +187,56 @@ interface Window {
 }
 
 // Same tab order as Betaflight Configurator, plus the OmniQuad extras.
-const TABS: Array<{ id: string; label: string; phase?: string; isNew?: boolean } | 'sep'> = [
-  { id: 'home', label: 'Home', isNew: true },
-  { id: 'firmware', label: 'Firmware Flasher' },
-  'sep',
-  { id: 'setup', label: 'Setup' },
-  { id: 'ports', label: 'Ports' },
-  { id: 'configuration', label: 'Configuration' },
-  { id: 'power', label: 'Power & Battery' },
-  { id: 'failsafe', label: 'Failsafe' },
-  { id: 'gps', label: 'GPS', isNew: true },
-  { id: 'pid', label: 'PID Tuning' },
-  { id: 'receiver', label: 'Receiver' },
-  { id: 'modes', label: 'Modes' },
-  { id: 'adjustments', label: 'Adjustments', isNew: true },
-  { id: 'motors', label: 'Motors' },
-  { id: 'osd', label: 'OSD' },
-  { id: 'vtx', label: 'Video Transmitter', isNew: true },
-  { id: 'ledstrip', label: 'LED Strip', isNew: true },
-  { id: 'sensors', label: 'Sensors', isNew: true },
-  { id: 'blackbox', label: 'Blackbox' },
-  { id: 'cli', label: 'CLI' },
-  'sep',
-  { id: 'logs', label: 'Logs', isNew: true },
-  { id: 'esc', label: 'ESC', isNew: true },
-  { id: 'radio', label: 'Radio', isNew: true },
-  { id: 'backups', label: 'Backups', isNew: true },
-  { id: 'journal', label: 'Journal', isNew: true },
-  { id: 'build', label: 'Build & Parts', isNew: true },
-  { id: 'build3d', label: '3D Build', isNew: true },
-  { id: 'presets', label: 'Presets', isNew: true },
+type TabDef = { id: string; label: string; phase?: string };
+/** Sidebar menu: Home on its own, then framed groups, each with its own colour. */
+const MENU: Array<{ id: string; label: string; color: string; tabs: TabDef[] }> = [
+  { id: 'fc', label: 'Flight controller', color: '#ffb81c', tabs: [
+    { id: 'setup', label: 'Setup' }, { id: 'firmware', label: 'Firmware Flasher' }, { id: 'ports', label: 'Ports' }, { id: 'configuration', label: 'Configuration' }, { id: 'power', label: 'Power & Battery' },
+    { id: 'failsafe', label: 'Failsafe' }, { id: 'receiver', label: 'Receiver' }, { id: 'modes', label: 'Modes' }, { id: 'adjustments', label: 'Adjustments' },
+    { id: 'motors', label: 'Motors' }, { id: 'osd', label: 'OSD' }, { id: 'vtx', label: 'Video Transmitter' }, { id: 'ledstrip', label: 'LED Strip' },
+    { id: 'gps', label: 'GPS' }, { id: 'sensors', label: 'Sensors' }, { id: 'blackbox', label: 'Blackbox' }, { id: 'cli', label: 'CLI' },
+  ] },
+  { id: 'tune', label: 'Tuning & logs', color: '#58a6ff', tabs: [{ id: 'pid', label: 'PID Tuning' }, { id: 'presets', label: 'Presets' }, { id: 'logs', label: 'Logs' }] },
+  { id: 'hw', label: 'ESC & radio', color: '#3fb950', tabs: [{ id: 'esc', label: 'ESC' }, { id: 'radio', label: 'Radio' }] },
+  { id: 'lib', label: 'Library', color: '#c084fc', tabs: [{ id: 'build', label: 'Build & Parts' }, { id: 'build3d', label: '3D Build' }, { id: 'backups', label: 'Backups' }, { id: 'journal', label: 'Journal' }] },
 ];
+const TABS: Array<TabDef | 'sep'> = [{ id: 'home', label: 'Home' }, ...MENU.flatMap((g) => g.tabs)];
+
+/** Simple line icons (24x24 paths) for the menu. */
+const ICONS: Record<string, string> = {
+  home: 'M3 11l9-7 9 7v9H3z', setup: 'M7 5h10v14H7zM10 1v4M14 1v4M10 19v4M14 19v4', ports: 'M4 8h16v8H4zM8 8v8M12 8v8M16 8v8',
+  configuration: 'M4 7h16M4 12h16M4 17h10', power: 'M3 8h15v8H3zM21 11v2', failsafe: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z',
+  receiver: 'M5 12a7 7 0 0114 0M8 12a4 4 0 018 0M12 12v8', modes: 'M4 9h16v6H4zM15 12h.01', adjustments: 'M5 4v16M12 4v16M19 4v16M3 9h4M10 15h4M17 7h4',
+  motors: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 12l4-3', osd: 'M3 5h18v12H3zM7 21h10M7 9h4M7 13h7', vtx: 'M12 13v8M8 21h8M8 9a4 4 0 018 0M5 7a7 7 0 0114 0',
+  ledstrip: 'M4 12h16M6 9v6M10 9v6M14 9v6M18 9v6', gps: 'M12 21s7-6 7-11a7 7 0 10-14 0c0 5 7 11 7 11zM12 8v4', sensors: 'M3 12h4l3-7 4 14 3-7h4',
+  blackbox: 'M4 6h16v12H4zM4 10h16M8 14h3', cli: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5', pid: 'M4 6h10M4 12h6M4 18h12M17 4v4M13 10v4M19 16v4',
+  presets: 'M6 3h12v18H6zM9 7h6M9 11h6M9 15h4', logs: 'M3 17l5-6 4 4 8-9', esc: 'M13 3L5 14h6l-1 7 8-11h-6z', radio: 'M5 9h14v11H5zM9 9V3M9 14h.01M15 14h.01',
+  firmware: 'M12 3v12M7 10l5 5 5-5M4 20h16', build: 'M4 4h16v16H4zM4 9h16M9 9v11', build3d: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5',
+  backups: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2', journal: 'M6 3h11a1 1 0 011 1v16a1 1 0 01-1 1H6zM9 7h6M9 11h6',
+};
+const icon = (id: string) => `<svg class="mi" viewBox="0 0 24 24"><path d="${ICONS[id] ?? 'M5 12h14'}"/></svg>`;
+const chevron = '<svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
+
+/** Small per-PC preferences (menu groups left closed, theme). Never needed for anything to work. */
+function pref<T>(key: string, fallback: T): T {
+  try {
+    const v = localStorage.getItem(`omni.${key}`);
+    return v === null ? fallback : (JSON.parse(v) as T);
+  } catch {
+    return fallback;
+  }
+}
+function setPref(key: string, v: unknown) {
+  try {
+    localStorage.setItem(`omni.${key}`, JSON.stringify(v));
+  } catch {
+    /* fine: only a convenience */
+  }
+}
+const THEMES = [['dark', 'Dark'], ['light', 'Light'], ['contrast', 'High contrast']] as const;
+function applyTheme(t: string = pref('theme', 'dark')) {
+  document.body.dataset.theme = THEMES.some(([id]) => id === t) ? t : 'dark';
+}
 
 let state: AppState = { mode: 'disconnected', unsaved: false, version: '' };
 /** The My quad profile: personal locks and labels. Empty for a new user, so nothing is locked. */
@@ -237,21 +256,28 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 function renderTabs() {
   const nav = $('tabs');
-  nav.innerHTML = '';
-  for (const t of TABS) {
-    if (t === 'sep') {
-      nav.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
-      continue;
-    }
-    const b = document.createElement('button');
-    b.textContent = t.label;
-    b.className = (t.id === activeTab ? 'active ' : '') + (t.isNew ? 'new' : '');
-    b.onclick = () => {
-      activeTab = t.id;
-      render();
-    };
-    nav.appendChild(b);
-  }
+  const closed = new Set(pref<string[]>('menuClosed', []));
+  const item = (t: TabDef) => `<button class="mitem${t.id === activeTab ? ' active' : ''}" data-tab="${t.id}"><span class="mic">${icon(t.id)}</span><span class="ml">${esc(t.label)}</span>${chevron}</button>`;
+  nav.innerHTML =
+    `<div class="mhome">${item({ id: 'home', label: 'Home' })}</div>` +
+    MENU.map((g) => {
+      const hasActive = g.tabs.some((t) => t.id === activeTab);
+      const open = hasActive || !closed.has(g.id);
+      return `<div class="mgroup${open ? ' open' : ''}" style="--g:${g.color}"><button class="mhead" data-group="${g.id}" ${hasActive ? 'title="Holds the tab you are on"' : ''}>${chevron}<span class="gdot"></span><span class="gl">${esc(g.label)}</span><span class="cnt">${g.tabs.length}</span></button>
+        <div class="mitems">${g.tabs.map(item).join('')}</div></div>`;
+    }).join('');
+  nav.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => (b.onclick = () => {
+    activeTab = b.dataset.tab!;
+    render();
+  }));
+  nav.querySelectorAll<HTMLElement>('[data-group]').forEach((b) => (b.onclick = () => {
+    const id = b.dataset.group!;
+    const now = new Set(pref<string[]>('menuClosed', []));
+    if (now.has(id)) now.delete(id);
+    else now.add(id);
+    setPref('menuClosed', [...now]);
+    renderTabs();
+  }));
 }
 
 /** Active PID profile: the newest reading from PID Tuning or Configuration, else the one seen at connect. */
@@ -876,6 +902,7 @@ function render() {
         wire3d();
         wireParts();
         wireMyQuad();
+        wireLook();
         wirePresets();
         wireFirmware();
         wireExtraTabs();
@@ -2160,6 +2187,7 @@ async function homeTab(): Promise<string> {
       <tr><td>Last backup</td><td>${h.lastBackup ? `${when(h.lastBackup.at)} (${h.backupCount} saved)` : 'none yet'}</td></tr>
       <tr><td>Blackbox logs</td><td>${h.logCount}</td></tr></table></div>
     <div class="card"><h3>Worth a look</h3>${att}</div>
+    ${lookCard()}
     ${claudeHomeCard()}
     ${await myQuadCard()}
     <div class="card"><h3>Recent activity</h3>${recent}<p><button data-go="journal">Open Journal</button></p></div>`;
@@ -3489,7 +3517,21 @@ async function onModeChange() {
   }
 }
 
+function lookCard(): string {
+  const cur = document.body.dataset.theme ?? 'dark';
+  return `<div class="card"><h3>Look</h3><div class="theme-pick">${THEMES.map(([id, l]) => `<button class="${id === cur ? 'on' : ''}" data-theme-pick="${id}">${l}</button>`).join('')}</div>
+    <p class="muted small-text">Only changes how the app looks on this PC.</p></div>`;
+}
+function wireLook() {
+  document.querySelectorAll<HTMLElement>('[data-theme-pick]').forEach((b) => (b.onclick = () => {
+    setPref('theme', b.dataset.themePick);
+    applyTheme(b.dataset.themePick);
+    document.querySelectorAll<HTMLElement>('[data-theme-pick]').forEach((x) => x.classList.toggle('on', x === b));
+  }));
+}
+
 async function init() {
+  applyTheme();
   myQuad = (await window.omni.profileGet().catch(() => undefined))?.profile;
   window.omni.onCatalogUpdated(() => {
     pa.status = undefined;
