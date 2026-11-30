@@ -189,3 +189,34 @@ describe('settings tabs, ports and modes', () => {
     expect(fc.aux['2']).toBe('aux 2 32 2 1900 2100 0 0');
   });
 });
+
+describe('firmware flashing steps', () => {
+  it('backs up, then reboots into the bootloader', async () => {
+    const { mgr, fc, backups } = setup();
+    await mgr.connect('betaflight');
+    const r = await mgr.rebootToBootloader();
+    expect(r.backupPath).toMatch(/_before-flash\.txt$/);
+    expect(Object.keys(backups).some((n) => n.endsWith('_before-flash.txt'))).toBe(true);
+    expect(fc.received).toContain('bl');
+    expect(mgr.mode).toBe('disconnected');
+  });
+
+  it('refuses with unsaved changes', async () => {
+    const { mgr, fc } = setup();
+    await mgr.connect('betaflight');
+    await mgr.runCommand('set p_roll = 50');
+    await expect(mgr.rebootToBootloader()).rejects.toThrow(/not saved/);
+    expect(fc.received).not.toContain('bl');
+  });
+
+  it('restores a backup without saving, skipping wipe and identity lines', async () => {
+    const { mgr, fc } = setup();
+    await mgr.connect('betaflight');
+    const r = await mgr.restoreBackup('# comment\nboard_name SPEEDYBEEF405V4\ndefaults nosave\nset motor_output_limit = 92\nset p_roll = 61\nsave\n');
+    expect(r.applied).toBe(2);
+    expect(r.skipped).toEqual(['board_name SPEEDYBEEF405V4', 'defaults nosave', 'save']);
+    expect(fc.settings.p_roll.value).toBe('61');
+    expect(fc.received).not.toContain('save');
+    expect(mgr.unsaved).toBe(true);
+  });
+});

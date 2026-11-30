@@ -12,6 +12,9 @@ import { DiffEntry, parseDiff } from './diff';
 import { SettingMeta, checkEdit, parseFeatures, parseGet, settingValues } from './tabs';
 import { parseAux } from './portsmodes';
 
+/** Lines in a backup that restore never sends: they wipe, flash, reboot, or set the board identity. */
+const RESTORE_SKIP = new Set(['save', 'exit', 'defaults', 'bl', 'dfu', 'msc', 'flash_erase', 'flash_write', 'reboot', 'board_name', 'manufacturer_id', 'mcu_id', 'signature', 'serialpassthrough', 'escprog', 'dshotprog']);
+
 /** How long to wait for the battery reading to settle after a reboot: up to SETTLE_TRIES x SETTLE_STEP_MS. */
 const SETTLE_TRIES = 12;
 const SETTLE_STEP_MS = 500;
@@ -65,6 +68,8 @@ export class ConnectionManager {
   private boxIds?: number[];
   /** How many ESCs passthrough found (ESC mode only). */
   escCount = 0;
+  /** `version` output from the last Betaflight connect (board, firmware, build options). */
+  versionText?: string;
 
   constructor(private deps: ConnectionDeps) {}
 
@@ -273,6 +278,58 @@ export class ConnectionManager {
     return { applied, errors: [] };
   }
 
+  /**
+   * Firmware flashing, step 1: save a fresh diff-all backup, then send `bl` so the FC restarts
+   * into its USB bootloader (DFU). Only from the Firmware tab, never from the CLI box.
+   */
+  async rebootToBootloader(): Promise<{ backupPath: string; backup: string }> {
+    if (this.live) await this.stopLive();
+    if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first, so your settings can be backed up.');
+    if (this.unsaved) throw new UnsavedChangesError('You have changes that are not saved. Save them or undo them first, so the backup matches your quad.');
+    const diff = await this.cli.run('diff all', 10000);
+    if (!/^(set|feature|profile|batch)\b/m.test(diff)) throw new Error("The backup came back empty, so flashing was stopped.");
+    const d = this.deps.now();
+    const name = backupFileName(d).replace(/\.txt$/, '_before-flash.txt');
+    const backupPath = await this.deps.saveBackup(name, backupHeader(d, `Before flashing firmware. ${this.identity?.summary ?? ''}`) + diff + '\n');
+    await this.cli.run('bl', 800).catch(() => undefined); // the FC drops off USB at once, no prompt comes back
+    this.unsaved = false;
+    await this.closeTransport();
+    this.mode = 'disconnected';
+    return { backupPath, backup: diff };
+  }
+
+  /**
+   * Firmware flashing, last step: put the settings from a backup back, line by line, without saving.
+   * These are the quad's own earlier values, so locked settings are allowed through here (unchanged);
+   * commands that wipe, flash or reboot are skipped. Kyle saves afterwards with the usual confirm.
+   */
+  async restoreBackup(diffText: string): Promise<{ applied: number; skipped: string[]; errors: string[] }> {
+    if (this.live) await this.stopLive();
+    if (this.mode !== 'betaflight' || !this.cli) throw new Error('Not connected in Betaflight mode');
+    if (this.identity?.readOnly) throw new Error('This firmware version is not supported, so the app is read-only. Settings were not restored.');
+    const skipped: string[] = [];
+    const errors: string[] = [];
+    let applied = 0;
+    for (const raw of diffText.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) continue;
+      const cmd = line.split(/\s+/)[0].toLowerCase();
+      if (RESTORE_SKIP.has(cmd)) {
+        skipped.push(line);
+        continue;
+      }
+      const out = await this.cli.run(line, 3000).catch((e) => `###ERROR ${(e as Error).message}`);
+      if (/(###ERROR|Invalid|not found|out of range|Parse error)/i.test(out)) errors.push(`${line}: ${out.trim().split('\n')[0]}`);
+      else applied++;
+    }
+    this.unsaved = true;
+    this.configCache = undefined;
+    this.metaCache = {};
+    const prof = diffText.match(/^profile\s+(\d+)\s*$/m);
+    if (prof && this.identity) this.identity.profile = Number(prof[1]);
+    return { applied, skipped, errors };
+  }
+
   async disconnect(): Promise<void> {
     if (this.mode === 'betaflight' && this.cli?.inCli) {
       await this.cli.exit().catch(() => undefined);
@@ -331,6 +388,7 @@ export class ConnectionManager {
       return { ok: false, reason: 'no-answer', message: "The FC didn't answer. Unplug USB and plug it back in, then connect again." };
     }
     const version = await this.cli.run('version');
+    this.versionText = version;
     // Right after a reboot the FC reports the battery as INIT (0S, voltage still climbing) for a second or two.
     let status = await this.cli.run('status');
     for (let i = 0; i < SETTLE_TRIES && statusStillSettling(status); i++) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRequest, defaultOptionChoices, parseHex, parseVersionOptions, safeFirmwareUrl, usableReleases } from '../src/core/firmware';
+import { buildRequest, defaultOptionChoices, normalizeOptions, parseHex, parseVersionOptions, safeFirmwareUrl, usableReleases } from '../src/core/firmware';
 import { DfuDevice, DfuFlasher, REQ, STATE, chipInfo, pagesToErase, parseDescriptor } from '../src/core/dfu';
 
 function hexLine(type: number, addr: number, data: number[]): string {
@@ -90,7 +90,10 @@ describe('firmware files', () => {
 
   it('picks starting build options', () => {
     const g = { radioProtocols: [{ name: 'CRSF', value: 'SERIALRX_CRSF' }, { name: 'SBUS', value: 'SERIALRX_SBUS' }], osdProtocols: [{ name: 'HD', value: 'OSD_HD' }, { name: 'SD', value: 'OSD_SD' }], motorProtocols: [{ name: 'DSHOT', value: 'DSHOT' }] };
-    expect(defaultOptionChoices(g, undefined)).toEqual(['SERIALRX_CRSF', 'OSD_SD', 'DSHOT']);
+    expect(defaultOptionChoices({ ...g, telemetryProtocols: [{ name: 'CRSF', value: 'TELEMETRY_CRSF' }] }, undefined)).toEqual(['SERIALRX_CRSF', 'OSD_SD', 'DSHOT']);
+    const n = normalizeOptions({ generalOptions: [{ name: 'a', value: 'USE_OSD_SD', group: 'OSD', groupedName: 'Analog' }, { name: 'LED', value: 'USE_LED_STRIP' }] });
+    expect(n.osdProtocols).toEqual([{ name: 'Analog', value: 'USE_OSD_SD', group: 'OSD', groupedName: 'Analog' }]);
+    expect(n.generalOptions!.map((o) => o.value)).toEqual(['USE_LED_STRIP']);
     expect(defaultOptionChoices(g, ['SERIALRX_SBUS', 'OSD_HD'])).toEqual(['SERIALRX_SBUS', 'OSD_HD']);
     expect(parseVersionOptions('# Betaflight / STM32F405\n# options: CLOUD_BUILD SERIALRX_CRSF OSD_SD')).toEqual(['CLOUD_BUILD', 'SERIALRX_CRSF', 'OSD_SD']);
     expect(parseVersionOptions('# Betaflight / STM32F405')).toBeUndefined();

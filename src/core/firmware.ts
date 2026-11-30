@@ -87,6 +87,8 @@ export interface BuildOption {
   name: string;
   value: string;
   default?: boolean;
+  group?: string;
+  groupedName?: string;
 }
 
 /** /api/options/<release> groups shown in the flasher. */
@@ -106,6 +108,21 @@ export const OPTION_GROUPS: Array<[keyof BuildOptionGroups, string, boolean]> = 
   ['motorProtocols', 'Motor protocol', true],
   ['generalOptions', 'Other options', false],
 ];
+
+/** Like Configurator: OSD choices are the generalOptions in group "OSD"; the rest stay general. */
+export function normalizeOptions(raw: BuildOptionGroups): BuildOptionGroups {
+  const general = raw.generalOptions ?? [];
+  return {
+    radioProtocols: raw.radioProtocols ?? [],
+    telemetryProtocols: raw.telemetryProtocols ?? [],
+    motorProtocols: raw.motorProtocols ?? [],
+    osdProtocols: general.filter((o) => o.group === 'OSD').map((o) => ({ ...o, name: o.groupedName ?? o.name })),
+    generalOptions: general.filter((o) => !o.group),
+  };
+}
+
+/** Radio protocols that already carry their own telemetry (Configurator disables the telemetry box for these). */
+export const TELEMETRY_BUILT_IN = ['USE_SERIALRX_CRSF', 'USE_SERIALRX_FPORT', 'USE_SERIALRX_GHST', 'USE_SERIALRX_JETIEXBUS'];
 
 export const ALLOWED_RELEASE = /^4\.5\.\d+$/;
 
@@ -131,8 +148,8 @@ export function defaultOptionChoices(groups: BuildOptionGroups, fcOptions: strin
     const opts = groups[key] ?? [];
     let picked = fcOptions?.length ? opts.filter((o) => fcOptions.includes(o.value)) : [];
     if (!picked.length && !fcOptions?.length) {
-      const want = key === 'radioProtocols' ? /CRSF/ : key === 'telemetryProtocols' ? /CRSF/ : key === 'osdProtocols' ? /OSD_SD/ : key === 'motorProtocols' ? /DSHOT/ : undefined;
-      picked = want ? opts.filter((o) => want.test(o.value)) : opts.filter((o) => o.default);
+      const want = key === 'radioProtocols' ? /CRSF/ : key === 'telemetryProtocols' ? undefined : key === 'osdProtocols' ? /OSD_SD/ : key === 'motorProtocols' ? /DSHOT/ : undefined;
+      picked = want ? opts.filter((o) => want.test(o.value)) : key === 'telemetryProtocols' ? [] : opts.filter((o) => o.default);
     }
     if (one) picked = picked.slice(0, 1);
     out.push(...picked.map((o) => o.value));
