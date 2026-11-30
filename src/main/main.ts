@@ -1,7 +1,7 @@
 import { parseBlackboxFile } from '../core/blackbox';
 import { suggestTune, wizardDefaults, WizardInput, feelNudge, FeelGoal, FEEL_GOALS } from '../core/wizard';
 import { analyzeLog, viewerData, LogReport } from '../core/analysis';
-import { EscInfo, MELODY_PRESETS, mismatchedSettings, planEscRestore, planEscWrite, rtttlToMelody } from '../core/esc';
+import { builtinSongPresets, ESC_CONFIGURATOR_MELODIES_URL, EscInfo, mismatchedSettings, parseMelodyList, SongPreset, planEscRestore, planEscWrite, rtttlToMelody } from '../core/esc';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -359,7 +359,30 @@ ipcMain.handle('esc:checkMelody', (_e, rtttl: string) => {
   const r = rtttlToMelody(String(rtttl ?? ''));
   return { ok: r.ok, used: r.used, noteCount: r.noteCount, errors: r.errors };
 });
-ipcMain.handle('esc:presets', () => MELODY_PRESETS);
+/** Ready-made songs: ESC Configurator's list (refreshed at most daily, cached for offline), then our own few. */
+let songCache: { at: number; list: SongPreset[]; note: string } | undefined;
+ipcMain.handle('esc:presets', async () => {
+  const own = builtinSongPresets();
+  if (songCache && Date.now() - songCache.at < 24 * 3600 * 1000) return { presets: [...songCache.list, ...own], note: songCache.note };
+  const file = path.join(app.getPath('documents'), 'OmniQuad Hub', 'esc-songs.json');
+  try {
+    const r = await fetch(ESC_CONFIGURATOR_MELODIES_URL, { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const text = await r.text();
+    const list = parseMelodyList(text);
+    await mkdir(path.dirname(file), { recursive: true }).catch(() => undefined);
+    await writeFile(file, text, 'utf8').catch(() => undefined);
+    songCache = { at: Date.now(), list, note: `ESC Configurator's song list (${list.length} songs), checked today.` };
+  } catch (e) {
+    try {
+      const list = parseMelodyList(await readFile(file, 'utf8'));
+      songCache = { at: Date.now(), list, note: `ESC Configurator's song list (${list.length} songs) from the copy saved last time; couldn't check online (${(e as Error).message}).` };
+    } catch {
+      return { presets: own, note: `Couldn't reach ESC Configurator's song list (${(e as Error).message}), so only the app's own songs are shown. Try again when online.` };
+    }
+  }
+  return { presets: [...songCache.list, ...own], note: songCache.note };
+});
 let lastEscs: EscInfo[] = [];
 type EscEdit = { index: number; settings: Record<string, number>; song?: string };
 const planAll = (edits: EscEdit[]) =>

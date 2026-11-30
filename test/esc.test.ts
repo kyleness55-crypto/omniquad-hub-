@@ -219,3 +219,28 @@ describe('flashing ESC firmware', () => {
     expect(fc.fourWayCmds).not.toContain(FOURWAY.DevicePageErase);
   });
 });
+
+describe('ESC Configurator song list', () => {
+  it('reads the list, flags songs that need fixing, and maps parts to ESCs', async () => {
+    const { parseMelodyList, trackForEsc, builtinSongPresets } = await import('../src/core/esc');
+    const list = parseMelodyList(
+      JSON.stringify([
+        { name: 'Bluejay Default', tracks: ['bluejay:b=570,o=4,d=32:4b,p,4e5,p,4b,p,4f#5,2p,4e5,2b5,8b5'] },
+        { name: 'Four parts', tracks: ['a:b=120,o=5,d=8:c', 'b:b=120,o=5,d=8:e', 'c:b=120,o=5,d=8:g', 'd:b=120,o=5,d=8:c6'] },
+        { name: 'Two parts', tracks: ['a:b=120,o=5,d=8:c', 'b:b=120,o=5,d=8:e'] },
+        { name: 'Broken', tracks: ['x:b=120,o=5,d=8:c6c'] },
+        { name: 'German h', tracks: ['h:b=120,o=5,d=16:h,c#,h4'] },
+        { nope: true },
+      ]),
+    );
+    expect(list).toHaveLength(5);
+    expect(list[0].problem).toBeUndefined();
+    expect(list.find((p) => p.name === 'German h')!.problem).toBeUndefined();
+    expect(list.find((p) => p.name === 'Broken')!.problem).toMatch(/isn't a note/);
+    expect([0, 1, 2, 3].map((i) => trackForEsc(list[1], i).split(':')[0])).toEqual(['a', 'b', 'c', 'd']);
+    expect([0, 1, 2, 3].map((i) => trackForEsc(list[2], i).split(':')[0])).toEqual(['a', 'b', 'a', 'b']);
+    expect(() => parseMelodyList('{}')).toThrow();
+    expect(() => parseMelodyList('[]')).toThrow();
+    expect(builtinSongPresets().every((p) => p.from === 'omniquad' && p.tracks.length === 1)).toBe(true);
+  });
+});

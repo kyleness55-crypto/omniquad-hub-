@@ -101,7 +101,7 @@ interface Window {
       planEsc(edits: EscEdit[]): Promise<{ changes: string[]; errors: string[] }>;
       writeEsc(edits: EscEdit[]): Promise<{ ok: boolean; errors: string[]; message?: string; backup?: string; escs?: EscInfoRow[]; mismatches?: string[] }>;
       checkMelody(rtttl: string): Promise<{ ok: boolean; used: number; noteCount: number; errors: string[] }>;
-      melodyPresets(): Promise<Array<{ name: string; rtttl: string }>>;
+      melodyPresets(): Promise<{ presets: Array<{ name: string; tracks: string[]; from: 'esc-configurator' | 'omniquad'; problem?: string }>; note: string }>;
       liveStart(): Promise<{ ok: boolean; message?: string; state: AppState }>;
       liveSample(parts?: string[]): Promise<LiveSampleT>;
       calibrateAcc(): Promise<boolean>;
@@ -497,7 +497,8 @@ function escPendingCount(): number {
 
 let escSongs: string[] = [];
 let songSame = true;
-let presets: Array<{ name: string; rtttl: string }> = [];
+let presets: Array<{ name: string; tracks: string[]; from: 'esc-configurator' | 'omniquad'; problem?: string }> = [];
+let presetNote = '';
 
 function songCard(infos: EscInfoRow[]): string {
   if (escSongs.length !== infos.length) escSongs = infos.map((e) => (e.melody?.rtttl && !/:\s*$/.test(e.melody.rtttl) ? e.melody.rtttl : ''));
@@ -515,10 +516,21 @@ function songCard(infos: EscInfoRow[]): string {
     .join('');
   return `<div class="card"><h3>Startup songs</h3>
     <p class="muted">What the ESCs play when you plug the battery in. Songs use RTTTL like ESC Configurator. ▶ Play uses your PC speaker only: the motors don't move.</p>
-    <div class="row"><label>Start from: <select id="song-preset"><option value="">Pick a ready-made song…</option>${presets.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('')}</select></label>
+    <div class="row"><label>Start from: <select id="song-preset"><option value="">${presets.length ? 'Pick a ready-made song…' : 'Loading songs…'}</option>${songOptions()}</select></label>
     <label><input type="checkbox" id="song-same" ${songSame ? 'checked' : ''}> Same song on all ESCs</label></div>
+    ${presetNote ? `<p class="muted small-text">${esc(presetNote)}</p>` : ''}
     ${rows}
     <p class="muted small-text">Song changes are sent with <b>Write settings</b> at the top, together with any other changes.</p></div>`;
+}
+
+function songOptions(): string {
+  const opt = (p: (typeof presets)[number], i: number) =>
+    `<option value="${i}">${esc(p.name)}${p.tracks.length > 1 ? ` (${p.tracks.length} parts, one per ESC)` : ''}${p.problem ? ' (needs fixing)' : ''}</option>`;
+  const group = (from: string, label: string) => {
+    const items = presets.map((p, i) => (p.from === from ? opt(p, i) : '')).join('');
+    return items ? `<optgroup label="${label}">${items}</optgroup>` : '';
+  };
+  return group('esc-configurator', 'Same list as ESC Configurator') + group('omniquad', 'OmniQuad Hub songs');
 }
 
 async function checkSongs() {
@@ -702,7 +714,8 @@ function wireEsc() {
   wireEscRestore();
   if (!presets.length && document.getElementById('song-preset')) {
     window.omni.melodyPresets().then((p) => {
-      presets = p;
+      presets = p.presets;
+      presetNote = p.note;
       if (activeTab === 'esc') render();
     }).catch(() => undefined);
   }
@@ -725,7 +738,9 @@ function wireEsc() {
   document.getElementById('song-preset')?.addEventListener('change', (ev) => {
     const p = presets[Number((ev.target as HTMLSelectElement).value)];
     if (!p) return;
-    escSongs = escSongs.map((_, i) => (songSame || i === 0 ? p.rtttl : escSongs[i]));
+    // Multi-part songs: part 1 on ESC 1 and so on, like ESC Configurator (repeats if there are fewer parts).
+    if (p.tracks.length > 1) songSame = false;
+    escSongs = escSongs.map((_, i) => (p.tracks.length > 1 ? p.tracks[i % p.tracks.length] : songSame || i === 0 ? p.tracks[0] : escSongs[i]));
     render();
   });
   document.getElementById('song-same')?.addEventListener('change', (ev) => {

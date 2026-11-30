@@ -10,6 +10,7 @@ Motor direction is locked by the app. Change it only if you really mean to, and 
 ## Startup songs
 Bluejay plays a tune when the battery goes in.
 - Edit per motor, or the same for all, using RTTTL text or the note editor. Choose from presets and **Preview** on the PC first.
+- **Start from** shows the same ready-made list as ESC Configurator. The app reads that list from ESC Configurator's public source (checked at most once a day, with a saved copy for offline use). It falls back to a few of the app's own songs if the list can't be reached. Songs in several parts put part 1 on ESC 1, part 2 on ESC 2 and so on. A song marked *needs fixing* has a typo in that list: pick it, then fix the line the checker points at.
 - Write like any other setting.
 
 ## Restore from a backup

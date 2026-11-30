@@ -326,7 +326,7 @@ export function rtttlToMelody(rtttl: string, length = 128): MelodyCheck {
   return { ok: errors.length === 0, bytes: out, used: Math.min(i, length) - 4, noteCount: notes.length, errors };
 }
 
-/** Starter songs (original, short enough to fit). */
+/** Starter songs (original, short enough to fit). Used when the ESC Configurator list can't be reached. */
 export const MELODY_PRESETS: Array<{ name: string; rtttl: string }> = [
   { name: 'Rising beeps', rtttl: 'Rise:b=160,o=5,d=8:c,e,g,4c6' },
   { name: 'Two-tone', rtttl: 'TwoTone:b=125,o=5,d=8:a,p,e6,p,a,p,4e6' },
@@ -334,6 +334,49 @@ export const MELODY_PRESETS: Array<{ name: string; rtttl: string }> = [
   { name: 'Quick chirp', rtttl: 'Chirp:b=225,o=6,d=16:c,e,g' },
   { name: 'Countdown', rtttl: 'Count:b=125,o=5,d=8:c,p,c,p,c,p,2g' },
 ];
+
+/** The same ready-made song list ESC Configurator shows, read from its public source (not bundled). */
+export const ESC_CONFIGURATOR_MELODIES_URL = 'https://raw.githubusercontent.com/stylesuxx/esc-configurator/master/src/melodies.json';
+
+export interface SongPreset {
+  name: string;
+  /** One RTTTL per ESC (ESC 1 gets the first). A single track goes on every ESC. */
+  tracks: string[];
+  from: 'esc-configurator' | 'omniquad';
+  /** Plain words when a track doesn't fit or can't be read; such a song can still be picked and edited. */
+  problem?: string;
+}
+
+/** Built-in songs in the same shape. */
+export function builtinSongPresets(): SongPreset[] {
+  return MELODY_PRESETS.map((p) => ({ name: p.name, tracks: [p.rtttl], from: 'omniquad' }));
+}
+
+/** Checks ESC Configurator's melodies.json and turns it into presets. Throws if the list looks wrong. */
+export function parseMelodyList(text: string): SongPreset[] {
+  const raw = JSON.parse(text);
+  if (!Array.isArray(raw)) throw new Error('song list is not a list');
+  const out: SongPreset[] = [];
+  for (const m of raw) {
+    if (!m || typeof m.name !== 'string' || !Array.isArray(m.tracks)) continue;
+    const tracks = m.tracks.filter((t: unknown): t is string => typeof t === 'string' && t.length < 4000).slice(0, 8);
+    if (!tracks.length) continue;
+    const bad = tracks.map((t: string, i: number) => ({ i, r: rtttlToMelody(t) })).find((x: { r: MelodyCheck }) => !x.r.ok);
+    out.push({
+      name: m.name.slice(0, 120),
+      tracks,
+      from: 'esc-configurator',
+      problem: bad ? `${tracks.length > 1 ? `Track ${bad.i + 1}: ` : ''}${bad.r.errors[0]}` : undefined,
+    });
+  }
+  if (out.length < 5) throw new Error('song list is almost empty');
+  return out;
+}
+
+/** Which track each ESC gets (ESC Configurator order: track 1 on ESC 1, and so on; repeats if fewer tracks). */
+export function trackForEsc(p: SongPreset, escIndex: number): string {
+  return p.tracks[escIndex % p.tracks.length];
+}
 
 // ---------------- Planning a write ----------------
 
