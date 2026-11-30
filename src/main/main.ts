@@ -6,7 +6,8 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ConnectionManager, Mode } from '../core/connection';
+import { ConnectionManager, ConnectionDeps, Mode } from '../core/connection';
+import { PracticeFc, PracticeSnapshot } from '../core/practice';
 import { noteForCommand } from '../core/journal';
 import { attentionItems } from '../core/library';
 import { buildTotals, checkFit } from '../core/parts';
@@ -20,9 +21,14 @@ import { Store } from './store';
 
 const store = new Store(path.join(app.getPath('documents'), 'OmniQuad Hub'), path.join(app.getAppPath(), 'data', 'parts.json'));
 const backupsDir = () => store.backupsDir;
-const journal = (kind: Parameters<Store['addJournal']>[0]['kind'], text: string, file?: string) => store.addJournal({ kind, text, file }).catch(() => undefined);
+// In practice mode nothing about the pretend quad goes into the journal (log analysis still does).
+const journal = async (kind: Parameters<Store['addJournal']>[0]['kind'], text: string, file?: string) => {
+  if (practice && kind !== 'log') return;
+  await store.addJournal({ kind, text, file }).catch(() => undefined);
+};
 
-const conn = new ConnectionManager({
+const realConn = new ConnectionManager({
+  onSnapshot: (part) => store.mergeSnapshot(part as Partial<PracticeSnapshot>),
   listPorts,
   openPort,
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -34,6 +40,50 @@ const conn = new ConnectionManager({
     return file;
   },
   profileSettings: PROFILE_SETTINGS,
+});
+
+/** Practice mode: a pretend FC from the snapshot. `conn` points at it while practising. */
+let practice: { fc: PracticeFc; source: string; complete: boolean } | undefined;
+let conn: ConnectionManager = realConn;
+
+function practiceConn(fc: PracticeFc): ConnectionManager {
+  const deps: ConnectionDeps = {
+    listPorts: async () => fc.listPorts(),
+    openPort: async () => fc.transport(),
+    sleep: async (ms) => {
+      fc.tick();
+      await new Promise((r) => setTimeout(r, Math.min(ms, 30)));
+    },
+    now: () => new Date(),
+    saveBackup: async () => '',
+    profileSettings: PROFILE_SETTINGS,
+    rebootTimeoutMs: 2000,
+  };
+  return new ConnectionManager(deps);
+}
+
+ipcMain.handle('practice:start', async () => {
+  if (!practice && realConn.mode !== 'disconnected') return { ok: false, message: 'Disconnect your quad first. Practice mode never talks to the real quad.' };
+  let snap = await store.practiceSnapshot();
+  if (!snap) {
+    const b = await store.latestBackup().catch(() => undefined);
+    snap = b ? { diff: b.text, at: b.at, version: b.text.match(/^# Betaflight.*$/m)?.[0] } : {};
+  }
+  const fc = new PracticeFc(snap);
+  practice = { fc, source: fc.source, complete: fc.complete };
+  conn = practiceConn(fc);
+  const result = await conn.connect('betaflight');
+  return { ok: true, result, state: state() };
+});
+ipcMain.handle('practice:stop', async () => {
+  if (practice) await conn.disconnect().catch(() => undefined);
+  practice = undefined;
+  conn = realConn;
+  return state();
+});
+ipcMain.handle('practice:switches', (_e, aux: number[]) => {
+  if (practice) practice.fc.auxValue = aux.slice(0, 4).map((v) => Math.max(900, Math.min(2100, Number(v) || 1000)));
+  return practice?.fc.auxValue;
 });
 
 let win: BrowserWindow | undefined;
@@ -57,7 +107,7 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 
-const state = () => ({ mode: conn.mode, port: conn.port, unsaved: conn.unsaved, identity: conn.identity, version: app.getVersion() });
+const state = () => ({ mode: conn.mode, port: practice ? 'Practice' : conn.port, unsaved: conn.unsaved, identity: conn.identity, version: app.getVersion(), practice: practice ? { source: practice.source, complete: practice.complete, switches: practice.fc.auxValue } : undefined });
 
 ipcMain.handle('conn:state', () => state());
 type AnyResult = Awaited<ReturnType<ConnectionManager['connect']>>;
@@ -94,6 +144,11 @@ ipcMain.handle('conn:run', async (_e, line: string, confirmed: boolean) => {
   if (r.policy.verdict !== 'deny' && r.output !== undefined) {
     const note = noteForCommand(line, profile);
     if (note) await journal(/^save\b/.test(line.trim()) ? 'save' : 'change', note);
+  }
+  // The practice quad "reboots" instantly after save/exit: reconnect so practice carries on.
+  if (practice && conn.mode === 'disconnected') {
+    await conn.connect('betaflight');
+    return { ...r, output: r.output || 'Saved inside practice. The pretend quad rebooted and is connected again.', state: state() };
   }
   return { ...r, state: state() };
 });
@@ -217,7 +272,7 @@ ipcMain.handle('esc:write', async (_e, edits: EscEdit[]) => {
   const todo = plans.filter((p) => p.changes.length);
   if (!todo.length) return { ok: true, errors: [], results: [], message: 'Nothing to change.' };
   // Backup of every ESC as read, before touching anything.
-  const backup = await store.saveEscBackup(new Date(), lastEscs.map((x) => ({ index: x.index, raw: x.raw, firmware: x.firmware, version: x.version, layout: x.layout })));
+  const backup = practice ? 'practice' : await store.saveEscBackup(new Date(), lastEscs.map((x) => ({ index: x.index, raw: x.raw, firmware: x.firmware, version: x.version, layout: x.layout })));
   const results = await conn.writeEscs(todo);
   for (const r of results) {
     if (r.info) lastEscs = lastEscs.map((x) => (x.index === r.index ? r.info! : x));
@@ -229,6 +284,7 @@ ipcMain.handle('esc:write', async (_e, edits: EscEdit[]) => {
 ipcMain.handle('esc:read', async () => {
   const escs = await conn.readEscs();
   lastEscs = escs.flatMap((e) => (e.info ? [e.info] : []));
+  if (!practice && lastEscs.length) store.mergeSnapshot({ escRaw: lastEscs.map((x) => x.raw) });
   const infos = escs.flatMap((e) => (e.info ? [e.info] : []));
   const fw = infos[0] ? `${infos[0].firmware} ${infos[0].version ?? ''}`.trim() : 'unknown firmware';
   await journal('esc', `Read ${infos.length} of ${escs.length} ESCs (${fw})`);

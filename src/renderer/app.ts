@@ -10,7 +10,7 @@ interface Identity {
   readOnly: boolean;
   summary: string;
 }
-interface AppState { mode: 'betaflight' | 'esc' | 'disconnected'; port?: string; unsaved: boolean; identity?: Identity; version: string }
+interface AppState { mode: 'betaflight' | 'esc' | 'disconnected'; port?: string; unsaved: boolean; identity?: Identity; version: string; practice?: { source: string; complete: boolean; switches: number[] } }
 interface Policy { verdict: 'allow' | 'confirm' | 'deny'; reason?: string }
 type ConnectResult = { ok: boolean; mode?: string; reason?: string; message?: string; escCount?: number; battery?: { cellCount: number; voltage: number }; backupPath?: string; identity?: Identity };
 
@@ -45,6 +45,9 @@ interface Window {
       connect(mode: string): Promise<{ result: ConnectResult; state: AppState }>;
       switchMode(mode: string, discardUnsaved?: boolean): Promise<{ result: ConnectResult; state: AppState }>;
       disconnect(): Promise<AppState>;
+      practiceStart(): Promise<{ ok: boolean; message?: string; result?: ConnectResult; state?: AppState }>;
+      practiceStop(): Promise<AppState>;
+      practiceSwitches(aux: number[]): Promise<number[]>;
       run(line: string, confirmed?: boolean): Promise<{ policy: Policy; output?: string; state: AppState }>;
       openBackups(): Promise<string>;
       tuneLayout(): Promise<TuneLayout>;
@@ -154,7 +157,36 @@ function renderTopbar() {
   st.textContent = on ? `${state.mode === 'esc' ? 'ESC mode' : 'Betaflight'} on ${state.port ?? ''}` : 'Disconnected';
   st.className = 'status' + (on ? ' on' : '');
   const sel = $<HTMLSelectElement>('mode');
-  if (on) sel.value = state.mode;
+  if (on && !state.practice) sel.value = state.mode;
+  if (state.practice) {
+    st.textContent = `Practice: ${state.mode === 'esc' ? 'ESC mode' : 'Betaflight'}`;
+    st.className = 'status practice';
+    btn.textContent = busy ? 'Working…' : 'Stop practice';
+  }
+  renderPracticeBanner();
+}
+
+const SW_POS: Array<[number, string]> = [[1000, 'low'], [1500, 'mid'], [2000, 'high']];
+function renderPracticeBanner() {
+  const b = $('practice-banner');
+  const p = state.practice;
+  b.hidden = !p;
+  if (!p) return;
+  const sw = p.switches
+    .map((v, i) => `<span class="sw">AUX${i + 1} ${SW_POS.map(([val, l]) => `<button class="small${Math.abs(v - val) < 250 ? ' primary' : ''}" data-sw="${i}" data-val="${val}">${l}</button>`).join('')}</span>`)
+    .join('');
+  b.innerHTML = `<div><b>PRACTICE MODE.</b> A pretend quad made from ${esc(p.source)}. Nothing here reaches your real quad; "Save" only saves inside practice.
+    ${p.complete ? '' : '<br><span class="small-text">Some settings are Betaflight defaults or placeholders, because only a backup was available. Connect your real quad once and open the Configuration and PID Tuning tabs, and practice will copy every setting.</span>'}</div>
+    <div class="row small-text">Pretend switches: ${sw}</div>`;
+  b.querySelectorAll<HTMLButtonElement>('[data-sw]').forEach((x) =>
+    x.addEventListener('click', async () => {
+      const cur = [...(state.practice?.switches ?? [1000, 1000, 1000, 1000])];
+      cur[Number(x.dataset.sw)] = Number(x.dataset.val);
+      const now = await window.omni.practiceSwitches(cur);
+      if (state.practice) state.practice.switches = now;
+      renderPracticeBanner();
+    }),
+  );
 }
 
 function problemsHtml(problems: Problem[]): string {
@@ -186,7 +218,7 @@ function setupTab(): string {
       <tr><td>Access</td><td>${id.readOnly ? 'Read only' : 'Read and write (with your confirm for save)'}</td></tr>
     </table></div>
     <div class="card"><h3>Backup</h3>
-      <p>${lastResult?.backupPath ? `Saved your <code>diff all</code> to ${esc(lastResult.backupPath)}` : 'A backup is saved every time you connect.'}</p>
+      <p>${lastResult?.backupPath ? `Saved your <code>diff all</code> to ${esc(lastResult.backupPath)}` : state.practice ? 'Practice mode never writes backups. Your real backups are untouched.' : 'A backup is saved every time you connect.'}</p>
       <button id="open-backups">Open backups folder</button></div>`;
 }
 
@@ -546,7 +578,14 @@ function render() {
   const send = document.getElementById('cli-send');
   const input = document.getElementById('cli-line') as HTMLInputElement | null;
   if (send && input) {
-    const go = () => runCli(input.value);
+    input.value = cliDraft;
+    input.addEventListener('input', () => (cliDraft = input.value));
+    const go = () => {
+      const line = input.value;
+      input.value = '';
+      cliDraft = '';
+      queueCli(line);
+    };
     send.addEventListener('click', go);
     input.addEventListener('keydown', (e) => e.key === 'Enter' && go());
     input.focus();
@@ -1750,6 +1789,18 @@ function wireLibrary() {
   document.querySelectorAll<HTMLElement>('[data-link]').forEach((b) => b.addEventListener('click', () => window.omni.openLink(b.dataset.link!)));
 }
 
+/** Text being typed in the CLI box, kept across screen refreshes so nothing typed is lost. */
+let cliDraft = '';
+let cliQueue: Promise<void> = Promise.resolve();
+/** Commands run one at a time, in the order typed, even when typed quickly. */
+function queueCli(line: string) {
+  if (!line.trim()) return;
+  cliQueue = cliQueue.then(() => runCli(line)).catch((e) => {
+    cliLog.push(`<span class="deny">${esc(String((e as Error)?.message ?? e))}</span>`);
+    render();
+  });
+}
+
 async function runCli(line: string) {
   if (!line.trim()) return;
   cliLog.push(`<b># ${esc(line)}</b>`);
@@ -1771,10 +1822,22 @@ async function onConnectClick() {
   busy = true;
   render();
   try {
-    if (state.mode !== 'disconnected') {
+    if (state.practice) {
+      state = await window.omni.practiceStop();
+      lastResult = undefined;
+      $<HTMLSelectElement>('mode').value = 'betaflight';
+    } else if (state.mode !== 'disconnected') {
       if (state.unsaved && !confirm('You have unsaved changes. Disconnecting reboots the FC and throws them away. Continue?')) return;
       state = await window.omni.disconnect();
       lastResult = undefined;
+    } else if ($<HTMLSelectElement>('mode').value === 'practice') {
+      const r = await window.omni.practiceStart();
+      if (!r.ok) alert(r.message);
+      else {
+        lastResult = r.result;
+        state = r.state!;
+        activeTab = 'setup';
+      }
     } else {
       const mode = $<HTMLSelectElement>('mode').value;
       if (mode === 'esc' && !confirm('ESC mode: take the props off and make sure the battery is plugged in. Continue?')) return;
@@ -1791,6 +1854,11 @@ async function onConnectClick() {
 
 async function onModeChange() {
   const sel = $<HTMLSelectElement>('mode');
+  if (sel.value === 'practice' && state.mode !== 'disconnected') {
+    if (!state.practice) alert('Disconnect your quad first, then pick Practice and click Connect.');
+    sel.value = state.practice ? 'practice' : state.mode;
+    return;
+  }
   if (state.mode === 'disconnected' || sel.value === state.mode) return;
   const to = sel.value;
   if (to === 'esc' && !confirm('Switching to ESC mode reboots the FC. Props off and battery in. Continue?')) {

@@ -302,8 +302,8 @@ export function checkEdit(name: string, value: string, meta: SettingMeta | undef
 
 /** Parse `feature` output: "Enabled: A B C" and "Available: ..." (4.5 prints both lists). */
 export function parseFeatures(text: string): { enabled: string[]; available: string[] } {
-  const en = text.match(/Enabled:\s*(.*)/i);
-  const av = text.match(/Available:\s*(.*)/i);
+  const en = text.match(/Enabled:[ \t]*(.*)/i);
+  const av = text.match(/Available:[ \t]*(.*)/i);
   const split = (s?: string) => (s ? s.trim().split(/\s+/).filter(Boolean) : []);
   return { enabled: split(en?.[1]), available: split(av?.[1]) };
 }

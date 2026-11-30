@@ -32,6 +32,8 @@ export interface ConnectionDeps {
   saveBackup(fileName: string, contents: string): Promise<string>;
   /** Names of PID-profile settings (from the firmware settings table). */
   profileSettings: ReadonlySet<string>;
+  /** Called with pieces of the real FC's config as they are read, for practice mode. */
+  onSnapshot?(part: Record<string, unknown>): void;
   /** How long to wait for the FC to come back after a reboot. */
   rebootTimeoutMs?: number;
 }
@@ -135,6 +137,7 @@ export class ConnectionManager {
     const master = await this.cli.run('dump master', 15000);
     const profile = await this.cli.run('dump profile', 10000);
     const rates = await this.cli.run('dump rates', 10000);
+    this.snap({ dumpMaster: master, dumpProfile: profile, dumpRates: rates });
     return { values: valuesFromDumps(master, profile, rates), activeProfile: this.identity?.profile ?? -1 };
   }
 
@@ -168,7 +171,9 @@ export class ConnectionManager {
       const master = await this.cli.run('dump master', 15000);
       const profile = await this.cli.run('dump profile', 10000);
       const rates = await this.cli.run('dump rates', 10000);
-      const features = parseFeatures(await this.cli.run('feature'));
+      const featureText = await this.cli.run('feature');
+      const features = parseFeatures(featureText);
+      this.snap({ dumpMaster: master, dumpProfile: profile, dumpRates: rates, feature: featureText });
       const entries = [master, profile, rates].flatMap((d) => parseDiff(d).entries);
       this.configCache = { entries, features };
     }
@@ -182,7 +187,9 @@ export class ConnectionManager {
     if (this.mode !== 'betaflight' || !this.cli) throw new Error('Connect in Betaflight mode first.');
     for (const n of names) {
       if (this.metaCache[n]) continue;
-      Object.assign(this.metaCache, parseGet(await this.cli.run(`get ${n}`)));
+      const out = await this.cli.run(`get ${n}`);
+      Object.assign(this.metaCache, parseGet(out));
+      this.snap({ gets: { [n]: out } });
       if (!this.metaCache[n]) this.metaCache[n] = { locked: false, value: undefined };
     }
     return Object.fromEntries(names.map((n) => [n, this.metaCache[n]]));
@@ -243,6 +250,14 @@ export class ConnectionManager {
 
   // ---- internals ----
 
+  private snap(part: Record<string, unknown>) {
+    try {
+      this.deps.onSnapshot?.(part);
+    } catch {
+      // never let practice-mode bookkeeping break a real connection
+    }
+  }
+
   private async open(path?: string): Promise<{ ok: true } | Extract<ConnectResult, { ok: false }>> {
     let target = path;
     if (!target) {
@@ -298,6 +313,7 @@ export class ConnectionManager {
     try {
       const diff = await this.cli.run('diff all', 10000);
       const d = this.deps.now();
+      this.snap({ at: d.toISOString(), version, status, profile, diff });
       backupPath = await this.deps.saveBackup(backupFileName(d), backupHeader(d, identity.summary) + diff + '\n');
     } catch {
       identity.problems.push({ level: 'warn', message: "Couldn't save the automatic backup (diff all)." });

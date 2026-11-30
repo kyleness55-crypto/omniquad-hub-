@@ -1,0 +1,526 @@
+{
+ "TABLE_OFF_ON": [
+  "OFF",
+  "ON"
+ ],
+ "TABLE_UNIT": [
+  "IMPERIAL",
+  "METRIC",
+  "BRITISH"
+ ],
+ "TABLE_ALIGNMENT": [
+  "DEFAULT",
+  "CW0",
+  "CW90",
+  "CW180",
+  "CW270",
+  "CW0FLIP",
+  "CW90FLIP",
+  "CW180FLIP",
+  "CW270FLIP",
+  "CUSTOM"
+ ],
+ "TABLE_GPS_PROVIDER": [
+  "NMEA",
+  "UBLOX",
+  "MSP"
+ ],
+ "TABLE_GPS_SBAS_MODE": [
+  "AUTO",
+  "EGNOS",
+  "WAAS",
+  "MSAS",
+  "GAGAN",
+  "NONE"
+ ],
+ "TABLE_GPS_UBLOX_MODELS": [
+  "PORTABLE",
+  "STATIONARY",
+  "PEDESTRIAN",
+  "AUTOMOTIVE",
+  "AT_SEA",
+  "AIRBORNE_1G",
+  "AIRBORNE_2G",
+  "AIRBORNE_4G"
+ ],
+ "TABLE_GPS_UBLOX_UTC_STANDARD": [
+  "AUTO",
+  "USNO",
+  "EU",
+  "SU",
+  "NTSC"
+ ],
+ "TABLE_GPS_RESCUE_SANITY_CHECK": [
+  "RESCUE_SANITY_OFF",
+  "RESCUE_SANITY_ON",
+  "RESCUE_SANITY_FS_ONLY"
+ ],
+ "TABLE_GPS_RESCUE_ALT_MODE": [
+  "MAX_ALT",
+  "FIXED_ALT",
+  "CURRENT_ALT"
+ ],
+ "TABLE_BLACKBOX_DEVICE": [
+  "NONE",
+  "SPIFLASH",
+  "SDCARD",
+  "SERIAL"
+ ],
+ "TABLE_BLACKBOX_MODE": [
+  "NORMAL",
+  "MOTOR_TEST",
+  "ALWAYS"
+ ],
+ "TABLE_BLACKBOX_SAMPLE_RATE": [
+  "1/1",
+  "1/2",
+  "1/4",
+  "1/8",
+  "1/16"
+ ],
+ "TABLE_CURRENT_METER": [
+  "NONE",
+  "ADC",
+  "VIRTUAL",
+  "ESC",
+  "MSP"
+ ],
+ "TABLE_VOLTAGE_METER": [
+  "NONE",
+  "ADC",
+  "ESC"
+ ],
+ "TABLE_GIMBAL_MODE": [
+  "NORMAL",
+  "MIXTILT"
+ ],
+ "TABLE_SERIAL_RX": [
+  "NONE",
+  "SPEK2048",
+  "SBUS",
+  "SUMD",
+  "SUMH",
+  "XB-B",
+  "XB-B-RJ01",
+  "IBUS",
+  "JETIEXBUS",
+  "CRSF",
+  "SRXL",
+  "CUSTOM",
+  "FPORT",
+  "SRXL2",
+  "GHST",
+  "SPEK1024"
+ ],
+ "TABLE_RX_SPI": [
+  "V202_250K",
+  "V202_1M",
+  "SYMA_X",
+  "SYMA_X5C",
+  "CX10",
+  "CX10A",
+  "H8_3D",
+  "INAV",
+  "FRSKY_D",
+  "FRSKY_X",
+  "FLYSKY",
+  "FLYSKY_2A",
+  "KN",
+  "SFHSS",
+  "SPEKTRUM",
+  "FRSKY_X_LBT",
+  "REDPINE",
+  "FRSKY_X_V2",
+  "FRSKY_X_LBT_V2",
+  "EXPRESSLRS"
+ ],
+ "TABLE_GYRO_HARDWARE_LPF": [
+  "NORMAL",
+  "OPTION_1",
+  "OPTION_2",
+  "EXPERIMENTAL"
+ ],
+ "TABLE_ACC_HARDWARE": [
+  "AUTO",
+  "NONE",
+  "ADXL345",
+  "MPU6050",
+  "MMA8452",
+  "BMA280",
+  "LSM303DLHC",
+  "MPU6000",
+  "MPU6500",
+  "MPU9250",
+  "ICM20601",
+  "ICM20602",
+  "ICM20608G",
+  "ICM20649",
+  "ICM20689",
+  "ICM42605",
+  "ICM42688P",
+  "BMI160",
+  "BMI270",
+  "LSM6DSO",
+  "LSM6DSV16X",
+  "VIRTUAL"
+ ],
+ "TABLE_BARO_HARDWARE": [
+  "AUTO",
+  "NONE",
+  "BMP085",
+  "MS5611",
+  "BMP280",
+  "LPS",
+  "QMP6988",
+  "BMP388",
+  "DPS310",
+  "2SMPB_02B",
+  "LPS22DF",
+  "VIRTUAL"
+ ],
+ "TABLE_MAG_HARDWARE": [
+  "AUTO",
+  "NONE",
+  "HMC5883",
+  "AK8975",
+  "AK8963",
+  "QMC5883",
+  "LIS2MDL",
+  "LIS3MDL",
+  "MPU925X_AK8963",
+  "IST8310"
+ ],
+ "TABLE_DEBUG": [
+  "NONE",
+  "CYCLETIME",
+  "BATTERY",
+  "GYRO_FILTERED",
+  "ACCELEROMETER",
+  "PIDLOOP",
+  "GYRO_SCALED",
+  "RC_INTERPOLATION",
+  "ANGLERATE",
+  "ESC_SENSOR",
+  "SCHEDULER",
+  "STACK",
+  "ESC_SENSOR_RPM",
+  "ESC_SENSOR_TMP",
+  "ALTITUDE",
+  "FFT",
+  "FFT_TIME",
+  "FFT_FREQ",
+  "RX_FRSKY_SPI",
+  "RX_SFHSS_SPI",
+  "GYRO_RAW",
+  "DUAL_GYRO_RAW",
+  "DUAL_GYRO_DIFF",
+  "MAX7456_SIGNAL",
+  "MAX7456_SPICLOCK",
+  "SBUS",
+  "FPORT",
+  "RANGEFINDER",
+  "RANGEFINDER_QUALITY",
+  "LIDAR_TF",
+  "ADC_INTERNAL",
+  "RUNAWAY_TAKEOFF",
+  "SDIO",
+  "CURRENT_SENSOR",
+  "USB",
+  "SMARTAUDIO",
+  "RTH",
+  "ITERM_RELAX",
+  "ACRO_TRAINER",
+  "RC_SMOOTHING",
+  "RX_SIGNAL_LOSS",
+  "RC_SMOOTHING_RATE",
+  "ANTI_GRAVITY",
+  "DYN_LPF",
+  "RX_SPEKTRUM_SPI",
+  "DSHOT_RPM_TELEMETRY",
+  "RPM_FILTER",
+  "D_MIN",
+  "AC_CORRECTION",
+  "AC_ERROR",
+  "DUAL_GYRO_SCALED",
+  "DSHOT_RPM_ERRORS",
+  "CRSF_LINK_STATISTICS_UPLINK",
+  "CRSF_LINK_STATISTICS_PWR",
+  "CRSF_LINK_STATISTICS_DOWN",
+  "BARO",
+  "GPS_RESCUE_THROTTLE_PID",
+  "DYN_IDLE",
+  "FEEDFORWARD_LIMIT",
+  "FEEDFORWARD",
+  "BLACKBOX_OUTPUT",
+  "GYRO_SAMPLE",
+  "RX_TIMING",
+  "D_LPF",
+  "VTX_TRAMP",
+  "GHST",
+  "GHST_MSP",
+  "SCHEDULER_DETERMINISM",
+  "TIMING_ACCURACY",
+  "RX_EXPRESSLRS_SPI",
+  "RX_EXPRESSLRS_PHASELOCK",
+  "RX_STATE_TIME",
+  "GPS_RESCUE_VELOCITY",
+  "GPS_RESCUE_HEADING",
+  "GPS_RESCUE_TRACKING",
+  "GPS_CONNECTION",
+  "ATTITUDE",
+  "VTX_MSP",
+  "GPS_DOP",
+  "FAILSAFE",
+  "GYRO_CALIBRATION",
+  "ANGLE_MODE",
+  "ANGLE_TARGET",
+  "CURRENT_ANGLE",
+  "DSHOT_TELEMETRY_COUNTS",
+  "RPM_LIMIT",
+  "RC_STATS",
+  "MAG_CALIB",
+  "MAG_TASK_RATE",
+  "EZLANDING"
+ ],
+ "TABLE_MOTOR_PWM_PROTOCOL": [
+  "PWM",
+  "ONESHOT125",
+  "ONESHOT42",
+  "MULTISHOT",
+  "BRUSHED",
+  "DSHOT150",
+  "DSHOT300",
+  "DSHOT600",
+  "PROSHOT1000",
+  "DISABLED"
+ ],
+ "TABLE_GYRO_LPF_TYPE": [
+  "PT1",
+  "BIQUAD",
+  "PT2",
+  "PT3"
+ ],
+ "TABLE_DTERM_LPF_TYPE": [
+  "PT1",
+  "BIQUAD",
+  "PT2",
+  "PT3"
+ ],
+ "TABLE_FAILSAFE": [
+  "AUTO-LAND",
+  "DROP",
+  "GPS-RESCUE"
+ ],
+ "TABLE_FAILSAFE_SWITCH_MODE": [
+  "STAGE1",
+  "KILL",
+  "STAGE2"
+ ],
+ "TABLE_CRASH_RECOVERY": [
+  "OFF",
+  "ON",
+  "BEEP",
+  "DISARM"
+ ],
+ "TABLE_CAMERA_CONTROL_MODE": [
+  "HARDWARE_PWM",
+  "SOFTWARE_PWM",
+  "DAC"
+ ],
+ "TABLE_BUS_TYPE": [
+  "NONE",
+  "I2C",
+  "SPI",
+  "SLAVE",
+  "GYROAUTO"
+ ],
+ "TABLE_MAX7456_CLOCK": [
+  "HALF",
+  "NOMINAL",
+  "DOUBLE"
+ ],
+ "TABLE_RX_FRSKY_SPI_A1_SOURCE": [
+  "VBAT",
+  "EXTADC",
+  "CONST"
+ ],
+ "TABLE_RANGEFINDER_HARDWARE": [
+  "NONE",
+  "HCSR04",
+  "TFMINI",
+  "TF02"
+ ],
+ "TABLE_GYRO_OVERFLOW_CHECK": [
+  "OFF",
+  "YAW",
+  "ALL"
+ ],
+ "TABLE_RATES_TYPE": [
+  "BETAFLIGHT",
+  "RACEFLIGHT",
+  "KISS",
+  "ACTUAL",
+  "QUICK"
+ ],
+ "TABLE_OVERCLOCK": [
+  "OFF",
+  "192MHZ",
+  "216MHZ",
+  "240MHZ",
+  "108MHZ",
+  "120MHZ",
+  "240MHZ"
+ ],
+ "TABLE_RGB_GRB": [
+  "GRB",
+  "RGB",
+  "GRBW"
+ ],
+ "TABLE_GYRO": [
+  "FIRST",
+  "SECOND",
+  "BOTH"
+ ],
+ "TABLE_THROTTLE_LIMIT_TYPE": [
+  "OFF",
+  "SCALE",
+  "CLIP"
+ ],
+ "TABLE_VIDEO_SYSTEM": [
+  "AUTO",
+  "PAL",
+  "NTSC",
+  "HD"
+ ],
+ "TABLE_ITERM_RELAX": [
+  "OFF",
+  "RP",
+  "RPY",
+  "RP_INC",
+  "RPY_INC"
+ ],
+ "TABLE_ITERM_RELAX_TYPE": [
+  "GYRO",
+  "SETPOINT"
+ ],
+ "TABLE_ACRO_TRAINER_DEBUG": [
+  "ROLL",
+  "PITCH"
+ ],
+ "TABLE_RC_SMOOTHING_DEBUG": [
+  "ROLL",
+  "PITCH",
+  "YAW",
+  "THROTTLE"
+ ],
+ "TABLE_VTX_LOW_POWER_DISARM": [
+  "OFF",
+  "ON",
+  "UNTIL_FIRST_ARM"
+ ],
+ "TABLE_SDCARD_MODE": [
+  "OFF",
+  "SPI",
+  "SDIO"
+ ],
+ "TABLE_LAUNCH_CONTROL_MODE": [
+  "NORMAL",
+  "PITCHONLY",
+  "FULL"
+ ],
+ "TABLE_TPA_MODE": [
+  "PD",
+  "D"
+ ],
+ "TABLE_LED_PROFILE": [
+  "RACE",
+  "BEACON",
+  "STATUS"
+ ],
+ "TABLE_LEDSTRIP_COLOR": [
+  "BLACK",
+  "WHITE",
+  "RED",
+  "ORANGE",
+  "YELLOW",
+  "LIME_GREEN",
+  "GREEN",
+  "MINT_GREEN",
+  "CYAN",
+  "LIGHT_BLUE",
+  "BLUE",
+  "DARK_VIOLET",
+  "MAGENTA",
+  "DEEP_PINK"
+ ],
+ "TABLE_GYRO_FILTER_DEBUG": [
+  "ROLL",
+  "PITCH",
+  "YAW"
+ ],
+ "TABLE_POSITION_ALT_SOURCE": [
+  "DEFAULT",
+  "BARO_ONLY",
+  "GPS_ONLY"
+ ],
+ "TABLE_OFF_ON_AUTO": [
+  "OFF",
+  "ON",
+  "AUTO"
+ ],
+ "TABLE_FEEDFORWARD_AVERAGING": [
+  "OFF",
+  "2_POINT",
+  "3_POINT",
+  "4_POINT"
+ ],
+ "TABLE_DSHOT_BITBANGED_TIMER": [
+  "AUTO",
+  "TIM1",
+  "TIM8"
+ ],
+ "TABLE_OSD_DISPLAYPORT_DEVICE": [
+  "NONE",
+  "AUTO",
+  "MAX7456",
+  "MSP",
+  "FRSKYOSD"
+ ],
+ "TABLE_OSD_LOGO_ON_ARMING": [
+  "OFF",
+  "ON",
+  "FIRST_ARMING"
+ ],
+ "TABLE_MIXER_TYPE": [
+  "LEGACY",
+  "LINEAR",
+  "DYNAMIC",
+  "EZLANDING"
+ ],
+ "TABLE_SIMPLIFIED_TUNING_PIDS_MODE": [
+  "OFF",
+  "RP",
+  "RPY"
+ ],
+ "TABLE_CMS_BACKGROUND": [
+  "TRANSPARENT",
+  "BLACK",
+  "GRAY",
+  "LIGHT_GRAY"
+ ],
+ "TABLE_FREQ_DOMAIN": [
+  "AU433",
+  "AU915",
+  "EU433",
+  "EU868",
+  "IN866",
+  "FCC915",
+  "ISM2400",
+  "CE2400",
+  "NONE"
+ ],
+ "TABLE_SWITCH_MODE": [
+  "WIDE",
+  "HYBRID"
+ ]
+}

@@ -138,3 +138,11 @@ ul.checks li { padding: 4px 0; }
 .stats tr.how td { font-size: 11px; color: var(--muted, #999); padding: 0 0 6px; text-align: left; white-space: normal; border-bottom: 1px solid rgba(128,128,128,0.2); }
 .stats tr.check td:last-child { color: #e0a030; }
 .stats tr.no td:last-child { color: #e05050; }
+
+/* Practice mode */
+.content-wrap { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.content-wrap > .content { flex: 1; min-height: 0; }
+.practice-banner { background: #3b2f6b; color: #f1ecff; border-bottom: 2px solid #8e7cf0; padding: 8px 16px; font-size: 13px; }
+.practice-banner .row { margin-top: 6px; gap: 12px; flex-wrap: wrap; }
+.practice-banner .sw button { margin-left: 2px; }
+.status.practice { color: #b9a8ff; }

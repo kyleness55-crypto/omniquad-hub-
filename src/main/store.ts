@@ -11,6 +11,7 @@ import { compareDiffs, changesToCli, parseDiff, Change } from '../core/diff';
 import { JournalEntry, parseJournal, serializeEntry } from '../core/journal';
 import { BackupInfo, classifyImport, dateFromBackupName, safeFileName, uniqueName } from '../core/library';
 import { PartsLibrary } from '../core/parts';
+import { PracticeSnapshot } from '../core/practice';
 
 export class Store {
   constructor(private root: string, private partsFile: string) {}
@@ -142,5 +143,45 @@ export class Store {
   async isKnownLink(url: string): Promise<boolean> {
     const lib = await this.parts();
     return url.startsWith('https://') && lib.parts.some((p) => p.links?.some((l) => l.url === url));
+  }
+
+  // ---- practice mode snapshot (copied quietly from the real quad while connected) ----
+  private snapCache?: PracticeSnapshot;
+  private snapTimer?: NodeJS.Timeout;
+  private get snapFile() {
+    return path.join(this.root, 'practice', 'snapshot.json');
+  }
+
+  async practiceSnapshot(): Promise<PracticeSnapshot | undefined> {
+    if (this.snapCache) return this.snapCache;
+    try {
+      this.snapCache = JSON.parse(await readFile(this.snapFile, 'utf8')) as PracticeSnapshot;
+    } catch {
+      return undefined;
+    }
+    return this.snapCache;
+  }
+
+  /** Merge a piece of the real FC's config into the snapshot; written to disk shortly after. */
+  mergeSnapshot(part: Partial<PracticeSnapshot>) {
+    const cur: PracticeSnapshot = this.snapCache ?? {};
+    // A new connection (new diff) starts a fresh snapshot so old dumps never mix with new settings.
+    const fresh = part.diff !== undefined && cur.diff !== undefined && part.diff !== cur.diff;
+    const base: PracticeSnapshot = fresh ? { gets: cur.gets } : cur;
+    this.snapCache = { ...base, ...part, gets: { ...(base.gets ?? {}), ...(part.gets ?? {}) } };
+    if (this.snapTimer) clearTimeout(this.snapTimer);
+    this.snapTimer = setTimeout(() => {
+      const data = JSON.stringify(this.snapCache);
+      mkdir(path.dirname(this.snapFile), { recursive: true })
+        .then(() => writeFile(this.snapFile, data, 'utf8'))
+        .catch(() => undefined);
+    }, 1500);
+  }
+
+  /** The newest backup's text, for practice mode when there is no snapshot yet. */
+  async latestBackup(): Promise<{ name: string; at: string; text: string } | undefined> {
+    const all = await this.listBackups();
+    const b = [...all].sort((x, y) => y.at.localeCompare(x.at))[0];
+    return b ? { name: b.name, at: b.at, text: await this.readBackup(b.name) } : undefined;
   }
 }
