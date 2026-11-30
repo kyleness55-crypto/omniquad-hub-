@@ -16,6 +16,7 @@
     "release": "npm run build && electron-builder --win --publish always"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
     "electron-updater": "6.8.11",
     "serialport": "13.0.0"
   },
