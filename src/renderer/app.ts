@@ -263,7 +263,7 @@ function renderTabs() {
     MENU.map((g) => {
       const hasActive = g.tabs.some((t) => t.id === activeTab);
       const open = hasActive || !closed.has(g.id);
-      return `<div class="mgroup${open ? ' open' : ''}" style="--g:${g.color}"><button class="mhead" data-group="${g.id}" ${hasActive ? 'title="Holds the tab you are on"' : ''}>${chevron}<span class="gdot"></span><span class="gl">${esc(g.label)}</span><span class="cnt">${g.tabs.length}</span></button>
+      return `<div class="mgroup${open ? ' open' : ''}" style="--gc:${g.color}"><button class="mhead" data-group="${g.id}" ${hasActive ? 'title="Holds the tab you are on"' : ''}>${chevron}<span class="gdot"></span><span class="gl">${esc(g.label)}</span><span class="cnt">${g.tabs.length}</span></button>
         <div class="mitems">${g.tabs.map(item).join('')}</div></div>`;
     }).join('');
   nav.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => (b.onclick = () => {

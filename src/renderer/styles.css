@@ -1,21 +1,21 @@
 [hidden] { display: none !important; }
 :root, body[data-theme="dark"] {
   --bg: #0e1013; --side: #121519; --panel: #171a1f; --panel2: #1f242b; --card2: #1d2127; --line: rgba(255,255,255,.08); --edge: rgba(255,255,255,.05);
-  --text: #e8eaed; --muted: #8d96a0; --accent: #ffb81c; --on-accent: #17130a; --good: #3fb950; --warn: #e3a008; --stop: #f85149; --info: #58a6ff;
+  --text: #e8eaed; --muted: #8d96a0; --accent: #c9921a; --on-accent: #120f08; --good: #3fb950; --warn: #e3a008; --stop: #f85149; --info: #58a6ff;
   --deep: #0a0c0f; --ok-bg: rgba(63,185,80,.12); --warn-bg: rgba(227,160,8,.12); --stop-bg: rgba(248,81,73,.12); --info-bg: rgba(88,166,255,.12);
-  --ok-text: #7ee28a; --stop-text: #ff9b94; --you-bg: #1f2d42; --shadow: 0 6px 18px rgba(0,0,0,.35); --glow: rgba(255,184,28,.07);
+  --ok-text: #7ee28a; --stop-text: #ff9b94; --you-bg: #1f2d42; --shadow: 0 6px 18px rgba(0,0,0,.35); --glow: rgba(255,184,28,.045); --dim: 72%;
 }
 body[data-theme="light"] {
   --bg: #eef0f3; --side: #f8f9fb; --panel: #ffffff; --panel2: #f1f3f6; --card2: #f6f7f9; --line: rgba(15,23,42,.12); --edge: rgba(255,255,255,.9);
   --text: #1b2027; --muted: #5d6874; --accent: #b77900; --on-accent: #fff; --good: #1f8a36; --warn: #a86b00; --stop: #c9302c; --info: #1f6fd1;
   --deep: #f3f5f8; --ok-bg: rgba(31,138,54,.10); --warn-bg: rgba(168,107,0,.10); --stop-bg: rgba(201,48,44,.09); --info-bg: rgba(31,111,209,.09);
-  --ok-text: #1f7a31; --stop-text: #b3261e; --you-bg: #dde8f7; --shadow: 0 4px 14px rgba(15,23,42,.08); --glow: rgba(183,121,0,.06);
+  --ok-text: #1f7a31; --stop-text: #b3261e; --you-bg: #dde8f7; --shadow: 0 4px 14px rgba(15,23,42,.08); --glow: rgba(183,121,0,.06); --dim: 100%;
 }
 body[data-theme="contrast"] {
   --bg: #000; --side: #000; --panel: #0a0a0a; --panel2: #141414; --card2: #111; --line: #9aa0a6; --edge: #000;
   --text: #fff; --muted: #d0d4d8; --accent: #ffd400; --on-accent: #000; --good: #4cff6a; --warn: #ffd400; --stop: #ff5a50; --info: #6cb6ff;
   --deep: #000; --ok-bg: #002a08; --warn-bg: #2a2300; --stop-bg: #2e0703; --info-bg: #001a33;
-  --ok-text: #7dff92; --stop-text: #ff9b94; --you-bg: #001a33; --shadow: none; --glow: transparent;
+  --ok-text: #7dff92; --stop-text: #ff9b94; --you-bg: #001a33; --shadow: none; --glow: transparent; --dim: 100%;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; }
@@ -325,3 +325,10 @@ body[data-theme="contrast"] .mitem, body[data-theme="contrast"] .mgroup { border
 .theme-pick { display: flex; gap: 6px; flex-wrap: wrap; }
 .theme-pick button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 a { color: var(--info); }
+
+/* Group colour, toned down in the dark theme */
+.mgroup { --g: color-mix(in srgb, var(--gc) var(--dim, 100%), var(--bg)); }
+.connect-btn { background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 85%, #000)); }
+.mhead .gdot { box-shadow: 0 0 5px var(--g); }
+.tabs .mitem.active::before { box-shadow: 0 0 6px var(--g, var(--accent)); }
+.brand span { background: linear-gradient(90deg, var(--accent), color-mix(in srgb, #ff8a1c var(--dim, 100%), var(--bg))); -webkit-background-clip: text; background-clip: text; }
