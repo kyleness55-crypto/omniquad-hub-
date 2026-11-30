@@ -32,6 +32,7 @@ Everything you need to set up, tune and look after a Betaflight quad with OmniQu
 ## Help
 18. [Troubleshooting](18-troubleshooting.md)
 19. [Glossary](19-glossary.md)
+20. [Compatibility](20-compatibility.md): which flight controllers, ESCs, radios and video systems work with each tab
 
 ---
 

@@ -16,6 +16,7 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 - [Screenshots](#screenshots)
 - [User guide](docs/wiki/README.md) (every tab, step by step)
 - [Getting started](#getting-started)
+- [Compatibility](docs/wiki/20-compatibility.md)
 - [Safety first](#safety-first)
 - [Where your files live](#where-your-files-live)
 - [Developing](#developing)

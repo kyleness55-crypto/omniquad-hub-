@@ -28,6 +28,7 @@ import { buildBugReport, bugReportFileName } from '../core/bugreport';
 import { PRESETS_BASE, Preset, PresetIndexEntry, checkPresetLines, defaultChoices, ownPresetText, parsePreset, presetLines } from '../core/presets';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { RadioService } from './radio';
+import { COMPAT, COMPAT_LABELS, TAB_COMPAT } from '../core/compat';
 import { ModelEdit, checkEdits, crossCheck, describeEdit, parseModel, applyModelEdits, remapNotes, modelView, RADIOS, BfAux, BfVtx } from '../core/edgetx';
 import { parseDiff } from '../core/diff';
 import os from 'node:os';
@@ -480,6 +481,7 @@ ipcMain.handle('lib:restoreBackup', async (_e, name: string) => {
 // ---- radio (EdgeTX over USB Storage) ----
 const radio = new RadioService(path.join(app.getPath('documents'), 'OmniQuad Hub', 'radio-backups'));
 const radioState = () => (radio.conn ? { connected: true, root: radio.conn.root, radio: radio.conn.radio, models: radio.conn.models } : { connected: false });
+ipcMain.handle('app:compat', () => ({ groups: COMPAT, labels: COMPAT_LABELS, tabs: TAB_COMPAT }));
 ipcMain.handle('radio:state', () => radioState());
 ipcMain.handle('radio:list', () => RADIOS);
 ipcMain.handle('radio:connect', async (_e, pickFolder: boolean) => {

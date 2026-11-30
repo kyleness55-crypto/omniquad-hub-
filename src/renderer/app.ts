@@ -149,6 +149,7 @@ interface Window {
       fwChecks(): Promise<FwCheck[]>;
       fwFlash(opts: { wholeChip: boolean; acceptWarnings: boolean }): Promise<{ ok: true; backup?: string; bytes: number; state: AppState }>;
       fwStop(): Promise<void>;
+      compat(): Promise<CompatData>;
       radioState(): Promise<RadioStateR>;
       radioConnect(pickFolder: boolean): Promise<{ ok: boolean; message?: string; state: RadioStateR }>;
       radioDisconnect(): Promise<RadioStateR>;
@@ -840,6 +841,7 @@ function render() {
         wirePresets();
         wireFirmware();
         wireExtraTabs();
+        decorateCompat();
       })
       .catch((err) => {
         if (activeTab === want) $('content').innerHTML = `<h2>${esc(tab.label)}</h2><div class="problem stop">${esc(String(err?.message ?? err))}</div>`;
@@ -848,6 +850,7 @@ function render() {
   }
   const html = tab.id === 'setup' ? setupTab() : tab.id === 'sensors' ? sensorsTab() : tab.id === 'esc' ? escTab() : tab.id === 'radio' ? radioTab() : tab.id === 'cli' ? cliTab() : placeholder(tab.label, tab.phase);
   $('content').innerHTML = html;
+  decorateCompat();
   wireLive();
   wireExtraTabs();
   document.getElementById('open-backups')?.addEventListener('click', () => window.omni.openBackups());
@@ -3954,4 +3957,37 @@ function wireRadio() {
     }).catch(() => undefined);
   }
   if (radioUi.pad) radioPadLoop();
+}
+
+// ---- Compatibility: "Works with" badge on the tab title + a section at the bottom of the tab ----
+type CompatStatusR = 'tested' | 'built' | 'readonly' | 'guide' | 'notyet' | 'no';
+interface CompatData { groups: Array<{ id: string; title: string; short: string; rows: Array<{ item: string; status: CompatStatusR; note?: string }> }>; labels: Record<CompatStatusR, string>; tabs: Record<string, string> }
+let compatData: CompatData | undefined;
+const COMPAT_ICON: Record<CompatStatusR, string> = { tested: '✔', built: '✓', readonly: '👁', guide: '📖', notyet: '…', no: '✕' };
+
+function decorateCompat() {
+  if (!compatData) {
+    void window.omni.compat?.().then((d) => {
+      compatData = d;
+      decorateCompat();
+    }).catch(() => undefined);
+    return;
+  }
+  const g = compatData.groups.find((x) => x.id === compatData!.tabs[activeTab]);
+  const content = $('content');
+  if (!g || content.querySelector('#compat')) return;
+  const h2 = content.querySelector('h2');
+  if (h2 && !h2.querySelector('.compat-badge')) {
+    h2.insertAdjacentHTML('beforeend', ` <a href="#" class="compat-badge">Works with<span class="compat-pop"><b>${esc(g.title)}</b><br>${esc(g.short)}<br><span class="muted">Click for the full list.</span></span></a>`);
+  }
+  const rows = g.rows.map((r) => `<tr><td class="cs-${r.status}">${COMPAT_ICON[r.status]} ${esc(compatData!.labels[r.status])}</td><td>${esc(r.item)}${r.note ? `<div class="muted small-text">${esc(r.note)}</div>` : ''}</td></tr>`).join('');
+  content.insertAdjacentHTML('beforeend', `<details class="card compat" id="compat"><summary><b>Compatibility</b> <span class="muted small-text">what ${esc(g.title.toLowerCase())} hardware and firmware this tab works with</span></summary><table class="grid">${rows}</table></details>`);
+  content.querySelector('.compat-badge')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    const d = document.getElementById('compat') as HTMLDetailsElement | null;
+    if (d) {
+      d.open = true;
+      d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
 }

@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('omni', {
   backups: () => ipcRenderer.invoke('lib:backups'),
   readBackup: (name: string) => ipcRenderer.invoke('lib:readBackup', name),
   restoreBackup: (name: string) => ipcRenderer.invoke('lib:restoreBackup', name),
+  compat: () => ipcRenderer.invoke('app:compat'),
   radioState: () => ipcRenderer.invoke('radio:state'),
   radioList: () => ipcRenderer.invoke('radio:list'),
   radioConnect: (pickFolder: boolean) => ipcRenderer.invoke('radio:connect', pickFolder),

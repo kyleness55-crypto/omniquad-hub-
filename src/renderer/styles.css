@@ -241,3 +241,14 @@ ol.steps { margin: 6px 0 10px 18px; padding: 0; line-height: 1.6; }
 #radio-name { font-size: 15px; width: 180px; }
 .radio-pending { border-color: var(--accent, #f5b400); }
 .radio-cross td:nth-child(3) { min-width: 150px; }
+
+/* Compatibility */
+.compat-badge { position: relative; display: inline-block; margin-left: 10px; padding: 2px 8px; font-size: 12px; font-weight: 500; vertical-align: middle; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); text-decoration: none; cursor: help; }
+.compat-badge:hover { color: var(--accent); border-color: var(--accent); }
+.compat-pop { display: none; position: absolute; left: 0; top: 130%; z-index: 20; width: 340px; padding: 10px 12px; background: #111; border: 1px solid var(--accent); border-radius: 6px; color: var(--text, #ddd); font-size: 13px; line-height: 1.45; white-space: normal; box-shadow: 0 6px 18px rgba(0,0,0,.5); }
+.compat-badge:hover .compat-pop, .compat-badge:focus .compat-pop { display: block; }
+details.compat summary { cursor: pointer; }
+details.compat table { margin-top: 10px; }
+details.compat td:first-child { white-space: nowrap; width: 1%; }
+.cs-tested { color: #3fb950; } .cs-built { color: #7ab8ff; } .cs-readonly { color: var(--warn); } .cs-notyet { color: var(--muted); } .cs-no { color: var(--stop); }
+.cs-guide { color: var(--warn); }
