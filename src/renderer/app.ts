@@ -42,6 +42,10 @@ interface CfgData { values: Record<string, string>; features: { enabled: string[
 type ApplyResult = { applied: string[]; errors: string[]; state: AppState };
 interface ImportResult { file: string; kind: string; savedAs?: string }
 
+interface ClaudeSpend { month: string; usd: number; capUsd: number }
+interface ClaudeStatus { hasKey: boolean; canEncrypt: boolean; spend: ClaudeSpend; busy: boolean; turns: number; model: string }
+interface ClaudePart { id: string; category: string; brand: string; model: string; weightG?: number; specs: Record<string, unknown>; links?: Array<{ store: string; url: string; priceUsd?: [number, number] }>; notes?: string; source: string }
+interface ClaudeAnswer { text: string; cli: string[][]; proposals: Array<{ id: string; part: ClaudePart }>; costUsd: number; spend: ClaudeSpend; note?: string }
 interface Window {
     omni: {
       state(): Promise<AppState>;
@@ -102,6 +106,15 @@ interface Window {
       onUpdateAvailable(cb: (info: { version: string }) => void): void;
       onUpdateProgress(cb: (p: { percent: number; transferred: number; total: number }) => void): void;
       onUpdateError(cb: (msg: string) => void): void;
+      claudeStatus(): Promise<ClaudeStatus>;
+      claudeSetKey(key: string): Promise<ClaudeStatus>;
+      claudeClearKey(): Promise<ClaudeStatus>;
+      claudeSetCap(usd: number): Promise<ClaudeStatus>;
+      claudeReset(): Promise<void>;
+      claudeStop(): Promise<void>;
+      claudeAsk(input: { question: string; tab: string; screen: string }): Promise<ClaudeAnswer>;
+      claudeAddPart(id: string): Promise<{ brand: string; model: string }>;
+      onClaudeDelta(cb: (t: string) => void): void;
     };
 }
 
@@ -540,7 +553,13 @@ function cliTab(): string {
     <p class="muted">Same commands as Betaflight's CLI. Your locked settings are refused, and save asks for a confirm.</p>
     <div id="cli-out" class="cli-out">${cliLog.join('\n')}</div>
     <div class="cli-in"><input id="cli-line" placeholder="${state.mode === 'betaflight' ? 'Type a command, e.g. get rpm_filter' : 'Connect in Betaflight mode first'}" ${state.mode === 'betaflight' ? '' : 'disabled'}>
-    <button id="cli-send" ${state.mode === 'betaflight' ? '' : 'disabled'}>Send</button></div>`;
+    <button id="cli-send" ${state.mode === 'betaflight' ? '' : 'disabled'}>Send</button></div>
+    ${cliPending.length ? `<div class="card cli-pending"><h3>From Claude, waiting for you</h3>
+      <p class="muted">Read each line first. Nothing is sent until you press a button, the usual checks still apply, and nothing is saved until you type save.</p>
+      <pre class="mono">${esc(cliPending.join('\n'))}</pre>
+      <button id="cli-pend-next" ${state.mode === 'betaflight' ? '' : 'disabled'}>Send next line</button>
+      <button id="cli-pend-all" ${state.mode === 'betaflight' ? '' : 'disabled'}>Send all ${cliPending.length}</button>
+      <button id="cli-pend-clear">Clear</button></div>` : ''}`;
 }
 
 function placeholder(label: string, phase?: string): string {
@@ -605,6 +624,19 @@ function render() {
     const out = $('cli-out');
     out.scrollTop = out.scrollHeight;
   }
+  document.getElementById('cli-pend-next')?.addEventListener('click', () => {
+    const line = cliPending.shift();
+    if (line) queueCli(line);
+    render();
+  });
+  document.getElementById('cli-pend-all')?.addEventListener('click', () => {
+    for (const line of cliPending.splice(0)) queueCli(line);
+    render();
+  });
+  document.getElementById('cli-pend-clear')?.addEventListener('click', () => {
+    cliPending = [];
+    render();
+  });
 }
 
 // ---------------- PID Tuning (mirrors Configurator: PID / Rateprofile / Filter settings) ----------------
@@ -1969,6 +2001,8 @@ function wireLibrary() {
 
 /** Text being typed in the CLI box, kept across screen refreshes so nothing typed is lost. */
 let cliDraft = '';
+/** Lines Claude suggested that Kyle moved to the CLI tab; each one is sent only when he presses a button. */
+let cliPending: string[] = [];
 let cliQueue: Promise<void> = Promise.resolve();
 /** Commands run one at a time, in the order typed, even when typed quickly. */
 function queueCli(line: string) {
@@ -2094,6 +2128,224 @@ async function init() {
   });
   state = await window.omni.state();
   render();
+  initClaude();
+}
+
+// ---------------- Claude panel (right side) ----------------
+
+const cl: {
+  status?: ClaudeStatus;
+  chat: Array<{ who: 'you' | 'claude'; text: string; answer?: ClaudeAnswer; error?: string; tab?: string }>;
+  streaming?: string;
+  busy: boolean;
+  settings: boolean;
+  draft: string;
+  msg?: { kind: 'ok' | 'stop'; text: string };
+  added: Record<string, string>;
+} = { chat: [], busy: false, settings: false, draft: '', added: {} };
+
+const usd = (n: number) => `$${n < 0.1 && n > 0 ? n.toFixed(3) : n.toFixed(2)}`;
+
+/** What's on screen, as text for Claude: the tab's words plus the values in its boxes. */
+function screenText(): string {
+  const root = $('content');
+  const parts = [root.innerText];
+  const fields: string[] = [];
+  root.querySelectorAll('input, select, textarea').forEach((el) => {
+    const f = el as HTMLInputElement;
+    if (f.type === 'password' || f.type === 'hidden' || fields.length >= 300) return;
+    const label = f.closest('label')?.textContent?.trim() || f.getAttribute('aria-label') || f.name || f.id || f.dataset.name || '';
+    const v = f.type === 'checkbox' ? (f.checked ? 'on' : 'off') : f.value;
+    if (label || v) fields.push(`${label.slice(0, 60)}: ${String(v).slice(0, 120)}`);
+  });
+  if (fields.length) parts.push('Values in the boxes on screen:\n' + fields.join('\n'));
+  const banner = document.getElementById('practice-banner');
+  if (banner && !banner.hidden) parts.unshift(`(Practice mode, no quad connected) ${banner.innerText}`);
+  parts.unshift(`Connection: ${state.mode}${state.port ? ` on ${state.port}` : ''}${state.unsaved ? ', unsaved changes' : ''}`);
+  return parts.join('\n\n');
+}
+
+/** Claude's text as safe HTML: paragraphs, **bold**, `code`, and code blocks (cli blocks get a button). */
+function claudeHtml(text: string, cli: string[][], key: number): string {
+  let blockNo = 0;
+  return text
+    .split(/(```[a-z]*\n[\s\S]*?```)/g)
+    .map((chunk) => {
+      const m = chunk.match(/^```([a-z]*)\n([\s\S]*?)```$/);
+      if (m) {
+        const lines = m[2].split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+        const isCli = cli.some((b) => b.length && b.every((l) => lines.includes(l)));
+        const btn = isCli ? `<button class="small" data-cli="${key}:${blockNo++}">Put in CLI box</button>` : '';
+        return `<pre class="mono">${esc(m[2].trimEnd())}</pre>${btn}`;
+      }
+      return chunk
+        .split(/\n{2,}/)
+        .filter((p) => p.trim())
+        .map((p) => `<p>${esc(p).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>')}</p>`)
+        .join('');
+    })
+    .join('');
+}
+
+function partCardHtml(p: { id: string; part: ClaudePart }): string {
+  const x = p.part;
+  const specs = Object.entries(x.specs).map(([k, v]) => `${esc(k.replace(/_/g, ' '))}: ${esc(String(v))}`).join(', ');
+  const price = x.links?.[0]?.priceUsd ? ` about $${x.links[0].priceUsd[0]}` : '';
+  const done = cl.added[p.id];
+  return `<div class="part-card"><b>${esc(x.brand)} ${esc(x.model)}</b> <span class="muted">(${esc(x.category)})</span>
+    ${x.weightG ? `<div>${x.weightG} g</div>` : ''}${specs ? `<div class="muted">${specs}</div>` : ''}
+    ${x.notes ? `<div>${esc(x.notes.replace(/ \(Added from the Claude panel [^)]*\)$/, ''))}</div>` : ''}
+    <div class="muted">Numbers from: ${esc(x.source)}${x.links?.length ? `<br>Amazon:${price} ${esc(x.links[0].url)}` : ''}</div>
+    ${done ? `<div class="ok">${esc(done)}</div>` : `<button class="small" data-addpart="${esc(p.id)}">Add to my parts list</button>`}
+    <div class="muted small">Not checked by hand yet. It shows up in Build &amp; Parts and the 3D Build.</div></div>`;
+}
+
+function renderClaude() {
+  const host = document.getElementById('claude-panel');
+  if (!host) return;
+  const s = cl.status;
+  if (!s) {
+    host.innerHTML = '<p class="muted">Loading…</p>';
+    return;
+  }
+  const msg = cl.msg ? `<div class="${cl.msg.kind === 'ok' ? 'ok' : 'problem stop'}">${esc(cl.msg.text)}</div>` : '';
+  if (!s.hasKey || cl.settings) {
+    host.innerHTML = `${msg}
+      ${s.hasKey ? '' : `<p>To ask Claude, add your own Claude API key. You pay Anthropic for what you use, usually a few cents a question.</p>
+      <p class="muted">Get one at console.anthropic.com, under API keys. It starts with sk-ant-.</p>`}
+      ${s.canEncrypt ? '' : '<div class="problem stop">Windows can\'t lock the key on this PC, so it can\'t be saved.</div>'}
+      <label class="stack">API key<input id="cl-key" type="password" autocomplete="off" placeholder="${s.hasKey ? 'Saved (paste a new one to replace it)' : 'sk-ant-…'}"></label>
+      <button id="cl-key-save">${s.hasKey ? 'Replace key' : 'Save key'}</button>
+      <p class="muted small">The key is locked with your Windows account and kept only on this PC. It is never shown again, sent anywhere but Anthropic, or put in bug reports.</p>
+      <label class="stack">Monthly limit (USD)<input id="cl-cap" type="number" min="0" max="200" step="1" value="${s.spend.capUsd}"></label>
+      <button id="cl-cap-save">Set limit</button>
+      <p class="muted small">This month so far: ${usd(s.spend.usd)}. Claude stops answering at the limit.</p>
+      ${s.hasKey ? '<button id="cl-key-clear">Remove key</button> <button id="cl-settings-done">Done</button>' : ''}`;
+    wireClaude();
+    return;
+  }
+  const chat = cl.chat
+    .map((m, i) => {
+      if (m.who === 'you') return `<div class="cl-you">${esc(m.text)}<div class="muted small">about the ${esc(m.tab ?? '')} screen</div></div>`;
+      if (m.error) return `<div class="problem stop">${esc(m.error)}</div>`;
+      const a = m.answer!;
+      return `<div class="cl-claude">${claudeHtml(a.text, a.cli, i)}${a.proposals.map(partCardHtml).join('')}
+        ${a.note ? `<div class="problem">${esc(a.note)}</div>` : ''}<div class="muted small">Cost ${usd(a.costUsd)}</div></div>`;
+    })
+    .join('');
+  const live = cl.busy ? `<div class="cl-claude">${cl.streaming ? claudeHtml(cl.streaming, [], -1) : '<p class="muted">Thinking…</p>'}</div>` : '';
+  host.innerHTML = `
+    <div class="cl-chat" id="cl-chat">${chat || '<p class="muted">Ask about anything on screen, like "what does this do?", "is this OK for my quad?", or "find me a 1300mAh 6S pack on Amazon". Claude sees the screen you are on and can search the web.</p>'}${live}</div>
+    ${msg}
+    <textarea id="cl-q" rows="3" placeholder="Ask about this screen… (Ctrl+Enter)" ${cl.busy ? 'disabled' : ''}></textarea>
+    <div class="cl-row">${cl.busy ? '<button id="cl-stop">Stop</button>' : '<button id="cl-ask" class="primary">Ask</button>'}
+      <button id="cl-new" ${cl.busy || !cl.chat.length ? 'disabled' : ''}>New chat</button></div>
+    <div class="muted small cl-foot">This month ${usd(s.spend.usd)} of ${usd(s.spend.capUsd)} · <a href="#" id="cl-settings">Settings</a><br>
+      Claude only suggests. It can't change your quad.</div>`;
+  const q = document.getElementById('cl-q') as HTMLTextAreaElement | null;
+  if (q) q.value = cl.draft;
+  const c = document.getElementById('cl-chat');
+  if (c) c.scrollTop = c.scrollHeight;
+  wireClaude();
+}
+
+function wireClaude() {
+  const on = (id: string, f: () => void) => document.getElementById(id)?.addEventListener('click', (e) => (e.preventDefault(), f()));
+  const guard = async (f: () => Promise<void>) => {
+    cl.msg = undefined;
+    try {
+      await f();
+    } catch (e) {
+      cl.msg = { kind: 'stop', text: String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') };
+    }
+    renderClaude();
+  };
+  on('cl-key-save', () => guard(async () => {
+    const k = (document.getElementById('cl-key') as HTMLInputElement).value;
+    cl.status = await window.omni.claudeSetKey(k);
+    cl.settings = false;
+    cl.msg = { kind: 'ok', text: 'Key saved and locked.' };
+  }));
+  on('cl-key-clear', () => guard(async () => {
+    if (!confirm('Remove your Claude API key from this PC?')) return;
+    cl.status = await window.omni.claudeClearKey();
+    cl.msg = { kind: 'ok', text: 'Key removed.' };
+  }));
+  on('cl-cap-save', () => guard(async () => {
+    cl.status = await window.omni.claudeSetCap(Number((document.getElementById('cl-cap') as HTMLInputElement).value));
+    cl.msg = { kind: 'ok', text: `Monthly limit set to ${usd(cl.status.spend.capUsd)}.` };
+  }));
+  on('cl-settings', () => ((cl.settings = true), (cl.msg = undefined), renderClaude()));
+  on('cl-settings-done', () => ((cl.settings = false), (cl.msg = undefined), renderClaude()));
+  on('cl-new', () => guard(async () => {
+    await window.omni.claudeReset();
+    cl.chat = [];
+    cl.added = {};
+  }));
+  on('cl-stop', () => void window.omni.claudeStop());
+  on('cl-ask', () => void askClaude());
+  const q = document.getElementById('cl-q') as HTMLTextAreaElement | null;
+  q?.addEventListener('input', () => (cl.draft = q.value));
+  q?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.ctrlKey) {
+      e.preventDefault();
+      void askClaude();
+    }
+  });
+  document.querySelectorAll<HTMLButtonElement>('#claude-panel [data-cli]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const [i, n] = b.dataset.cli!.split(':').map(Number);
+      const block = cl.chat[i]?.answer?.cli[n];
+      if (!block) return;
+      cliPending = [...block];
+      activeTab = 'cli';
+      render();
+    }),
+  );
+  document.querySelectorAll<HTMLButtonElement>('#claude-panel [data-addpart]').forEach((b) =>
+    b.addEventListener('click', () => guard(async () => {
+      const id = b.dataset.addpart!;
+      const p = await window.omni.claudeAddPart(id);
+      cl.added[id] = `Added ${p.brand} ${p.model} to your parts list.`;
+    })),
+  );
+}
+
+async function askClaude() {
+  const question = cl.draft.trim();
+  if (!question || cl.busy) return;
+  const tab = (TABS.find((t) => t !== 'sep' && t.id === activeTab) as { label: string } | undefined)?.label ?? activeTab;
+  cl.chat.push({ who: 'you', text: question, tab });
+  cl.draft = '';
+  cl.busy = true;
+  cl.streaming = '';
+  cl.msg = undefined;
+  renderClaude();
+  try {
+    const answer = await window.omni.claudeAsk({ question, tab, screen: screenText() });
+    cl.chat.push({ who: 'claude', text: answer.text, answer });
+  } catch (e) {
+    cl.chat.push({ who: 'claude', text: '', error: String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') });
+  }
+  cl.busy = false;
+  cl.streaming = undefined;
+  cl.status = await window.omni.claudeStatus().catch(() => cl.status);
+  renderClaude();
+}
+
+let streamPaint = 0;
+async function initClaude() {
+  window.omni.onClaudeDelta((t) => {
+    if (!cl.busy) return;
+    cl.streaming = (cl.streaming ?? '') + t;
+    if (!streamPaint) streamPaint = window.setTimeout(() => ((streamPaint = 0), renderClaude()), 120);
+  });
+  try {
+    cl.status = await window.omni.claudeStatus();
+  } catch (e) {
+    cl.msg = { kind: 'stop', text: String((e as Error)?.message ?? e) };
+  }
+  renderClaude();
 }
 
 init();

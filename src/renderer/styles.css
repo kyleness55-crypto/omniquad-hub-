@@ -18,7 +18,7 @@ button:disabled { opacity: .5; cursor: default; }
 .connect-btn.on { background: var(--stop); color: #fff; }
 .small { padding: 3px 8px; }
 .update { background: #24405c; padding: 4px 10px; border-radius: 4px; display: flex; gap: 10px; align-items: center; }
-.layout { flex: 1; display: grid; grid-template-columns: 200px 1fr 260px; min-height: 0; }
+.layout { flex: 1; display: grid; grid-template-columns: 200px 1fr 320px; min-height: 0; }
 .tabs { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 8px 0; }
 .tabs button { display: block; width: 100%; text-align: left; border: none; border-radius: 0; background: none; padding: 9px 16px; color: var(--text); }
 .tabs button:hover { background: var(--panel2); }
@@ -37,7 +37,21 @@ button:disabled { opacity: .5; cursor: default; }
 table.kv { border-collapse: collapse; }
 table.kv td { padding: 3px 16px 3px 0; }
 table.kv td:first-child { color: var(--muted); }
-.claude { background: var(--panel); border-left: 1px solid var(--line); padding: 14px 16px; }
+.claude { background: var(--panel); border-left: 1px solid var(--line); padding: 14px 16px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+#claude-panel { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; overflow-y: auto; }
+#claude-panel textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+#claude-panel label.stack { display: flex; flex-direction: column; gap: 4px; }
+#claude-panel input { width: 100%; box-sizing: border-box; }
+.cl-chat { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 120px; }
+.cl-you { align-self: flex-end; background: #233046; border-radius: 6px; padding: 6px 9px; max-width: 92%; white-space: pre-wrap; }
+.cl-claude { background: #1b1f27; border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+.cl-claude p { margin: 6px 0; }
+.cl-claude pre { background: #111; padding: 6px; border-radius: 4px; white-space: pre-wrap; margin: 6px 0 4px; }
+.cl-row { display: flex; gap: 6px; }
+.part-card { border: 1px solid var(--accent); border-radius: 6px; padding: 6px 8px; margin: 6px 0; display: flex; flex-direction: column; gap: 3px; word-break: break-word; }
+.small { font-size: 12px; }
+button.small { font-size: 12px; padding: 2px 8px; align-self: flex-start; }
+.cli-pending pre { background: #111; padding: 8px; border-radius: 4px; }
 .claude h3 { margin: 0 0 8px; color: var(--accent); }
 .cli-out { background: #111; border: 1px solid var(--line); border-radius: 4px; padding: 10px; height: 420px; overflow-y: auto; white-space: pre-wrap; font: 13px/1.4 Consolas, monospace; }
 .cli-in { display: flex; gap: 8px; margin-top: 8px; }
@@ -150,3 +164,4 @@ ul.checks li { padding: 4px 0; }
 .preset-lines .deny { color: #e07a7a; }
 label.opt { display: block; margin: 2px 0; }
 textarea.mono { width: 100%; font-family: ui-monospace, Consolas, monospace; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; }
+.claude a { color: var(--accent); }
