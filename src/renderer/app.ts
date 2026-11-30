@@ -84,6 +84,7 @@ interface Window {
       addNote(text: string): Promise<void>;
       importFiles(): Promise<ImportResult[]>;
       parts(): Promise<PartsView>;
+      bugReport(description: string): Promise<{ file: string; errors: number }>;
       buildModel(ids?: string[]): Promise<BuildView>;
       openLink(url: string): Promise<void>;
       home(): Promise<HomeView>;
@@ -1334,8 +1335,11 @@ async function journalTab(): Promise<string> {
   return `<h2>Journal</h2>
     <div class="card"><h3>Add a note</h3><p class="muted">Flights, crashes, how it felt, new props… anything you want to remember next to your changes.</p>
       <div class="row"><input id="note-text" class="grow" placeholder="e.g. Flew 3 packs, roll feels a bit soft on fast turns"><button id="note-add">Add</button></div></div>
+    <div class="card"><h3>Report a problem</h3><p class="muted">Makes one text file with your description, the app version, recent errors, this journal and your latest backup, then shows it in its folder so you can send it. Your Claude API key is never included.</p>
+      <div class="row"><input id="bug-text" class="grow" placeholder="What went wrong? e.g. Apply on the Ports tab did nothing"><button id="bug-make">Make bug report</button></div>${bugMsg ? `<p class="small-text">${esc(bugMsg)}</p>` : ''}</div>
     <div class="card"><h3>History</h3><table class="list">${rows}</table></div>`;
 }
+let bugMsg = '';
 
 function partRow(p: Part): string {
   const w = p.weightG !== undefined ? `${p.weightG} g` : typeof p.specs.typicalWeightG === 'number' ? `about ${p.specs.typicalWeightG} g (not weighed)` : '<span class="muted">not known</span>';
@@ -1728,6 +1732,16 @@ function drawLogCharts() {
 }
 
 function wireLibrary() {
+  document.getElementById('bug-make')?.addEventListener('click', async () => {
+    const t = (document.getElementById('bug-text') as HTMLInputElement).value;
+    try {
+      const r = await window.omni.bugReport(t);
+      bugMsg = `Saved ${r.file}. The folder is open so you can attach it.`;
+    } catch (e) {
+      bugMsg = `Couldn't make the report: ${String((e as Error)?.message ?? e)}`;
+    }
+    render();
+  });
   document.querySelectorAll<HTMLElement>('[data-go]').forEach((b) =>
     b.addEventListener('click', () => {
       activeTab = b.dataset.go!;

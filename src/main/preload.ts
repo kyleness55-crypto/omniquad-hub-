@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('omni', {
   addNote: (text: string) => ipcRenderer.invoke('lib:addNote', text),
   importFiles: () => ipcRenderer.invoke('lib:import'),
   parts: () => ipcRenderer.invoke('lib:parts'),
+  bugReport: (description: string) => ipcRenderer.invoke('bug:report', description),
   practiceStart: () => ipcRenderer.invoke('practice:start'),
   practiceStop: () => ipcRenderer.invoke('practice:stop'),
   practiceSwitches: (aux: number[]) => ipcRenderer.invoke('practice:switches', aux),

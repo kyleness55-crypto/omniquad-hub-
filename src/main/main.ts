@@ -18,6 +18,29 @@ import { BAUDS, MODE_NAMES, PORT_GROUPS, checkAuxEdits, checkPorts, decodeOsdPos
 import { PID_COLUMNS, PID_TABLE, SECTIONS, TUNING_SETTINGS, isLocked, optionsFor } from '../core/tuning';
 import { listPorts, openPort } from './serial';
 import { Store } from './store';
+import { buildBugReport, bugReportFileName } from '../core/bugreport';
+import os from 'node:os';
+
+// ---- recent errors, for bug reports ----
+const recentErrors: Array<{ at: string; where: string; message: string }> = [];
+function recordError(where: string, e: unknown) {
+  recentErrors.push({ at: new Date().toISOString(), where, message: String((e as Error)?.stack ?? (e as Error)?.message ?? e).slice(0, 2000) });
+  if (recentErrors.length > 100) recentErrors.shift();
+}
+{
+  const origHandle = ipcMain.handle.bind(ipcMain);
+  ipcMain.handle = ((channel: string, fn: (...args: any[]) => unknown) =>
+    origHandle(channel, async (...args: any[]) => {
+      try {
+        return await fn(...args);
+      } catch (e) {
+        recordError(channel, e);
+        throw e;
+      }
+    })) as typeof ipcMain.handle;
+}
+process.on('uncaughtException', (e) => recordError('uncaught', e));
+process.on('unhandledRejection', (e) => recordError('unhandled', e));
 
 const store = new Store(path.join(app.getPath('documents'), 'OmniQuad Hub'), path.join(app.getAppPath(), 'data', 'parts.json'));
 const backupsDir = () => store.backupsDir;
@@ -314,6 +337,25 @@ ipcMain.handle('logs:analyze', async (_e, name: string) => {
   return reports;
 });
 ipcMain.handle('lib:journal', () => store.journal());
+ipcMain.handle('bug:report', async (_e, description: string) => {
+  const at = new Date();
+  const text = buildBugReport({
+    at,
+    description: String(description ?? ''),
+    appVersion: app.getVersion(),
+    platform: `${process.platform} ${os.release()}`,
+    state: { ...state(), identity: conn.identity ? { summary: conn.identity.summary, problems: conn.identity.problems } : undefined },
+    journal: await store.journal(),
+    errors: recentErrors,
+    latestBackup: await store.latestBackup().catch(() => undefined),
+  });
+  const dir = path.join(app.getPath('documents'), 'OmniQuad Hub', 'bug-reports');
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, bugReportFileName(at));
+  await writeFile(file, text, 'utf8');
+  shell.showItemInFolder(file);
+  return { file, errors: recentErrors.length };
+});
 ipcMain.handle('lib:addNote', async (_e, text: string) => {
   const t = String(text ?? '').trim().slice(0, 2000);
   if (t) await store.addJournal({ kind: 'note', text: t });
