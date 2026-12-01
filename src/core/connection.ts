@@ -9,6 +9,7 @@ import { pickFcPort, PortInfo } from './ports';
 import { checkAuxAgainstCurrent, checkCommand, PolicyContext, PolicyResult } from './policy';
 import { isProtectedAux, isProtectedSetting, protectedAuxText, protectedSettings } from './quadprofile';
 import { Receiver, Transport } from './transport';
+import { BLE_PATH } from './ble';
 import { backupFileName, backupHeader } from './backup';
 import { editsToLines, valuesFromDumps } from './tuning';
 import { DiffEntry, parseDiff } from './diff';
@@ -830,7 +831,7 @@ export class ConnectionManager {
       const r = decodeMspV1(rx.bytes());
       if (r.frame && r.frame.cmd === cmd) frame = r.frame;
       return !!frame;
-    }, 2000, `MSP reply ${cmd}`);
+    }, 2000 * (this.transport!.slowFactor ?? 1), `MSP reply ${cmd}`);
     if (frame!.error) throw new Error(`FC refused MSP command ${cmd}`);
     return frame!;
   }
@@ -851,17 +852,19 @@ export class ConnectionManager {
 
   /** After a reboot the USB port disappears and comes back, maybe under a new COM number. */
   private async waitForFc(): Promise<{ ok: true } | Extract<ConnectResult, { ok: false }>> {
-    const deadline = Date.now() + (this.deps.rebootTimeoutMs ?? 10000);
+    // Bluetooth: reopen the same link (the screen reconnects it); USB may come back on a new COM number.
+    const ble = this.portPath === BLE_PATH;
+    const deadline = Date.now() + (this.deps.rebootTimeoutMs ?? 10000) * (ble ? 2 : 1);
     await this.deps.sleep(1500);
     let last: { ok: true } | Extract<ConnectResult, { ok: false }> = { ok: false, reason: 'no-port', message: '' };
     while (Date.now() < deadline) {
-      last = await this.open();
+      last = await this.open(ble ? BLE_PATH : undefined);
       if (last.ok) return last;
       await this.deps.sleep(500);
     }
     return last.ok
       ? last
-      : { ok: false, reason: 'replug', message: "The FC didn't come back after rebooting. Unplug USB and plug it back in, then connect again." };
+      : { ok: false, reason: 'replug', message: ble ? "The FC's Bluetooth didn't come back after the FC restarted. Check the battery is still in, then connect again." : "The FC didn't come back after rebooting. Unplug USB and plug it back in, then connect again." };
   }
 
   private async closeTransport(): Promise<void> {

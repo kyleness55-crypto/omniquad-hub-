@@ -69,6 +69,7 @@ interface Window {
       bleData(bytes: number[]): void;
       bleAck(id: number, err?: string): void;
       bleDropped(): void;
+      bleUp(up: boolean): void;
       onBleWrite(cb: (id: number, bytes: number[]) => void): void;
       onBleClose(cb: () => void): void;
       switchMode(mode: string, discardUnsaved?: boolean): Promise<{ result: ConnectResult; state: AppState }>;
@@ -3835,6 +3836,7 @@ async function bleOpen(): Promise<{ ok: boolean; message: string }> {
       // The FC reboots after Save: try to get the link back for the reconnect.
       device.addEventListener('gattserverdisconnected', () => {
         bleLink.write = undefined;
+        window.omni.bleUp(false);
         if (bleLink.device !== device) return;
         void (async () => {
           for (let i = 0; i < 8 && bleLink.device === device; i++) {
@@ -3868,9 +3870,11 @@ async function bleAttach(device: NonNullable<typeof bleLink.device>, known: Arra
   });
   await notify.startNotifications();
   bleLink.write = write;
+  window.omni.bleUp(true);
   return { ok: true, message: `Bluetooth: ${device.name ?? found.name}` };
 }
 function bleClose() {
+  window.omni.bleUp(false);
   const d = bleLink.device;
   bleLink.device = undefined;
   bleLink.write = undefined;

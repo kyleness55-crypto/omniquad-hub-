@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('omni', {
   bleData: (bytes: number[]) => ipcRenderer.send('ble:data', bytes),
   bleAck: (id: number, err?: string) => ipcRenderer.send('ble:ack', id, err),
   bleDropped: () => ipcRenderer.send('ble:dropped'),
+  bleUp: (up: boolean) => ipcRenderer.send(up ? 'ble:up' : 'ble:down'),
   onBleWrite: (cb: (id: number, bytes: number[]) => void) => ipcRenderer.on('ble:write', (_e, id: number, bytes: number[]) => cb(id, bytes)),
   onBleClose: (cb: () => void) => ipcRenderer.on('ble:close', () => cb()),
   switchMode: (mode: string, discardUnsaved = false) => ipcRenderer.invoke('conn:switch', mode, discardUnsaved),

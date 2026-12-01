@@ -88,13 +88,23 @@ function newBleBridge(): BleBridge {
 }
 ipcMain.on('ble:data', (_e, bytes: number[]) => ble?.push(Uint8Array.from(bytes)));
 ipcMain.on('ble:ack', (_e, id: number, err?: string) => bleAcks.get(id)?.(err));
-ipcMain.on('ble:dropped', () => { ble?.dropped(); });
+ipcMain.on('ble:dropped', () => { bleUp = false; ble?.dropped(); });
+/** The screen has a working GATT link (set on attach, cleared when the FC's Bluetooth drops, e.g. on reboot). */
+let bleUp = false;
+ipcMain.on('ble:up', () => { bleUp = true; });
+ipcMain.on('ble:down', () => { bleUp = false; });
+async function openBle(): Promise<BleBridge> {
+  const until = Date.now() + 12000;
+  while (!bleUp && Date.now() < until) await new Promise((r) => setTimeout(r, 250));
+  if (!bleUp) throw new Error('Bluetooth link is not ready');
+  return newBleBridge();
+}
 ipcMain.handle('ble:devices', () => BLE_DEVICES);
 
 const realConn = new ConnectionManager({
   onSnapshot: (part) => store.mergeSnapshot(part as Partial<PracticeSnapshot>),
   listPorts,
-  openPort: async (p) => (p === BLE_PATH ? newBleBridge() : openPort(p)),
+  openPort: async (p) => (p === BLE_PATH ? openBle() : openPort(p)),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   now: () => new Date(),
   saveBackup: async (name, contents) => {
