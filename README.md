@@ -1,12 +1,12 @@
 # OmniQuad Hub
 
-**One Windows app for your FPV quad.** Betaflight setup and tuning, blackbox log analysis, ESC settings and firmware, and your EdgeTX radio, all in one place. Claude is built in to explain things in plain words.
+**One Windows app for your FPV quad, over USB or Bluetooth.** Betaflight setup and tuning, blackbox log analysis, ESC settings and firmware, and your EdgeTX radio, all in one place. Claude is built in to explain things in plain words.
 
 It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, using the same tabs, setting names and protocols, so nothing feels unfamiliar. On top of that it adds backups, safety checks and plain-language help.
 
 [**Download the latest installer**](https://github.com/kyleness55-crypto/omniquad-hub-/releases/latest) · [**User guide**](docs/wiki/README.md) · Windows 10/11 · updates itself
 
-![Setup tab](docs/screenshots/setup.png)
+![Home tab](docs/screenshots/home.png)
 
 ---
 
@@ -18,6 +18,7 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 - [Getting started](#getting-started)
 - [Compatibility](docs/wiki/20-compatibility.md)
 - [Safety first](#safety-first)
+- [What's been tested on real gear](#whats-been-tested-on-real-gear)
 - [Where your files live](#where-your-files-live)
 - [Developing](#developing)
 - [Licence](#licence)
@@ -26,9 +27,13 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 
 ### Flight controller (Betaflight 4.5)
 - **One Connect button.** Finds the flight controller's USB port by itself and gives a clear message when another app is using it.
+- **Bluetooth too:** pick **Betaflight (Bluetooth)** to connect without a cable to an FC with Bluetooth (for example SpeedyBee boards), the same link the SpeedyBee phone app uses. Needs a PC with Bluetooth 4.0 or newer (a USB adapter is fine).
 - **Checks the quad on connect:** board, firmware, battery cell count and active PID profile. It catches the "battery plugged in after USB reads 1S" trap.
 - **The usual Configurator tabs:** Setup (live 3D model, accelerometer calibration), Ports, Configuration, Power & Battery, Failsafe, GPS, PID Tuning (sliders and numbers, all profiles), Receiver, Modes, Adjustments, Motors, OSD, Video Transmitter, LED Strip, Sensors, Blackbox and CLI.
-- **Motor test** with safety locks: a props-off check, a battery check, a 35% cap and a watchdog.
+- **Motor test** with safety locks: a props-off check, a battery check, a speed limit (35% by default, up to 100% with a warning) and a watchdog.
+- **Motor order and direction wizard:** each motor spins slowly in turn and you click where it is; the app sets the motor order (backup first) and then checks each motor spins the right way.
+- **Video Transmitter:** band, channel and power, **power on a switch** (what each switch position sets), and the VTX table's power levels.
+- **Everything Configurator lets you edit,** plus the things it leaves to the CLI: beeper and DShot beacon conditions, OSD warnings, stats and timers, resource (pin) remapping with a backup first, and list settings like RPM filter weights.
 - **Firmware Flasher:** cloud build or local `.hex`, a board check, a backup before flashing, and your settings restored afterwards.
 - **Presets** from the official Betaflight presets repository, plus your own.
 - **Starting tune wizard** and a **"Change the feel"** card: small, explained steps from your current tune.
@@ -39,7 +44,7 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 - **Log viewer** you can scrub through, with **goggle DVR video synced** to the log.
 
 ### ESCs (BLHeli_S / Bluejay)
-- Read and write ESC settings, **startup songs** (editor, presets, preview), and **restore from a backup**.
+- Read and write ESC settings, **startup songs** (editor, preview, and the same ready-made song list as ESC Configurator), and **restore from a backup**.
 - **Bluejay firmware flasher:** one ESC at a time, with layout checks, settings carried over, and protection against bricking an ESC.
 
 ### Radio (EdgeTX + ExpressLRS)
@@ -55,6 +60,9 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 - **Journal** of every change, **Build & Parts** list, and a **3D Build** view with weight, thrust-to-weight and flight-time estimates.
 - **Practice mode:** a pretend quad built from your real settings, so you can explore without plugging anything in.
 
+### Look
+- Grouped menu with a colour per group, and **Dark, Light and High contrast** themes (Home tab).
+
 ### Claude panel (optional, off by default)
 - Turn it on from the **Home** tab. Nothing is sent to Claude while it's off.
 - Ask "what does this do?" or "is this OK for my quad?" about whatever is on screen. It can also search the web, for example to find parts.
@@ -62,6 +70,10 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 - **Claude only suggests.** Suggested CLI lines go into a review box, and the app's safety rules still check them.
 
 ## Screenshots
+
+| Home (Light theme) | Video Transmitter: power on a switch |
+|---|---|
+| ![Home light](docs/screenshots/home-light.png) | ![VTX](docs/screenshots/vtx.png) |
 
 | Log viewer with DVR sync | Noise spectrum |
 |---|---|
@@ -80,6 +92,7 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 1. Download **OmniQuad-Hub-Setup-x.y.z.exe** from [Releases](https://github.com/kyleness55-crypto/omniquad-hub-/releases/latest) and run it.
 2. **Props off.** Plug the **battery in first, then USB**.
 3. Pick **Betaflight** in the Mode dropdown and click **Connect**. A backup is saved straight away.
+   No cable? Pick **Betaflight (Bluetooth)**: battery in, close any phone app using the quad's Bluetooth, then **Connect**.
 4. For ESCs pick **ESC**. For your radio pick **Radio (EdgeTX)** and set the radio to USB Storage.
 5. Optional: turn on the Claude panel from the **Home** tab and add your Anthropic API key in its **Settings**. The app works fully without it.
 
@@ -92,11 +105,25 @@ When a new version is out, a bar at the top offers to install it. Updates never 
 The app is built so a beginner can't easily make a bad mistake:
 
 - **Nothing is saved to the flight controller** until you press Save and confirm.
-- **Your own locks:** settings and switch channels you lock in the **My quad** card (Home tab) are never changed by the app, presets, restores or Claude. A new install starts with nothing locked.
+- **Your own locks:** settings and switch channels you lock in the **My quad** card (Home tab) are never changed by the app, presets, restores or Claude. A new install starts with nothing locked. Where a lock shows (🔒), an **Unlock** button lifts it after a warning.
 - `defaults` in the CLI asks first and saves a full backup before the reset. Commands that bypass the flashers (`bl`, `dfu`, `escprog`, `flash_erase`, passthrough) are blocked in the CLI: flashing only happens through the flasher screens, after a backup and a confirm.
 - Things that can make a quad fly wrong are unlocked only behind a tick and a warning: radio stick channels CH1-4, taking motor direction from an ESC backup, and preset switch/port/wiring lines.
 - ESC and radio writes always take a **backup first**, show what will change, and **read back** to check.
-- The motor test only spins motors with props off, below 35% and with a watchdog that stops them.
+- The motor test only spins motors with props off, under the speed limit you picked (35% unless you choose more and confirm) and with a watchdog that stops them.
+- **You fly at your own risk.** Always check your quad on the bench (props off) after any change, and keep a backup. Some features have not been tried on real hardware yet: see below.
+
+## What's been tested on real gear
+
+OmniQuad Hub is new, and most of it is tested against a simulated flight controller, ESCs and radio files (`npm test`). On a real quad (SpeedyBee F405 V4, Betaflight 4.5.5, Bluejay ESCs, EdgeTX TX12), as of 0.20.1:
+
+| Tried on a real quad | Not tried on real hardware yet |
+|---|---|
+| USB connect, backups, CLI, settings tabs, Save | Firmware Flasher (FC) and Bluejay ESC flasher |
+| Bluetooth connect, editing and saving VTX switch power, then flying it | Restore to quad (Backups tab) and ESC restore |
+| Blackbox log import and analysis | Motor order/direction wizard, motor test above 35% |
+| | Radio tab on a real radio, resource remap, Bluetooth reconnect after the FC restarts |
+
+If you try one of the untested parts, please use **Report a problem** on the Journal tab, or open an issue, and say what happened. Report what works too.
 
 ## Where your files live
 
