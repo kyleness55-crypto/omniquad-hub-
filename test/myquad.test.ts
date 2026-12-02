@@ -247,3 +247,22 @@ describe('parts catalog', () => {
 it('sha256 helper agrees with node', () => {
   expect(createHash('sha256').update('x').digest('hex')).toHaveLength(64);
 });
+
+describe('editing every spec', () => {
+  it('keeps specs outside the main list, edits them, adds and removes others', async () => {
+    const { formFromPart, partFromForm, extraValue, specLabel } = await import('../src/core/catalog');
+    const part = { id: 'x-esc', category: 'esc' as const, brand: 'X', model: 'Y', specs: { currentA: 60, cells: '2-6S', firmware: 'Bluejay', burstA: 70, bec: true, pwmKhz: [24, 48] }, source: 's', verified: true };
+    const f = formFromPart(part);
+    expect(f.extra).toEqual({ burstA: '70', bec: 'yes', pwmKhz: '24, 48' });
+    f.extra = { burstA: '75', pwmKhz: '24, 48', 'input voltage V': '7-26' }; // bec removed, one added
+    const r = partFromForm(f, [], '2026-12-02');
+    expect(r.errors).toEqual([]);
+    expect(r.part!.specs).toMatchObject({ currentA: 60, burstA: 75, pwmKhz: [24, 48], inputVoltageV: '7-26' });
+    expect(r.part!.specs.bec).toBeUndefined();
+    expect(extraValue('yes')).toBe(true);
+    expect(extraValue('3.5')).toBe(3.5);
+    expect(extraValue('DShot, PWM')).toEqual(['DShot', 'PWM']);
+    expect(specLabel('maxCurrentA')).toBe('Max current (A)');
+    expect(specLabel('inputVoltageV')).toBe('Input voltage (V)');
+  });
+});

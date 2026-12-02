@@ -39,7 +39,7 @@ interface LoadedPreset { preset: PresetData; path: string; chosen: number[] }
 interface QuadProfileR { version: 1; name: string; board: string; protectedSettings: string[]; protectedAux: Array<{ channel: number; label: string }>; pidProfiles: Record<string, string>; mainPidProfile: number; lockMotorDirection: boolean; parts: string[]; pilotNotes: string }
 interface CatalogStatusR { mode: 'startup' | 'daily' | 'off'; lastCheck?: string; lastResult?: string; version: number; updated: string; from: 'bundled' | 'downloaded'; count: number; checking: boolean }
 interface PartFieldR { key: string; label: string; unit?: string; type: 'number' | 'text' | 'list' | 'bool'; hint?: string }
-interface PartFormR { category: string; brand: string; model: string; weightG?: string; specs: Record<string, string>; link?: string; priceUsd?: string; notes?: string; source?: string }
+interface PartFormR { category: string; brand: string; model: string; weightG?: string; specs: Record<string, string>; extra?: Record<string, string>; link?: string; priceUsd?: string; notes?: string; source?: string }
 interface PartsView { lib: { updated: string; parts: Part[] }; totals: Totals; fits: Record<string, FitItem[]> }
 interface HomeView { lastBackup?: BackupInfo; backupCount: number; logCount: number; recent: JournalEntry[]; totals: Totals; attention: Array<{ level: string; text: string }> }
 interface TuneMeta { min?: number; max?: number; options?: string[]; locked: boolean; scope?: string }
@@ -2822,13 +2822,7 @@ function addPartCard(): string {
   const f = pa.form;
   const fields = F.fields[f.category] ?? [];
   const inp = (id: string, val: string | undefined, ph = '', cls = '') => `<input id="${id}" class="${cls}" value="${esc(val ?? '')}" placeholder="${esc(ph)}">`;
-  const specRows = fields
-    .map((fd) => `<tr><td>${esc(fd.label)}${fd.unit ? ` <span class="muted">(${esc(fd.unit)})</span>` : ''}</td><td>${
-      fd.type === 'bool'
-        ? `<select data-pspec="${fd.key}"><option value="">not known</option><option value="yes" ${f.specs[fd.key] === 'yes' ? 'selected' : ''}>yes</option><option value="no" ${f.specs[fd.key] === 'no' ? 'selected' : ''}>no</option></select>`
-        : `<input data-pspec="${fd.key}" value="${esc(f.specs[fd.key] ?? '')}" placeholder="${esc(fd.hint ?? '')}" ${fd.type === 'number' ? 'inputmode="decimal"' : ''}>`
-    }</td></tr>`)
-    .join('');
+  const specRows = specInputs(fields, f.specs, f.extra ?? {}, 'p');
   const msg = pa.msg ? `<div class="${pa.msg.kind === 'ok' ? 'ok' : pa.msg.kind === 'info' ? 'problem info' : 'problem stop'}">${esc(pa.msg.text)}</div>` : '';
   return `<details class="card" id="pa-card" ${pa.open ? 'open' : ''}><summary><h3 style="display:inline">${pa.editId ? 'Edit part' : 'Add a part'}</h3> <span class="muted small-text">from a link, pasted specs, or by hand</span></summary>
     ${claudeOn() ? `<div class="card inner"><h4>Let Claude read the specs</h4>
@@ -2877,11 +2871,51 @@ function catalogCard(all: Part[]): string {
     <table class="list parts">${rows || '<tr><td class="muted">Nothing here yet. Add it with "Add a part" above, then Share it so others get it too.</td></tr>'}</table></div>`;
 }
 
+/** Readable label for a spec key: "maxCurrentA" -> "Max current (A)". Same rule as the core's specLabel. */
+function specLabelR(key: string): string {
+  const units: Array<[RegExp, string]> = [[/Mm$/, 'mm'], [/In$/, 'in'], [/G$/, 'g'], [/Mah$/, 'mAh'], [/Mw$/, 'mW'], [/Deg$/, '°'], [/Mohm$/, 'mΩ'], [/Hz$/, 'Hz'], [/V$/, 'V'], [/A$/, 'A']];
+  let unit = '';
+  let k = key;
+  for (const [re, u] of units) if (re.test(k) && k.length > 2) { unit = u; k = k.replace(re, ''); break; }
+  const words = k.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${unit ? ` (${unit})` : ''}`;
+}
+
+/**
+ * Rows for every spec of a part: the main fields for its type, then all its other specs
+ * (kept, editable, removable), then an empty row to add your own. `a` prefixes the data attributes.
+ */
+function specInputs(fields: PartFieldR[], specs: Record<string, string>, extra: Record<string, string>, a: string): string {
+  const main = fields
+    .map((fd) => `<tr><td>${esc(fd.label)}${fd.unit ? ` <span class="muted">(${esc(fd.unit)})</span>` : ''}</td><td>${
+      fd.type === 'bool'
+        ? `<select data-${a}spec="${fd.key}"><option value="">not known</option><option value="yes" ${specs[fd.key] === 'yes' ? 'selected' : ''}>yes</option><option value="no" ${specs[fd.key] === 'no' ? 'selected' : ''}>no</option></select>`
+        : `<input data-${a}spec="${fd.key}" value="${esc(specs[fd.key] ?? '')}" placeholder="${esc(fd.hint ?? '')}" ${fd.type === 'number' ? 'inputmode="decimal"' : ''}>`
+    }</td></tr>`)
+    .join('');
+  const other = Object.entries(extra)
+    .map(([k, v]) => `<tr class="xspec"><td>${esc(specLabelR(k))}<input type="hidden" data-${a}xk value="${esc(k)}"></td><td><input data-${a}xv value="${esc(v)}"> <button class="small" data-${a}xdel title="Remove this spec">✕</button></td></tr>`)
+    .join('');
+  const add = `<tr class="xspec add"><td><input data-${a}xk placeholder="Add a spec, e.g. input voltage V"></td><td><input data-${a}xv placeholder="value, e.g. 7-26"></td></tr>`;
+  return `${main}${other ? `<tr><td colspan="2" class="muted small-text">Other specs</td></tr>${other}` : ''}${add}`;
+}
+
+/** Other specs from the editor rows (blank values left out, so clearing a value removes it). */
+function readExtraSpecs(a: string, root: ParentNode): Record<string, string> {
+  const out: Record<string, string> = {};
+  root.querySelectorAll<HTMLTableRowElement>('tr.xspec').forEach((tr) => {
+    const k = tr.querySelector<HTMLInputElement>(`[data-${a}xk]`)?.value.trim();
+    const v = tr.querySelector<HTMLInputElement>(`[data-${a}xv]`)?.value.trim();
+    if (k && v) out[k] = v;
+  });
+  return out;
+}
+
 function readPartForm(): PartFormR {
   const v = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value ?? '';
   const specs: Record<string, string> = {};
   document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-pspec]').forEach((el) => { if (el.value.trim()) specs[el.dataset.pspec!] = el.value.trim(); });
-  return { category: v('pa-cat') || pa.form.category, brand: v('pa-brand'), model: v('pa-model'), weightG: v('pa-weight'), specs, link: v('pa-link'), priceUsd: v('pa-price'), notes: v('pa-notes'), source: v('pa-source') };
+  return { category: v('pa-cat') || pa.form.category, brand: v('pa-brand'), model: v('pa-model'), weightG: v('pa-weight'), specs, extra: readExtraSpecs('p', document), link: v('pa-link'), priceUsd: v('pa-price'), notes: v('pa-notes'), source: v('pa-source') };
 }
 
 function wireParts() {
@@ -2889,6 +2923,7 @@ function wireParts() {
   const keep = () => { if (document.getElementById('pa-brand')) pa.form = readPartForm(); pa.url = (document.getElementById('pa-url') as HTMLInputElement | null)?.value ?? pa.url; pa.text = (document.getElementById('pa-text') as HTMLTextAreaElement | null)?.value ?? pa.text; };
   document.getElementById('pa-card')?.addEventListener('toggle', (e) => { pa.open = (e.target as HTMLDetailsElement).open; });
   document.getElementById('pa-cat')?.addEventListener('change', () => { keep(); pa.form.specs = {}; render(); });
+  document.querySelectorAll<HTMLElement>('[data-pxdel]').forEach((b) => b.addEventListener('click', () => { b.closest('tr')?.remove(); keep(); render(); }));
   document.getElementById('pa-onquad')?.addEventListener('change', (e) => { pa.onQuad = (e.target as HTMLInputElement).checked; });
   document.getElementById('pa-clear')?.addEventListener('click', () => { pa.form = { category: pa.form.category, brand: '', model: '', specs: {} }; pa.editId = undefined; pa.msg = undefined; pa.url = ''; pa.text = ''; render(); });
   document.getElementById('pa-read')?.addEventListener('click', async () => {
@@ -3132,7 +3167,7 @@ function wirePresets() {
 
 declare const THREE: any;
 const SLOT_LABEL: Record<string, string> = { frame: 'Frame', motor: 'Motors', prop: 'Props', stack: 'Stack', fc: 'Flight controller', esc: 'ESC', camera: 'Camera', vtx: 'VTX', antenna: 'VTX antenna', receiver: 'Receiver', battery: 'Battery' };
-const v3: { ids?: string[]; view?: BuildView; yaw: number; pitch: number; dist?: number; picked?: string; pickedLabel?: string } = { yaw: -35, pitch: 28 };
+const v3: { ids?: string[]; view?: BuildView; yaw: number; pitch: number; dist?: number; picked?: string; pickedLabel?: string; edit?: { slot: string; id: string; form: PartFormR; msg?: string }; fields?: Record<string, PartFieldR[]> } = { yaw: -35, pitch: 28 };
 let v3live: { renderer: any; raf: number; ro?: ResizeObserver } | undefined;
 
 function stop3d() {
@@ -3153,9 +3188,18 @@ async function build3dTab(): Promise<string> {
     .map((c) => {
       const opts = view.parts.filter((p) => p.category === c);
       if (!opts.length) return '';
-      const cur = view.chosen.find((id) => opts.some((p) => p.id === id));
+      const cur = view.chosen.find((id) => opts.some((p) => p.id === id)) ?? opts[0]?.id;
       const optHtml = opts.map((p) => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.brand)} ${esc(p.model)}${p.owned ? ' (yours)' : ''}</option>`).join('');
-      return `<tr><td>${esc(SLOT_LABEL[c] ?? c)}</td><td><select data-slot="${esc(c)}"${opts.length < 2 ? ' disabled' : ''}>${optHtml}</select></td></tr>`;
+      const ed = v3.edit?.slot === c && v3.edit.id === cur ? v3.edit : undefined;
+      const editor = ed && v3.fields
+        ? `<tr class="v3-edit"><td colspan="2"><table class="kv tunekv v3-spec" data-v3form>
+            <tr><td>Weight <span class="muted">(g, one piece)</span></td><td><input data-v3weight value="${esc(ed.form.weightG ?? '')}" inputmode="decimal"></td></tr>
+            ${specInputs(v3.fields[ed.form.category] ?? [], ed.form.specs, ed.form.extra ?? {}, 'v')}</table>
+            ${ed.msg ? `<div class="problem stop">${esc(ed.msg)}</div>` : ''}
+            <p><button class="primary small" id="v3-save">Save specs</button> <button class="small" id="v3-cancel">Cancel</button>
+            <span class="muted small-text">${view.parts.find((p) => p.id === cur)?.mine ? 'Saves your part.' : 'A catalog part is saved as your own copy, so catalog updates never undo your edit.'}</span></p></td></tr>`
+        : '';
+      return `<tr><td>${esc(SLOT_LABEL[c] ?? c)}</td><td class="v3-slot"><select data-slot="${esc(c)}"${opts.length < 2 ? ' disabled' : ''}>${optHtml}</select>${cur ? ` <button class="small" data-v3edit="${esc(c)}" data-id="${esc(cur)}" title="${ed ? 'Close the spec editor' : 'Edit this part\'s specs'}" aria-label="Edit specs">${ed ? '▴' : '✎'}</button>` : ''}</td></tr>${editor}`;
     })
     .join('');
   const icon = (l: string) => (l === 'ok' ? '✔' : l === 'no' ? '✖' : '?');
@@ -3197,6 +3241,40 @@ function wire3d() {
       render();
     }),
   );
+  document.querySelectorAll<HTMLElement>('[data-v3edit]').forEach((b) => b.addEventListener('click', async () => {
+    if (v3.edit?.slot === b.dataset.v3edit) { v3.edit = undefined; return render(); }
+    const id = b.dataset.id!;
+    const [form, fields] = await Promise.all([window.omni.partForm(id), v3.fields ? Promise.resolve({ fields: v3.fields }) : window.omni.partFields()]);
+    if (!form) return;
+    v3.fields = fields.fields;
+    v3.edit = { slot: b.dataset.v3edit!, id, form };
+    render();
+  }));
+  const readV3 = (): PartFormR | undefined => {
+    const box = document.querySelector('[data-v3form]');
+    if (!box || !v3.edit) return undefined;
+    const specs: Record<string, string> = {};
+    box.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-vspec]').forEach((el) => { if (el.value.trim()) specs[el.dataset.vspec!] = el.value.trim(); });
+    return { ...v3.edit.form, weightG: box.querySelector<HTMLInputElement>('[data-v3weight]')?.value ?? v3.edit.form.weightG, specs, extra: readExtraSpecs('v', box) };
+  };
+  document.querySelectorAll<HTMLElement>('[data-vxdel]').forEach((b) => b.addEventListener('click', () => {
+    b.closest('tr')?.remove();
+    const f = readV3();
+    if (f && v3.edit) v3.edit.form = f;
+    render();
+  }));
+  document.getElementById('v3-cancel')?.addEventListener('click', () => { v3.edit = undefined; render(); });
+  document.getElementById('v3-save')?.addEventListener('click', async () => {
+    const f = readV3();
+    if (!f || !v3.edit) return;
+    const owned = !!v3.view?.parts.find((p) => p.id === v3.edit!.id)?.owned;
+    const r = await window.omni.partSaveForm(f, v3.edit.id, owned);
+    if (!r.part) {
+      v3.edit.form = f;
+      v3.edit.msg = r.errors.join(' ');
+    } else v3.edit = undefined; // stats and the model update from the saved part
+    render();
+  });
   document.getElementById('v3-reset')?.addEventListener('click', () => {
     v3.ids = undefined;
     v3.picked = undefined;

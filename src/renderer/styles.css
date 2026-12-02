@@ -434,3 +434,14 @@ label.button { display: inline-flex; align-items: center; cursor: pointer; }
 .live-row { align-items: center; gap: 10px; margin-bottom: 6px; }
 .add-part-row { align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .add-part-row label.stack { display: flex; flex-direction: column; gap: 4px; }
+
+/* Spec editors */
+tr.xspec input { width: 100%; max-width: 260px; }
+tr.xspec.add input { border-style: dashed; }
+.v3-slot { display: flex; gap: 6px; align-items: center; }
+.v3-edit > td { padding: 6px 0 10px; }
+.v3-spec input, .v3-spec select { max-width: 160px; }
+.v3-slot select { flex: 1; min-width: 0; }
+.v3-slot button { flex: none; }
+tr.xspec td:last-child { display: flex; gap: 6px; align-items: center; }
+.v3-spec td:first-child { width: 45%; }

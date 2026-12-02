@@ -186,6 +186,8 @@ export interface PartForm {
   model: string;
   weightG?: string;
   specs: Record<string, string>;
+  /** Specs outside the main list for this part type (kept, and editable), plus ones you add. Key -> value. */
+  extra?: Record<string, string>;
   link?: string;
   priceUsd?: string;
   notes?: string;
@@ -216,6 +218,15 @@ export function partFromForm(f: PartForm, existingIds: Iterable<string>, today: 
     } else if (fd.type === 'bool') {
       specs[fd.key] = /^(y|yes|true|1|on)$/i.test(raw);
     } else specs[fd.key] = raw.slice(0, 80);
+  }
+  // Other specs: keep their type (number, yes/no, list of numbers, text).
+  for (const [k0, v0] of Object.entries(f.extra ?? {})) {
+    const k = k0.trim().replace(/\s+(\w)/g, (_, c: string) => c.toUpperCase()).replace(/[^\w]/g, '').slice(0, 40);
+    const raw = String(v0 ?? '').trim();
+    if (!k || !raw) continue;
+    if (fields.some((fd) => fd.key === k)) continue; // the main field wins
+    if (!/^[A-Za-z]\w*$/.test(k)) { errors.push(`Spec name "${k0}": use letters and numbers.`); continue; }
+    specs[k] = extraValue(raw);
   }
   let weightG: number | undefined;
   if (f.weightG?.trim()) {
@@ -254,13 +265,16 @@ export function partFromForm(f: PartForm, existingIds: Iterable<string>, today: 
 /** Part -> form values (for editing a draft Claude made, or a part you added). */
 export function formFromPart(p: Part): PartForm {
   const specs: Record<string, string> = {};
-  for (const fd of PART_FIELDS[p.category] ?? []) {
-    const v = p.specs[fd.key];
+  const extra: Record<string, string> = {};
+  const show = (v: unknown) => (Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v));
+  const main = new Set((PART_FIELDS[p.category] ?? []).map((fd) => fd.key));
+  for (const [k, v] of Object.entries(p.specs ?? {})) {
     if (v === undefined) continue;
-    specs[fd.key] = Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v);
+    if (main.has(k)) specs[k] = show(v);
+    else extra[k] = show(v);
   }
   const l = p.links?.[0];
-  return { category: p.category, brand: p.brand, model: p.model, weightG: p.weightG ? String(p.weightG) : '', specs, link: l?.url ?? '', priceUsd: l?.priceUsd ? String(l.priceUsd[0]) : '', notes: p.notes ?? '', source: p.source };
+  return { category: p.category, brand: p.brand, model: p.model, weightG: p.weightG ? String(p.weightG) : '', specs, extra, link: l?.url ?? '', priceUsd: l?.priceUsd ? String(l.priceUsd[0]) : '', notes: p.notes ?? '', source: p.source };
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -299,4 +313,25 @@ export function shareIssueUrl(p: Part): string {
   ].join('\n');
   const q = new URLSearchParams({ title, body, labels: 'part-submission' });
   return `https://github.com/${CATALOG_REPO}/issues/new?${q.toString()}`;
+}
+
+
+/** A value typed for an "other" spec: a number, yes/no, a list of numbers, or text. */
+export function extraValue(raw: string): number | boolean | number[] | string[] | string {
+  const t = raw.trim();
+  if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+  if (/^(yes|no|true|false)$/i.test(t)) return /^(yes|true)$/i.test(t);
+  if (/^-?\d+(\.\d+)?(\s*,\s*-?\d+(\.\d+)?)+$/.test(t)) return t.split(',').map((x) => Number(x.trim()));
+  if (t.includes(',')) return t.split(',').map((x) => x.trim()).filter(Boolean).map((x) => x.slice(0, 60)).slice(0, 20);
+  return t.slice(0, 120);
+}
+
+/** Readable label for a spec key: "maxCurrentA" -> "Max current (A)". */
+export function specLabel(key: string): string {
+  const units: Array<[RegExp, string]> = [[/Mm$/, 'mm'], [/In$/, 'in'], [/G$/, 'g'], [/Mah$/, 'mAh'], [/Mw$/, 'mW'], [/Deg$/, '°'], [/Mohm$/, 'mΩ'], [/Hz$/, 'Hz'], [/V$/, 'V'], [/A$/, 'A']];
+  let unit = '';
+  let k = key;
+  for (const [re, u] of units) if (re.test(k) && k.length > 2) { unit = u; k = k.replace(re, ''); break; }
+  const words = k.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${unit ? ` (${unit})` : ''}`;
 }
