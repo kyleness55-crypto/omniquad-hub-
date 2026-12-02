@@ -366,9 +366,22 @@ function renderPracticeBanner() {
   const sw = p.switches
     .map((v, i) => `<span class="sw">AUX${i + 1} ${SW_POS.map(([val, l]) => `<button class="small${Math.abs(v - val) < 250 ? ' primary' : ''}" data-sw="${i}" data-val="${val}">${l}</button>`).join('')}</span>`)
     .join('');
-  b.innerHTML = `<div><b>PRACTICE MODE.</b> A pretend quad made from ${esc(p.source)}. Nothing here reaches your real quad; "Save" only saves inside practice.
+  const small = pref<boolean>('practiceBannerSmall', false);
+  const toggle = `<button class="small pb-toggle" data-pb-toggle title="${small ? 'Show the full practice box' : 'Shrink this box to one line'}">${small ? 'Show ▾' : 'Shrink ▴'}</button>`;
+  b.classList.toggle('collapsed', small);
+  if (small) {
+    const pos = (v: number) => SW_POS.find(([val]) => Math.abs(v - val) < 250)?.[1] ?? String(v);
+    b.innerHTML = `<div class="pb-line"><span><b>PRACTICE MODE</b> · no real quad · ${p.switches.map((v, i) => `AUX${i + 1} ${pos(v)}`).join(', ')}</span>${toggle}</div>`;
+  } else {
+    b.innerHTML = `<div class="pb-line"><div><b>PRACTICE MODE.</b> A pretend quad made from ${esc(p.source)}. Nothing here reaches your real quad; "Save" only saves inside practice.
     ${p.complete ? '' : '<br><span class="small-text">Some settings are Betaflight defaults or placeholders, because only a backup was available. Connect your real quad once and open the Configuration and PID Tuning tabs, and practice will copy every setting.</span>'}</div>
+    ${toggle}</div>
     <div class="row small-text">Pretend switches: ${sw}</div>`;
+  }
+  b.querySelector<HTMLButtonElement>('[data-pb-toggle]')?.addEventListener('click', () => {
+    setPref('practiceBannerSmall', !small);
+    renderPracticeBanner();
+  });
   b.querySelectorAll<HTMLButtonElement>('[data-sw]').forEach((x) =>
     x.addEventListener('click', async () => {
       const cur = [...(state.practice?.switches ?? [1000, 1000, 1000, 1000])];

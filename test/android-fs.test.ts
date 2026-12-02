@@ -25,3 +25,13 @@ describe('Android file store', () => {
     await expect(fs.writeFile('/missing/dir/x.txt', 'x')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
+
+import { newer } from '../src/android/shims/electron-updater';
+describe('Android update check', () => {
+  it('compares versions by number', () => {
+    expect(newer('0.25.0', '0.24.0')).toBe(true);
+    expect(newer('v0.24.10', '0.24.9')).toBe(true);
+    expect(newer('0.24.0', '0.24.0')).toBe(false);
+    expect(newer('0.23.9', '0.24.0')).toBe(false);
+  });
+});
