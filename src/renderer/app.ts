@@ -358,6 +358,17 @@ function renderTopbar() {
 }
 
 const SW_POS: Array<[number, string]> = [[1000, 'low'], [1500, 'mid'], [2000, 'high']];
+/** App version next to the name in the top bar. */
+function showVersion() {
+  const brand = document.querySelector('.topbar .brand');
+  if (!brand || !state.version || brand.querySelector('.ver')) return;
+  const v = document.createElement('small');
+  v.className = 'ver';
+  v.textContent = `v${state.version}`;
+  v.title = `OmniQuad Hub version ${state.version}`;
+  brand.appendChild(v);
+}
+
 function renderPracticeBanner() {
   const b = $('practice-banner');
   const p = state.practice;
@@ -2599,7 +2610,11 @@ function importReport(): string {
 async function homeTab(): Promise<string> {
   const h = await window.omni.home();
   if (!cl.status) cl.status = await window.omni.claudeStatus().catch(() => undefined);
-  const conn = state.mode === 'disconnected' ? 'Not connected. Props off, battery first, then USB, then <b>Connect</b>.' : esc(state.identity?.summary ?? `Connected in ${state.mode} mode`);
+  const conn = state.mode === 'disconnected'
+    ? 'Not connected. Props off, battery first, then plug in USB (or pick Bluetooth), then <b>Connect</b>.'
+    : state.practice
+      ? '<b>Practice mode:</b> a pretend quad, not your real one. Battery and sensor numbers are made up, and nothing here reaches a real quad.'
+      : esc(state.identity?.summary ?? `Connected in ${state.mode} mode`);
   const att = h.attention.length ? h.attention.map((a) => `<div class="problem ${a.level === 'warn' ? '' : 'info'}">${esc(a.text)}</div>`).join('') : '<div class="ok">Nothing needs your attention.</div>';
   const t = h.totals;
   const weight = t.allUpWeightG ? `${t.allUpWeightG} g all-up, thrust-to-weight ${t.thrustToWeight}:1` : `${t.knownWeightG} g known so far (${t.missingWeight.length} part${t.missingWeight.length === 1 ? '' : 's'} not weighed)`;
@@ -4156,7 +4171,7 @@ async function unlockFromProfile(key: string) {
 function lookCard(): string {
   const cur = document.body.dataset.theme ?? 'dark';
   return `<div class="card"><h3>Look</h3><div class="theme-pick">${THEMES.map(([id, l]) => `<button class="${id === cur ? 'on' : ''}" data-theme-pick="${id}">${l}</button>`).join('')}</div>
-    <p class="muted small-text">Only changes how the app looks on this PC.</p></div>`;
+    <p class="muted small-text">Only changes how the app looks on this device.</p></div>`;
 }
 function wireLook() {
   document.querySelectorAll<HTMLElement>('[data-theme-pick]').forEach((b) => (b.onclick = () => {
@@ -4207,6 +4222,7 @@ async function init() {
     }
   });
   state = await window.omni.state();
+  showVersion();
   render();
   initClaude();
 }
