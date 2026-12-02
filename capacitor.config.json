@@ -1,0 +1,9 @@
+{
+  "appId": "com.omniquad.hub",
+  "appName": "OmniQuad Hub",
+  "webDir": "www-android",
+  "android": { "backgroundColor": "#1e1e1e" },
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  }
+}
