@@ -15,7 +15,7 @@ import { buildTotals, checkFit } from '../core/parts';
 import { buildModel, chooseParts, SLOTS } from '../core/build3d';
 import { PROFILE_SETTINGS, SETTINGS } from '../core/settings';
 import { ALL_TAB_SETTINGS, FEATURE_LABELS, TAB_SPECS, parseFeatures, settingValues } from '../core/tabs';
-import { BoardId, MAX_IMAGE_BYTES, IMAGE_TYPES, padChoices, pinoutFromConfig } from '../core/wiring';
+import { BoardId, MAX_IMAGE_BYTES, IMAGE_TYPES, connectionsSvg, fcDiagramSvg, fcPadGroups, padChoices, pinoutFromConfig, wiringConnections } from '../core/wiring';
 import { BAUDS, MODE_NAMES, PORT_GROUPS, checkAuxEdits, checkPorts, decodeOsdPos, encodeOsdPos, parseAux, parseSerial, serialLine, AuxRange, SerialPortCfg } from '../core/portsmodes';
 import { PID_COLUMNS, PID_TABLE, SECTIONS, TUNING_SETTINGS, isLocked, optionsFor, propFilterSuggestion } from '../core/tuning';
 import { listPorts, openPort } from './serial';
@@ -970,22 +970,31 @@ ipcMain.handle('profile:save', async (_e, p: QuadProfile) => {
 });
 // ---- Wiring tab ----
 /** Pinout from the connected quad (or practice quad), else from the last snapshot of the real one. */
-async function wiringPinout(): Promise<{ rows: ReturnType<typeof pinoutFromConfig>; source: string }> {
+async function wiringPinout(): Promise<{ rows: ReturnType<typeof pinoutFromConfig>; source: string; groups?: ReturnType<typeof fcPadGroups>; board?: string }> {
   if (conn.mode === 'betaflight') {
     const c = await conn.readConfig();
-    return { rows: pinoutFromConfig(c.entries, c.features.enabled, c.values), source: practice ? `practice quad (${practice.source})` : 'your quad, connected now' };
+    return { rows: pinoutFromConfig(c.entries, c.features.enabled, c.values), groups: fcPadGroups(c.entries, c.features.enabled, c.values), board: conn.identity?.version?.boardName, source: practice ? `practice quad (${practice.source})` : 'your quad, connected now' };
   }
   const snap = await store.practiceSnapshot();
   const text = snap?.dumpMaster ?? snap?.diff;
   if (!text) return { rows: [], source: '' };
   const entries = parseDiff(text).entries;
   const features = snap?.feature ? parseFeatures(snap.feature).enabled : entries.filter((e) => e.key.startsWith('feature ') && !e.value.startsWith('-')).map((e) => e.key.slice(8));
-  return { rows: pinoutFromConfig(entries, features, settingValues(entries)), source: `the last time the app saw your quad${snap?.at ? ` (${snap.at.slice(0, 10)})` : ''}` };
+  const board = text.match(/^# Betaflight \/ \S+ \((\S+)\)/m)?.[1] ?? text.match(/^board_name\s+(\S+)/m)?.[1];
+  return { rows: pinoutFromConfig(entries, features, settingValues(entries)), groups: fcPadGroups(entries, features, settingValues(entries)), board, source: `the last time the app saw your quad${snap?.at ? ` (${snap.at.slice(0, 10)})` : ''}` };
 }
 ipcMain.handle('wiring:get', async () => {
   const wiring = await store.wiring();
-  const p = await wiringPinout().catch(() => ({ rows: [], source: '' }));
+  const p: Awaited<ReturnType<typeof wiringPinout>> = await wiringPinout().catch(() => ({ rows: [], source: '' }));
+  const parts = (await store.parts().catch(() => ({ parts: [] as Array<{ category: string; brand: string; model: string; owned?: boolean }> }))).parts;
+  const devices = p.rows.length ? wiringConnections(p.rows, parts) : [];
+  const battery = parts.find((x) => x.owned && x.category === 'battery');
+  const motorCount = p.rows.filter((r) => r.board === 'fc' && /^M\d$/.test(r.pad)).length;
   return {
+    devices,
+    fcDiagram: p.groups ? fcDiagramSvg(p.groups, p.board ? `Flight controller (${p.board})` : 'Flight controller') : '',
+    fcGroups: p.groups ?? [],
+    diagram: devices.length ? connectionsSvg(devices, { motorCount, batteryPart: battery ? `${battery.brand} ${battery.model}` : undefined }) : '',
     wiring,
     images: { fc: await store.wiringImage(wiring.fc.image), esc: await store.wiringImage(wiring.esc.image) },
     pinout: p.rows,

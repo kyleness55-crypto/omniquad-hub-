@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseDiff } from '../src/core/diff';
-import { checkWiring, decodeImage, padChoices, pinoutFromConfig, quadSlug } from '../src/core/wiring';
+import { checkWiring, connectionsSvg, decodeImage, fcDiagramSvg, fcPadGroups, padChoices, pinoutFromConfig, quadSlug, wiringConnections } from '../src/core/wiring';
 import { settingValues } from '../src/core/tabs';
 
 const DUMP = `# master
@@ -121,5 +121,43 @@ describe('saved quads and wiring on disk', () => {
     await st.deleteSavedQuad('whoop');
     expect((await st.savedQuads()).map((q) => q.slug)).toEqual(['five-inch']);
     await expect(st.deleteSavedQuad('../x')).rejects.toThrow();
+  });
+});
+
+describe('connections, FC diagram', () => {
+
+  const entries = parseDiff(DUMP).entries;
+  const vals = settingValues(entries);
+  const rows = pinoutFromConfig(entries, ['OSD', 'LED_STRIP'], vals);
+  it('finds each part and its wires', () => {
+    const d = wiringConnections(rows, [{ category: 'receiver', brand: 'HappyModel', model: 'EP1', owned: true }, { category: 'vtx', brand: 'X', model: 'Y', owned: false }]);
+    const by = (id: string) => d.find((x) => x.id === id)!;
+    expect(by('rx').part).toBe('HappyModel EP1');
+    expect(by('rx').wires.map((w) => `${w.from}>${w.to}`)).toEqual(['UART2 TX>RX', 'UART2 RX>TX', '5V>5V', 'GND>GND']);
+    expect(by('vtx').part).toBeUndefined();
+    expect(by('vtx').wires.map((w) => w.to)).toEqual(['Video in', 'SmartAudio', 'Power +', 'GND']);
+    expect(by('cam').wires[0]).toMatchObject({ from: 'CAM / VIN', kind: 'video' });
+    expect(by('esc').wires.map((w) => w.to)).toEqual(['M1', 'M2', 'M3', 'M4', 'VBAT', 'CURR', 'TLM', 'GND']);
+    expect(by('led')).toBeTruthy();
+    expect(by('buzzer')).toBeTruthy();
+    const svg = connectionsSvg(d, { motorCount: 4 });
+    expect(svg).toMatch(/^<svg/);
+    expect(svg).toContain('Receiver: HappyModel EP1');
+    expect((svg.match(/class="w w-/g) ?? []).length).toBe(d.reduce((a, x) => a + x.wires.length, 0) + 5);
+  });
+  it('groups FC pads and marks free ones', () => {
+    const g = fcPadGroups(entries, ['OSD', 'LED_STRIP'], vals);
+    const uarts = g.find((x) => x.name === 'UARTs')!.pads;
+    expect(uarts.find((p) => p.pad === 'TX1')).toMatchObject({ used: true, use: 'VTX (SmartAudio)' });
+    expect(uarts.find((p) => p.pad === 'RX3')).toMatchObject({ used: true });
+    expect(uarts.find((p) => p.pad === 'TX2')?.use).toBe('Receiver (CRSF)');
+    expect(g.find((x) => x.name === 'Motor outputs')!.pads).toHaveLength(4);
+    expect(fcDiagramSvg(g)).toContain('UARTs');
+    const e2 = parseDiff('resource SERIAL_TX 4 A00\nresource SERIAL_RX 4 A01\nserial 3 0 115200 57600 0 115200').entries;
+    expect(fcPadGroups(e2, [], {}).find((x) => x.name === 'UARTs')!.pads.every((p) => !p.used && p.use === 'free')).toBe(true);
+  });
+  it('keeps wizard ticks, without duplicates', () => {
+    expect(checkWiring({ done: ['a', 'a', 'b', 5] }).done).toEqual(['a', 'b', '5']);
+    expect(checkWiring({}).done).toBeUndefined();
   });
 });

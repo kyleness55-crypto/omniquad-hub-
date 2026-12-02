@@ -343,12 +343,12 @@ a { color: var(--info); }
 /* Wiring tab */
 .wire-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 1000px) { .wire-grid { grid-template-columns: 1fr; } }
-.wire-img { position: relative; cursor: crosshair; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; user-select: none; }
+.wire-img { position: relative; cursor: crosshair; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; user-select: none; }
 .wire-img.placing { outline: 2px solid var(--info); }
 .wire-img img { display: block; width: 100%; height: auto; }
 .wire-dot { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px 1px 2px; font-size: 11px; line-height: 16px; border-radius: 10px; border: 1px solid #000; background: #ffd400; color: #000; cursor: pointer; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.5); min-height: 0; }
 .wire-dot span { display: inline-block; min-width: 16px; height: 16px; border-radius: 8px; background: #000; color: #ffd400; text-align: center; font-weight: 700; font-size: 10px; }
-.wire-empty { border: 1px dashed var(--border); border-radius: 8px; padding: 40px 16px; text-align: center; color: var(--muted); }
+.wire-empty { border: 1px dashed var(--line); border-radius: 8px; padding: 40px 16px; text-align: center; color: var(--muted); }
 .wire-edit { margin-top: 10px; }
 .wire-list td { vertical-align: top; }
 .wire-btns { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -358,3 +358,60 @@ label.button { display: inline-flex; align-items: center; cursor: pointer; }
 .wire-img.nums .wire-dot span { font-size: 10px; }
 .wire-list td:first-child { white-space: nowrap; }
 .wire-edit label.stack { display: flex; flex-direction: column; gap: 4px; }
+
+/* Wiring: connections diagram */
+.wire-diagram { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--bg); }
+.wiring-diagram { min-width: 760px; display: block; font-family: inherit; }
+.wiring-diagram .dg-fc { fill: color-mix(in srgb, var(--accent) 12%, var(--panel)); stroke: var(--accent); stroke-width: 1.5; }
+.wiring-diagram .dg-box { fill: var(--panel); stroke: var(--line); stroke-width: 1.2; }
+.wiring-diagram .dg-title { fill: var(--accent); font-size: 15px; font-weight: 700; }
+.wiring-diagram .dg-name { fill: var(--text); font-size: 13px; font-weight: 650; }
+.wiring-diagram .dg-name.small { font-size: 12px; font-weight: 600; }
+.wiring-diagram .dg-pad { fill: var(--muted); font-size: 11px; }
+.wiring-diagram .dg-fcpad { fill: var(--text); }
+.wiring-diagram .w { stroke-width: 2.2; fill: none; }
+.wiring-diagram .w.thick { stroke-width: 4; }
+.wiring-diagram .w:hover { stroke-width: 4; }
+.wiring-diagram .dot { stroke: none; }
+.w-signal { stroke: #58a6ff; fill: #58a6ff; background: #58a6ff; }
+.w-power { stroke: #f85149; fill: #f85149; background: #f85149; }
+.w-ground { stroke: #8b949e; fill: #8b949e; background: #8b949e; }
+.w-video { stroke: #e3b341; fill: #e3b341; background: #e3b341; }
+.w-battery { stroke: #ff7b72; fill: #ff7b72; background: #ff7b72; }
+.w-motor { stroke: #bc8cff; fill: #bc8cff; background: #bc8cff; }
+.wiring-diagram .dot.w-signal, .wiring-diagram .dot.w-power, .wiring-diagram .dot.w-ground, .wiring-diagram .dot.w-video { stroke: none; }
+.wkey { display: inline-block; width: 18px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.wire-key { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+.wire-tips { margin: 10px 0; padding-left: 18px; color: var(--muted); }
+.wire-devs { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+.wire-dev { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.wire-dev summary { cursor: pointer; }
+
+/* Wiring: sections, FC diagram, wizard */
+.wire-seg { display: inline-flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 12px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.wire-seg button { border: none; background: transparent; padding: 6px 12px; border-radius: 7px; color: var(--muted); }
+.wire-seg button.on { background: var(--accent); color: var(--on-accent); font-weight: 650; }
+.fc-diagram { min-width: 820px; }
+.fc-diagram .fd-board { fill: color-mix(in srgb, var(--accent) 6%, var(--panel)); stroke: var(--accent); stroke-width: 1.5; }
+.fc-diagram .fd-hole { fill: var(--bg); stroke: var(--line); }
+.fc-diagram .fd-tile { fill: var(--panel); stroke: var(--line); }
+.fc-diagram .fd-pad.used { fill: #d4a017; stroke: #8a6a10; }
+.fc-diagram .fd-pad.free { fill: none; stroke: var(--muted); stroke-dasharray: 3 2; }
+.fc-diagram .fd-used { fill: var(--text); }
+.fc-diagram .fd-note { font-style: italic; font-size: 10.5px; }
+.fd-key { display: inline-block; width: 14px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+.fd-key.used { background: #d4a017; }
+.fd-key.free { border: 1px dashed var(--muted); }
+.wiz-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.wiz-pill { font-size: 12px; padding: 4px 10px; border-radius: 14px; }
+.wiz-pill span { color: var(--muted); margin-left: 4px; }
+.wiz-pill.on { border-color: var(--accent); color: var(--accent); }
+.wiz-pill.done span { color: var(--good); }
+.wiz-title { margin: 6px 0; font-size: 16px; }
+.wiz-items { display: flex; flex-direction: column; gap: 6px; }
+.wiz-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.wiz-item.done { opacity: .65; }
+.wiz-item.done b { text-decoration: line-through; }
+.wiz-item .wkey { margin-top: 8px; flex: none; }
+.wire-img.static { cursor: default; }
+.fc-diagram .fd-name { font-size: 13px; font-weight: 600; }

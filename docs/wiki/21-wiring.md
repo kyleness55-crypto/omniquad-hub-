@@ -1,6 +1,11 @@
 # Wiring
 
-The Wiring tab (Library group) shows a picture of your flight controller and your ESC with the pads labelled, next to the pinout your quad's settings ask for.
+The Wiring tab (Library group) shows how everything on your quad connects. It has four views:
+
+- **Connections:** a diagram with the FC in the middle and wires out to the receiver, VTX, camera, GPS, LED strip, buzzer and the ESC, with the battery and motors under the ESC. Wire colours: blue signal, red power, grey ground, yellow video. Hover a wire for details. Part names come from the parts ticked "on my quad" in Build & Parts. Below it, each part's wires are listed, with power tips.
+- **FC diagram:** the flight controller on its own, every pad group (UARTs, motor outputs, power, video, LED, buzzer...) with what each pad does on this quad. Filled pads are in use, dashed ones are free, so you can see which UART is free for a GPS. It's grouped by job, not drawn where the pads sit: the maker's diagram shows that.
+- **Wiring wizard:** one part at a time (ESC and battery first, then receiver, VTX, camera...). Each wire to solder, with the pad and tips. Tick each wire as you go; ticks are saved with this quad. If you've labelled your FC picture, each step shows those pads on it. It ends with the checks before the first battery: look for solder bridges, test for a short, smoke stopper, then confirm the receiver, video and motors in the app.
+- **Pictures & labels:** your FC and ESC pictures with pad labels, next to the pinout (below).
 
 ## Pictures
 Each board has three ways to get a picture:
@@ -26,6 +31,9 @@ The list is worked out from your quad's own settings: which UART has the receive
 
 ## Saved with each quad
 Pictures and labels belong to the current quad. **Save this quad** on the Home tab keeps them with that quad, and **Switch to** brings them back.
+
+## Diagrams follow your settings
+The diagrams and the wizard come from your Ports, Motors and Configuration settings. Adding a new part? Set its port first (for example GPS on a free UART), then the wizard shows its wires.
 
 ## Coming later
 A 3D model of the board where you click a pin to see what it's for, and then wiring the whole quad in 3D with the parts on your quad.

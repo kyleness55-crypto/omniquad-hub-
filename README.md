@@ -60,7 +60,7 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 - **Journal** of every change, **Build & Parts** list, and a **3D Build** view with weight, thrust-to-weight and flight-time estimates.
 - **Practice mode:** a pretend quad built from your real settings, so you can explore without plugging anything in.
 - **Saved quads:** save the current quad under a name (rules, settings snapshot, wiring), practise on any saved quad, and switch between them.
-- **Wiring** tab: a picture of your FC and ESC (from a file, a link or the clipboard) with the pads labelled, next to the pinout your settings ask for.
+- **Wiring** tab: a connections diagram (FC to ESC, receiver, VTX, camera...), an FC pad diagram showing used and free pads, a step-by-step wiring wizard with power-on checks, and pictures of your FC and ESC (from a file, a link or the clipboard) with the pads labelled.
 
 ### Look
 - Grouped menu with a colour per group, and **Dark, Light and High contrast** themes (Home tab).
@@ -124,7 +124,7 @@ OmniQuad Hub is new, and most of it is tested against a simulated flight control
 | Bluetooth connect, editing and saving VTX switch power, then flying it | Restore to quad (Backups tab) and ESC restore |
 | Blackbox log import and analysis | Motor order/direction wizard, motor test above 35% |
 | | Radio tab on a real radio, resource remap, Bluetooth reconnect after the FC restarts |
-| | Saved quads and the Wiring tab (new in 0.21.0) |
+| | Saved quads and the Wiring tab (new in 0.21-0.22) |
 
 If you try one of the untested parts, please use **Report a problem** on the Journal tab, or open an issue, and say what happened. Report what works too.
 

@@ -12,9 +12,11 @@ interface Identity {
 }
 type BoardR = 'fc' | 'esc';
 interface WiringLabelR { x: number; y: number; pad: string; note: string }
-interface WiringDataR { version: 1; fc: { image?: string; labels: WiringLabelR[] }; esc: { image?: string; labels: WiringLabelR[] } }
+interface WiringDataR { version: 1; fc: { image?: string; labels: WiringLabelR[] }; esc: { image?: string; labels: WiringLabelR[] }; done?: string[] }
 interface PinoutRowR { board: BoardR; pad: string; to: string; pin?: string; tip?: string }
-interface WiringView { wiring: WiringDataR; images: { fc?: string; esc?: string }; pinout: PinoutRowR[]; source: string; pads: { fc: string[]; esc: string[] } }
+interface DeviceR { id: string; role: string; part?: string; side: string; wires: Array<{ from: string; to: string; kind: string; note?: string }>; tips: string[] }
+interface FcGroupR { name: string; note?: string; pads: Array<{ pad: string; pin?: string; use: string; used: boolean }> }
+interface WiringView { devices: DeviceR[]; diagram: string; fcDiagram: string; fcGroups: FcGroupR[]; wiring: WiringDataR; images: { fc?: string; esc?: string }; pinout: PinoutRowR[]; source: string; pads: { fc: string[]; esc: string[] } }
 interface SavedQuadR { slug: string; name: string; savedAt: string; board: string; hasSnapshot: boolean; hasWiring: boolean }
 interface AppState { mode: 'betaflight' | 'esc' | 'disconnected'; port?: string; unsaved: boolean; identity?: Identity; version: string; practice?: { source: string; complete: boolean; switches: number[]; quad?: string } }
 interface Policy { verdict: 'allow' | 'confirm' | 'deny'; reason?: string }
@@ -5078,6 +5080,8 @@ const wr: {
   edit?: { board: BoardR; index?: number; x: number; y: number; pad: string; note: string };
   url?: { board: BoardR; text: string };
   pasteFor?: BoardR;
+  section?: 'conn' | 'fc' | 'wizard' | 'pics';
+  step?: number;
   /** Show just the numbers on a crowded picture (names stay in the list). */
   numbersOnly?: Partial<Record<BoardR, boolean>>;
   msg?: { board: BoardR; kind: 'ok' | 'stop'; text: string };
@@ -5091,9 +5095,107 @@ async function wiringTab(): Promise<string> {
     ? `<p class="muted small-text">Pinout worked out from ${esc(v.source)}. It follows your Ports, Motors and Configuration settings; it can't see what is actually soldered.</p>`
     : '<div class="problem info">Connect your quad once (or use practice mode) and the pinout fills in from its settings. You can still load pictures and place labels now.</div>';
   return `<h2>Wiring</h2>
-    <p class="muted">Pictures of your flight controller and ESC with the pads labelled, next to the pinout this quad's settings ask for. Use the maker's wiring diagram or any product picture. Pictures and labels stay on this PC and are saved with this quad (Home &gt; Saved quads).</p>
+    <p class="muted">How everything on this quad connects: a connections diagram, the FC's pads, a step-by-step wiring wizard, and pictures of your FC and ESC with the pads labelled. Everything here is saved with this quad (Home &gt; Saved quads).</p>
     ${src}
-    ${(['fc', 'esc'] as BoardR[]).map((b) => wiringBoardCard(b)).join('')}`;
+    <div class="seg wire-seg">${WIRE_SECTIONS.map(([id, label]) => `<button class="${(wr.section ?? 'conn') === id ? 'on' : ''}" data-wsec="${id}">${label}</button>`).join('')}</div>
+    ${(wr.section ?? 'conn') === 'conn' ? connectionsCard() || noPinout() : ''}
+    ${wr.section === 'fc' ? fcDiagramCard() : ''}
+    ${wr.section === 'wizard' ? wiringWizardCard() : ''}
+    ${wr.section === 'pics' ? (['fc', 'esc'] as BoardR[]).map((b) => wiringBoardCard(b)).join('') : ''}`;
+}
+
+const WIRE_SECTIONS: Array<[string, string]> = [['conn', 'Connections'], ['fc', 'FC diagram'], ['wizard', 'Wiring wizard'], ['pics', 'Pictures & labels']];
+const noPinout = () => '<div class="card"><p class="muted">Nothing to draw yet: the app needs to have seen this quad\'s settings once (connect it, or use practice mode).</p></div>';
+
+/** The FC on its own: every pad group, what each pad is for, used or free. */
+function fcDiagramCard(): string {
+  const v = wr.view!;
+  if (!v.fcDiagram) return noPinout();
+  const free = v.fcGroups.flatMap((g) => g.pads.filter((p) => !p.used && /^(TX|RX)\d/.test(p.pad)).map((p) => p.pad));
+  return `<div class="card"><h3>FC diagram</h3>
+    <p class="muted small-text">Every pad group the flight controller's firmware knows about, what each pad does on this quad, and which are free. It's laid out by group, not where the pads sit on the board: use the maker's diagram (Pictures &amp; labels) for that. Hover a pad for details; the grey code is the processor pin.</p>
+    <div class="wire-key"><span><span class="fd-key used"></span>In use</span><span><span class="fd-key free"></span>Free</span></div>
+    <div class="wire-diagram">${v.fcDiagram}</div>
+    ${free.length ? `<p class="small-text">Free UART pads: <b>${esc(free.join(', '))}</b>. A GPS or other serial part needs both TX and RX of one UART; a VTX control wire needs only a TX.</p>` : ''}</div>`;
+}
+
+// ---- Wiring wizard: one part at a time, each wire ticked, then power-on checks ----
+interface WizStep { id: string; title: string; intro: string; items: Array<{ key: string; text: string; sub?: string; kind?: string; go?: string }>; pads: string[] }
+function wizardSteps(): WizStep[] {
+  const v = wr.view!;
+  const steps: WizStep[] = [{ id: 'start', title: 'Before you start', intro: 'Get everything ready. Take your time: a calm, clean solder job is the best way to a quad that works the first time.', pads: [], items: [
+    { key: 'start:unplug', text: 'No battery plugged in, and USB unplugged.' },
+    { key: 'start:tools', text: 'Soldering iron (about 350-400 °C for signal pads, hotter for the battery lead), flux, solder, tweezers, a multimeter.' },
+    { key: 'start:plan', text: 'Look at the Connections and FC diagram views, and the maker\'s wiring diagram for your boards.' },
+    { key: 'start:tin', text: 'Tin the pads and the wire ends first, then join them. Keep wires short and neat, away from props.' },
+  ] }];
+  const order = ['esc', 'rx', 'vtx', 'hd', 'cam', 'gps', 'led', 'buzzer'];
+  const devs = [...v.devices].sort((a, b) => (order.indexOf(a.id) + 99) % 99 - (order.indexOf(b.id) + 99) % 99);
+  for (const d of devs) {
+    const items: WizStep['items'] = d.wires.map((w) => ({ key: `${d.id}:${w.from}>${w.to}`, text: `FC ${w.from} → ${d.role} ${w.to}`, sub: w.note, kind: w.kind }));
+    if (d.id === 'esc') {
+      items.unshift({ key: 'esc:battery', text: 'Battery lead (XT60) to the ESC battery pads: red to +, black to -', sub: 'Solder the low-ESR capacitor across the same pads, short legs, right way round.', kind: 'battery' });
+      for (let i = 1; i <= Math.max(4, v.fcGroups.find((g) => g.name === 'Motor outputs')?.pads.filter((p) => p.used).length ?? 4); i++) items.push({ key: `esc:motor${i}`, text: `Motor ${i}: its 3 wires to the ESC motor ${i} pads, any order`, sub: i === 1 ? 'Spin direction is fixed later in the ESC tab, so wire order doesn\'t matter. Check the ESC\'s motor numbering against the FC\'s.' : undefined, kind: 'motor' });
+      items.push({ key: 'esc:plug', text: 'ESC plug to the FC (check the pin order matches on both ends first)', kind: 'signal' });
+    }
+    steps.push({ id: d.id, title: d.part ? `${d.role}: ${d.part}` : d.role, intro: d.tips.join(' '), items, pads: d.wires.map((w) => w.from) });
+  }
+  steps.push({ id: 'check', title: 'Check before power', intro: 'Do these in order before the first battery. Most dead boards die at this moment.', pads: [], items: [
+    { key: 'check:bridges', text: 'Look at every joint closely (phone camera zoom works): no solder bridges between neighbouring pads, no loose strands.' },
+    { key: 'check:short', text: 'Multimeter on beep: no short between battery + and - at the XT60.' },
+    { key: 'check:smoke', text: 'First plug-in through a smoke stopper (or a fused lead). Props off.' },
+    { key: 'check:connect', text: 'Battery in first, then USB. Connect in this app.', go: 'setup' },
+    { key: 'check:rx', text: 'Receiver tab: sticks move the right channels.', go: 'receiver' },
+    { key: 'check:video', text: 'Goggles show the camera with the OSD; Video Transmitter tab reaches the VTX.', go: 'vtx' },
+    { key: 'check:motors', text: 'Motors tab, props off: motor order and direction wizard.', go: 'motors' },
+    { key: 'check:save', text: 'Home: Save this quad, so the wiring is saved with it.', go: 'home' },
+  ] });
+  return steps;
+}
+
+function wiringWizardCard(): string {
+  const v = wr.view!;
+  if (!v.devices.length) return noPinout();
+  const steps = wizardSteps();
+  const done = new Set(v.wiring.done ?? []);
+  const i = Math.min(Math.max(0, wr.step ?? 0), steps.length - 1);
+  const st = steps[i];
+  const count = (x: WizStep) => x.items.filter((it) => done.has(it.key)).length;
+  const pills = steps.map((x, n) => `<button class="wiz-pill ${n === i ? 'on' : ''} ${count(x) === x.items.length ? 'done' : ''}" data-wstep="${n}">${n + 1}. ${esc(x.title.split(':')[0])} <span>${count(x)}/${x.items.length}</span></button>`).join('');
+  const img = v.images.fc;
+  const labels = v.wiring.fc.labels.filter((l) => st.pads.some((p) => p === l.pad || p.split(' / ').includes(l.pad)));
+  const pic = img && st.pads.length
+    ? `<div class="wire-pic"><div class="wire-img static"><img src="${img}" alt="FC picture" draggable="false">${labels.map((l) => `<span class="wire-dot" style="left:${(l.x * 100).toFixed(2)}%;top:${(l.y * 100).toFixed(2)}%"><span>✓</span>${esc(l.pad)}</span>`).join('')}</div>
+       <p class="muted small-text">${labels.length ? 'Pads for this step, from your labels.' : 'None of this step\'s pads are labelled on your FC picture yet (Pictures & labels).'}</p></div>`
+    : st.pads.length ? '<p class="muted small-text">Tip: add your FC picture and label its pads (Pictures &amp; labels) and the pads for each step show here.</p>' : '';
+  const items = st.items.map((it) => `<label class="wiz-item ${done.has(it.key) ? 'done' : ''}"><input type="checkbox" data-wdone="${esc(it.key)}" ${done.has(it.key) ? 'checked' : ''}>
+      ${it.kind ? `<span class="wkey w-${esc(it.kind)}"></span>` : ''}<span><b>${esc(it.text)}</b>${it.sub ? `<div class="muted small-text">${esc(it.sub)}</div>` : ''}${it.go ? ` <a href="#" data-go="${it.go}" class="small-text">Open</a>` : ''}</span></label>`).join('');
+  const all = steps.reduce((a, x) => a + x.items.length, 0);
+  const allDone = steps.reduce((a, x) => a + count(x), 0);
+  return `<div class="card" id="wr-wiz"><h3>Wiring wizard <span class="muted small-text">${allDone} of ${all} done</span></h3>
+    <div class="wiz-pills">${pills}</div>
+    <h4 class="wiz-title">Step ${i + 1} of ${steps.length}: ${esc(st.title)}</h4>
+    ${st.intro ? `<p class="muted">${esc(st.intro)}</p>` : ''}
+    <div class="wire-grid"><div class="wiz-items">${items}</div>${pic ? `<div>${pic}</div>` : ''}</div>
+    <p class="row"><button id="wiz-back" ${i === 0 ? 'disabled' : ''}>Back</button> <button id="wiz-next" class="primary" ${i === steps.length - 1 ? 'disabled' : ''}>Next</button>
+      <span class="grow"></span><button class="small" id="wiz-reset" ${allDone ? '' : 'disabled'}>Clear all ticks</button></p>
+    <p class="muted small-text">Ticks are saved with this quad. The wizard follows this quad's settings, so set up Ports first if you're adding a new part.</p></div>`;
+}
+
+const WIRE_KEY: Array<[string, string]> = [['signal', 'Signal'], ['power', 'Power +'], ['ground', 'Ground'], ['video', 'Video'], ['battery', 'Battery'], ['motor', 'Motor phases']];
+/** Block diagram: the FC wired to the ESC, camera, VTX, receiver and the rest, plus a wire list per part. */
+function connectionsCard(): string {
+  const v = wr.view!;
+  if (!v.diagram) return '';
+  const tips = v.devices.flatMap((d) => d.tips.map((t) => `<li><b>${esc(d.role)}:</b> ${esc(t)}</li>`)).join('');
+  const lists = v.devices.map((d) => `<details class="wire-dev"><summary><b>${esc(d.role)}</b>${d.part ? ` <span class="muted small-text">${esc(d.part)}</span>` : ''} <span class="muted small-text">${d.wires.length} wire${d.wires.length === 1 ? '' : 's'}</span></summary>
+      <table class="list">${d.wires.map((w) => `<tr><td><span class="wkey w-${esc(w.kind)}"></span>FC ${esc(w.from)}</td><td>→ ${esc(d.role)} ${esc(w.to)}${w.note ? `<div class="muted small-text">${esc(w.note)}</div>` : ''}</td></tr>`).join('')}</table></details>`).join('');
+  return `<div class="card" id="wr-conn"><h3>Connections</h3>
+    <p class="muted small-text">What connects to what, from this quad's settings. Part names come from the parts ticked "on my quad" in Build &amp; Parts. Hover a wire for details. 5V, 9V and GND appear once per part; boards have several of those pads.</p>
+    <div class="wire-key">${WIRE_KEY.map(([k, l]) => `<span><span class="wkey w-${k}"></span>${l}</span>`).join('')}</div>
+    <div class="wire-diagram">${v.diagram}</div>
+    ${tips ? `<ul class="small-text wire-tips">${tips}</ul>` : ''}
+    <div class="wire-devs">${lists}</div></div>`;
 }
 
 function wiringBoardCard(board: BoardR): string {
@@ -5222,6 +5324,24 @@ function wireWiring() {
     await saveWiring();
     render();
   }));
+  document.querySelectorAll<HTMLElement>('[data-wsec]').forEach((b) => b.addEventListener('click', () => { wr.section = b.dataset.wsec as typeof wr.section; wr.edit = undefined; wr.placing = undefined; render(); }));
+  document.querySelectorAll<HTMLElement>('[data-wstep]').forEach((b) => b.addEventListener('click', () => { wr.step = Number(b.dataset.wstep); render(); }));
+  document.getElementById('wiz-back')?.addEventListener('click', () => { wr.step = Math.max(0, (wr.step ?? 0) - 1); render(); });
+  document.getElementById('wiz-next')?.addEventListener('click', () => { wr.step = (wr.step ?? 0) + 1; render(); });
+  document.querySelectorAll<HTMLInputElement>('[data-wdone]').forEach((c) => c.addEventListener('change', async () => {
+    const set = new Set(v.wiring.done ?? []);
+    if (c.checked) set.add(c.dataset.wdone!);
+    else set.delete(c.dataset.wdone!);
+    v.wiring.done = [...set];
+    await saveWiring();
+    render();
+  }));
+  document.getElementById('wiz-reset')?.addEventListener('click', async () => {
+    if (!confirm('Clear every tick in the wiring wizard?')) return;
+    v.wiring.done = [];
+    await saveWiring();
+    render();
+  });
   document.querySelectorAll<HTMLInputElement>('[data-wnums]').forEach((c) => c.addEventListener('change', () => {
     wr.numbersOnly = { ...(wr.numbersOnly ?? {}), [c.dataset.wnums as BoardR]: c.checked };
     render();

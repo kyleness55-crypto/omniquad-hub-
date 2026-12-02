@@ -27,7 +27,7 @@ Everything you need to set up, tune and look after a Betaflight quad with OmniQu
 ## Your library
 15. [Backups, restore and Journal](15-backups-journal.md)
 16. [Build & Parts and 3D Build](16-build.md): parts catalog, adding and sharing parts
-21. [Wiring](21-wiring.md): FC and ESC pictures with pad labels, and the pinout from your settings
+21. [Wiring](21-wiring.md): connections diagram, FC pad diagram, wiring wizard, pictures with pad labels
 17. [Claude panel](17-claude.md)
 
 ## Help

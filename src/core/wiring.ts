@@ -5,7 +5,7 @@
  */
 import { DiffEntry } from './diff';
 import { parseResource, ResourceLine } from './extras';
-import { FN, parseSerial, SerialPortCfg } from './portsmodes';
+import { describeMask, FN, parseSerial, SerialPortCfg } from './portsmodes';
 
 export type BoardId = 'fc' | 'esc';
 export const BOARD_IDS: BoardId[] = ['fc', 'esc'];
@@ -30,6 +30,8 @@ export interface WiringData {
   version: 1;
   fc: WiringBoard;
   esc: WiringBoard;
+  /** Wiring wizard: wires and checks ticked as done. */
+  done?: string[];
 }
 
 export const EMPTY_WIRING: WiringData = { version: 1, fc: { labels: [] }, esc: { labels: [] } };
@@ -49,7 +51,8 @@ export function checkWiring(x: unknown): WiringData {
     const labels = (Array.isArray(bb.labels) ? bb.labels : []).slice(0, 200).map((l) => ({ x: clamp01(l?.x), y: clamp01(l?.y), pad: text(l?.pad, 24), note: text(l?.note, 80) })).filter((l) => l.pad);
     return img ? { image: img, labels } : { labels };
   };
-  return { version: 1, fc: board(o.fc, 'fc'), esc: board(o.esc, 'esc') };
+  const done = (Array.isArray(o.done) ? o.done : []).map((d) => text(d, 120)).filter(Boolean).slice(0, 500);
+  return { version: 1, fc: board(o.fc, 'fc'), esc: board(o.esc, 'esc'), ...(done.length ? { done: [...new Set(done)] } : {}) };
 }
 
 /** "data:image/png;base64,..." -> bytes and extension, or an error in plain words. */
@@ -166,4 +169,270 @@ export function padChoices(rows: PinoutRow[], board: BoardId): string[] {
 export function quadSlug(name: string): string {
   const s = String(name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
   return s || 'quad';
+}
+
+// ---------------- connections diagram (FC to ESC, camera, VTX, receiver ...) ----------------
+
+export type WireKind = 'signal' | 'power' | 'ground' | 'video' | 'motor' | 'battery';
+export interface Wire {
+  /** Pad on the FC (or on the ESC, for battery and motor wires). */
+  from: string;
+  /** Pad or wire on the part. */
+  to: string;
+  kind: WireKind;
+  note?: string;
+}
+export interface Device {
+  id: string;
+  /** "Receiver", "VTX"... */
+  role: string;
+  /** Part on your quad, if one of that kind is ticked in Build & Parts. */
+  part?: string;
+  side: 'left' | 'right' | 'bottom';
+  wires: Wire[];
+  tips: string[];
+}
+
+/** Minimal part info the diagram needs (from the parts catalog, owned = on your quad). */
+export interface DiagramPart { category: string; brand: string; model: string; owned?: boolean; specs?: Record<string, unknown> }
+
+/**
+ * Everything wired to the FC, from the pinout. Power pads are the usual ones and come with a
+ * "check your part" tip, because the right voltage depends on the part.
+ */
+export function wiringConnections(rows: PinoutRow[], parts: DiagramPart[] = []): Device[] {
+  const fc = rows.filter((r) => r.board === 'fc');
+  const owned = (cat: string) => {
+    const p = parts.find((x) => x.owned && x.category === cat);
+    return p ? `${p.brand} ${p.model}`.trim() : undefined;
+  };
+  const devs: Device[] = [];
+  const byTo = (re: RegExp) => fc.filter((r) => re.test(r.to));
+  const uartWires = (list: PinoutRow[]): Wire[] => list.map((r) => ({ from: r.pad, to: (r.to.match(/\b(RX|TX)$/) ?? [])[1] ?? (/one wire/.test(r.to) ? 'Signal' : r.to.replace(/^.*\b(SmartAudio|Tramp)\b.*$/, '$1')), kind: 'signal' as WireKind, note: r.tip }));
+
+  const rx = byTo(/^receiver|^Receiver/);
+  if (rx.length) devs.push({ id: 'rx', role: 'Receiver', part: owned('receiver'), side: 'left', wires: [...uartWires(rx), { from: '5V', to: '5V', kind: 'power' }, { from: 'GND', to: 'GND', kind: 'ground' }], tips: ['Most receivers take 5V. A few need 3.3V: check yours.'] });
+  const gps = byTo(/^GPS/);
+  if (gps.length) devs.push({ id: 'gps', role: 'GPS', side: 'left', wires: [...uartWires(gps), { from: '5V', to: '5V', kind: 'power' }, { from: 'GND', to: 'GND', kind: 'ground' }], tips: [] });
+  const led = fc.find((r) => r.pad === 'LED');
+  if (led) devs.push({ id: 'led', role: 'LED strip', side: 'left', wires: [{ from: 'LED', to: 'DIN', kind: 'signal' }, { from: '5V', to: '5V', kind: 'power' }, { from: 'GND', to: 'GND', kind: 'ground' }], tips: [] });
+  const bz = fc.find((r) => r.pad.startsWith('BZ'));
+  if (bz) devs.push({ id: 'buzzer', role: 'Buzzer', side: 'left', wires: [{ from: 'BZ+', to: '+', kind: 'power' }, { from: 'BZ-', to: '-', kind: 'signal' }], tips: [] });
+
+  const vtxCtl = byTo(/SmartAudio|Tramp/);
+  const hd = byTo(/HD video unit/);
+  const analogOsd = fc.some((r) => r.pad === 'VTX / VOUT');
+  if (vtxCtl.length || analogOsd) {
+    const w: Wire[] = [];
+    if (analogOsd) w.push({ from: 'VTX / VOUT', to: 'Video in', kind: 'video' });
+    w.push(...uartWires(vtxCtl));
+    w.push({ from: 'VBAT / 9V', to: 'Power +', kind: 'power' }, { from: 'GND', to: 'GND', kind: 'ground' });
+    devs.push({ id: 'vtx', role: 'VTX', part: owned('vtx'), side: 'right', wires: w, tips: ['Power the VTX from the pad that matches its input range (many take 7-26V, so VBAT or the 9V/10V pad). Never run it without an antenna.'] });
+  }
+  if (hd.length) devs.push({ id: 'hd', role: 'HD video unit', part: owned('vtx'), side: 'right', wires: [...uartWires(hd), { from: 'VBAT / 9V', to: 'Power +', kind: 'power' }, { from: 'GND', to: 'GND', kind: 'ground' }], tips: ['HD units usually take 9-12V or VBAT. Check yours.'] });
+  if (fc.some((r) => r.pad === 'CAM / VIN')) {
+    const w: Wire[] = [{ from: 'CAM / VIN', to: 'Video out', kind: 'video' }, { from: '5V', to: 'Power +', kind: 'power' }, { from: 'GND', to: 'GND', kind: 'ground' }];
+    if (fc.some((r) => r.pad === 'CC')) w.push({ from: 'CC', to: 'OSD / control', kind: 'signal' });
+    devs.push({ id: 'cam', role: 'Camera', part: owned('camera'), side: 'right', wires: w, tips: ['Most analog cameras take 5V or a wide range (5-36V). Check yours before using VBAT.'] });
+  }
+  for (const [re, role] of [[/^RunCam camera UART/, 'Camera UART'], [/^FrSky OSD/, 'FrSky OSD'], [/^Blackbox logger/, 'Blackbox logger'], [/^MSP device/, 'MSP device']] as Array<[RegExp, string]>) {
+    const l = byTo(re);
+    if (l.length) devs.push({ id: role.toLowerCase().replace(/\W+/g, '-'), role, side: 'right', wires: uartWires(l), tips: [] });
+  }
+
+  const motors = fc.filter((r) => /^M\d$/.test(r.pad));
+  const tlm = byTo(/ESC telemetry/)[0];
+  const curr = fc.find((r) => r.pad === 'CURR');
+  const escW: Wire[] = [...motors.map((m) => ({ from: m.pad, to: m.pad, kind: 'signal' as WireKind }))];
+  if (fc.some((r) => r.pad === 'VBAT')) escW.push({ from: 'VBAT', to: 'VBAT', kind: 'power' });
+  if (curr) escW.push({ from: 'CURR', to: 'CURR', kind: 'signal' });
+  if (tlm) escW.push({ from: tlm.pad, to: 'TLM', kind: 'signal' });
+  escW.push({ from: 'GND', to: 'GND', kind: 'ground' });
+  devs.push({ id: 'esc', role: 'ESC', part: owned('esc'), side: 'bottom', wires: escW, tips: ['The harness plug pin order differs between brands. Check both ends match before plugging in.'] });
+  return devs;
+}
+
+const xmlEsc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/**
+ * Draws the connections as an SVG block diagram: FC in the middle, parts left and right with
+ * straight wires, ESC underneath with the battery and motors. Colours come from CSS classes
+ * (w-signal, w-power ...), so it follows the app's theme.
+ */
+export function connectionsSvg(devs: Device[], opts: { motorCount?: number; batteryPart?: string } = {}): string {
+  const RH = 22, GAP = 18, HEAD = 34, W = 1020;
+  const colX = { left: 20, fc: 340, right: 780 }, BOXW = 220, FCW = 340;
+  const out: string[] = [];
+  const side = (s: 'left' | 'right') => devs.filter((d) => d.side === s);
+  const height = (list: Device[]) => list.reduce((h, d) => h + HEAD + d.wires.length * RH + GAP, 0);
+  const fcTop = 20;
+  const hasEsc = devs.some((d) => d.side === 'bottom');
+  const fcH = Math.max(height(side('left')), height(side('right')), 120) + 10 + (hasEsc ? 40 : 0);
+  const title = (d: Device) => d.part ? `${d.role}: ${d.part}` : d.role;
+  const short = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+  out.push(`<rect class="dg-fc" x="${colX.fc}" y="${fcTop}" width="${FCW}" height="${fcH}" rx="10"/>`);
+  out.push(`<text class="dg-title" x="${colX.fc + FCW / 2}" y="${fcTop + fcH / 2}" text-anchor="middle">Flight controller</text>`);
+
+  for (const s of ['left', 'right'] as const) {
+    let y = fcTop + 10;
+    for (const d of side(s)) {
+      const bx = s === 'left' ? colX.left : colX.right;
+      const h = HEAD + d.wires.length * RH;
+      out.push(`<g class="dg-dev" data-dev="${xmlEsc(d.id)}"><rect class="dg-box" x="${bx}" y="${y}" width="${BOXW}" height="${h}" rx="8"/>`);
+      out.push(`<text class="dg-name" x="${bx + 10}" y="${y + 21}"><title>${xmlEsc(title(d))}</title>${xmlEsc(short(title(d), 30))}</text>`);
+      d.wires.forEach((w, i) => {
+        const wy = y + HEAD + i * RH + RH / 2;
+        const devX = s === 'left' ? bx + BOXW : bx;
+        const fcX = s === 'left' ? colX.fc : colX.fc + FCW;
+        out.push(`<line class="w w-${w.kind}" x1="${devX}" y1="${wy}" x2="${fcX}" y2="${wy}"><title>${xmlEsc(`FC ${w.from} → ${d.role} ${w.to}${w.note ? `. ${w.note}` : ''}`)}</title></line>`);
+        out.push(`<circle class="dot w-${w.kind}" cx="${devX}" cy="${wy}" r="3.5"/><circle class="dot w-${w.kind}" cx="${fcX}" cy="${wy}" r="3.5"/>`);
+        out.push(`<text class="dg-pad" x="${s === 'left' ? devX - 8 : devX + 8}" y="${wy + 4}" text-anchor="${s === 'left' ? 'end' : 'start'}">${xmlEsc(w.to)}</text>`);
+        out.push(`<text class="dg-pad dg-fcpad" x="${s === 'left' ? fcX + 8 : fcX - 8}" y="${wy + 4}" text-anchor="${s === 'left' ? 'start' : 'end'}">${xmlEsc(w.from)}</text>`);
+      });
+      out.push('</g>');
+      y += h + GAP;
+    }
+  }
+
+  // ESC under the FC: vertical wires from the FC's bottom edge.
+  const esc = devs.find((d) => d.side === 'bottom');
+  let bottom = fcTop + fcH;
+  if (esc) {
+    const n = esc.wires.length;
+    const pitch = Math.min(56, (FCW - 40) / Math.max(1, n - 1));
+    const stagger = pitch < 60;
+    const escW = Math.max(FCW + 120, n * pitch + 40);
+    const escX = colX.fc + FCW / 2 - escW / 2;
+    const escY = fcTop + fcH + 90;
+    out.push(`<g class="dg-dev" data-dev="esc"><rect class="dg-box" x="${escX}" y="${escY}" width="${escW}" height="70" rx="8"/>`);
+    out.push(`<text class="dg-name" x="${escX + escW / 2}" y="${escY + 62}" text-anchor="middle"><title>${xmlEsc(title(esc))}</title>${xmlEsc(short(title(esc), 44))}</text>`);
+    esc.wires.forEach((w, i) => {
+      const x = escX + escW / 2 - ((n - 1) * pitch) / 2 + i * pitch;
+      const y1 = fcTop + fcH, y2 = escY;
+      out.push(`<line class="w w-${w.kind}" x1="${x}" y1="${y1}" x2="${x}" y2="${y2}"><title>${xmlEsc(`FC ${w.from} → ESC ${w.to}${w.note ? `. ${w.note}` : ''}`)}</title></line>`);
+      out.push(`<circle class="dot w-${w.kind}" cx="${x}" cy="${y1}" r="3.5"/><circle class="dot w-${w.kind}" cx="${x}" cy="${y2}" r="3.5"/>`);
+      const dy = stagger && i % 2 ? 13 : 0;
+      out.push(`<text class="dg-pad dg-fcpad" x="${x}" y="${y1 - 8 - dy}" text-anchor="middle">${xmlEsc(short(w.from, 9))}</text>`);
+      out.push(`<text class="dg-pad" x="${x}" y="${y2 + 16 + dy}" text-anchor="middle">${xmlEsc(short(w.to, 9))}</text>`);
+    });
+    out.push('</g>');
+    // Battery and motors under the ESC.
+    const rowY = escY + 70 + 60;
+    const motors = Math.max(4, opts.motorCount ?? 4);
+    const items = [{ label: opts.batteryPart ? `Battery: ${opts.batteryPart}` : 'Battery (XT60)', kind: 'battery' as WireKind, wide: true }, ...Array.from({ length: motors }, (_, i) => ({ label: `Motor ${i + 1}`, kind: 'motor' as WireKind, wide: false }))];
+    const widths = items.map((it) => (it.wide ? 220 : 110));
+    const total = widths.reduce((a, b) => a + b, 0) + (items.length - 1) * 16;
+    let x = Math.max(10, colX.fc + FCW / 2 - total / 2);
+    items.forEach((it, i) => {
+      const w = widths[i];
+      const cx = x + w / 2;
+      const ex = Math.min(Math.max(cx, escX + 10), escX + escW - 10);
+      out.push(`<path class="w w-${it.kind}${it.kind === 'battery' ? ' thick' : ''}" d="M${ex} ${escY + 70} L${ex} ${escY + 70 + 28} L${cx} ${escY + 70 + 28} L${cx} ${rowY}" fill="none"><title>${xmlEsc(it.kind === 'battery' ? 'Battery lead to the ESC VBAT+ and GND- pads (with the capacitor)' : `${it.label}: 3 phase wires to the ESC, any order`)}</title></path>`);
+      out.push(`<rect class="dg-box" x="${x}" y="${rowY}" width="${w}" height="34" rx="8"/><text class="dg-name small" x="${cx}" y="${rowY + 22}" text-anchor="middle"><title>${xmlEsc(it.label)}</title>${xmlEsc(short(it.label, it.wide ? 30 : 14))}</text>`);
+      x += w + 16;
+    });
+    bottom = rowY + 34;
+  }
+  const H = bottom + 20;
+  return `<svg class="wiring-diagram" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Wiring diagram">${out.join('')}</svg>`;
+}
+
+
+// ---------------- FC diagram: every pad group, used or free ----------------
+
+export interface FcPad { pad: string; pin?: string; use: string; used: boolean }
+export interface FcGroup { name: string; pads: FcPad[]; note?: string }
+
+/**
+ * The FC's pads grouped the way boards print them, from the full `resource` list in a dump
+ * (a diff only lists changed pins, so fewer pads show). Says what each is for, or "free".
+ */
+export function fcPadGroups(entries: DiffEntry[], features: string[], values: Record<string, string>): FcGroup[] {
+  const res = entries.map((e) => (e.key.startsWith('resource ') ? parseResource(e.line) : undefined)).filter((r): r is ResourceLine => !!r && r.pin !== 'NONE');
+  const ports = entries.map((e) => (e.key.startsWith('serial ') ? parseSerial(e.line) : undefined)).filter((p): p is SerialPortCfg => !!p);
+  const pin = (fn: string, i: number) => res.find((r) => r.fn === fn && r.index === i)?.pin;
+  const groups: FcGroup[] = [];
+
+  const uarts: FcPad[] = [];
+  const nums = [...new Set(res.filter((r) => r.fn === 'SERIAL_TX' || r.fn === 'SERIAL_RX').map((r) => r.index))].sort((a, b) => a - b);
+  for (const n of nums) {
+    const p = ports.find((x) => x.id === n - 1);
+    const fns = p ? describeMask(p.mask) : [];
+    let use = fns.length ? fns.join(', ') : 'free';
+    if (p && p.mask & FN.RX_SERIAL && values.serialrx_provider) use = use.replace('Serial RX', `Receiver (${values.serialrx_provider})`);
+    const txOnly = !!p && !!(p.mask & (FN.VTX_SMARTAUDIO | FN.VTX_TRAMP)) && !(p.mask & ~(FN.VTX_SMARTAUDIO | FN.VTX_TRAMP));
+    const rxOnly = !!p && p.mask === FN.ESC_SENSOR;
+    if (pin('SERIAL_TX', n)) uarts.push({ pad: `TX${n}`, pin: pin('SERIAL_TX', n), use: rxOnly ? `free (UART${n} is ${use})` : use, used: fns.length > 0 && !rxOnly });
+    if (pin('SERIAL_RX', n)) uarts.push({ pad: `RX${n}`, pin: pin('SERIAL_RX', n), use: txOnly ? `free (UART${n} is ${use})` : use, used: fns.length > 0 && !txOnly });
+  }
+  for (const n of [1, 2]) {
+    if (pin('SOFTSERIAL_TX', n)) uarts.push({ pad: `Soft serial ${n}`, pin: pin('SOFTSERIAL_TX', n), use: ports.find((x) => x.id === 29 + n)?.mask ? describeMask(ports.find((x) => x.id === 29 + n)!.mask).join(', ') : 'free', used: !!ports.find((x) => x.id === 29 + n)?.mask });
+  }
+  if (uarts.length) groups.push({ name: 'UARTs', pads: uarts, note: 'Pads are printed TX1/RX1 or T1/R1. TX goes to the other part\'s RX.' });
+
+  const motors = res.filter((r) => r.fn === 'MOTOR').sort((a, b) => a.index - b.index);
+  if (motors.length) groups.push({ name: 'Motor outputs', pads: motors.map((m) => ({ pad: `M${m.index}`, pin: m.pin, use: m.index <= 4 ? `ESC motor ${m.index} signal` : 'free (for 6-8 motors or servos)', used: m.index <= 4 })), note: 'On most stacks these go through the ESC plug, not loose pads.' });
+
+  const power: FcPad[] = [
+    { pad: 'VBAT', pin: pin('ADC_BATT', 1), use: 'Battery voltage in (from ESC plug). Also feeds VTX/camera on some boards.', used: !!pin('ADC_BATT', 1) },
+    { pad: 'CURR', pin: pin('ADC_CURR', 1), use: (values.current_meter ?? '').toUpperCase() === 'ADC' ? 'ESC current sensor (read)' : 'ESC current sensor (not read: current_meter is not ADC)', used: !!pin('ADC_CURR', 1) && (values.current_meter ?? '').toUpperCase() === 'ADC' },
+    { pad: '5V', use: 'Receiver, GPS, LED strip, buzzer, most cameras', used: true },
+    { pad: '9V / 10V', use: 'VTX or HD unit, if your board has this pad', used: false },
+    { pad: 'GND', use: 'Ground for every part (several pads)', used: true },
+  ];
+  if (pin('ADC_RSSI', 1)) power.push({ pad: 'RSSI', pin: pin('ADC_RSSI', 1), use: 'Analog RSSI in (rarely used)', used: false });
+  groups.push({ name: 'Power and sensing', pads: power, note: 'Which voltages exist depends on the board. Check its diagram.' });
+
+  const osd = features.includes('OSD') || !!pin('OSD_CS', 1);
+  if (osd) groups.push({ name: 'Video (analog OSD)', pads: [{ pad: 'CAM / VIN', use: 'Camera video in', used: true }, { pad: 'VTX / VOUT', use: 'Video out to VTX (with OSD)', used: true }] });
+
+  const other: FcPad[] = [];
+  if (pin('LED_STRIP', 1)) other.push({ pad: 'LED', pin: pin('LED_STRIP', 1), use: features.includes('LED_STRIP') ? 'LED strip data' : 'free (LED_STRIP feature off)', used: features.includes('LED_STRIP') });
+  if (pin('BEEPER', 1)) other.push({ pad: 'BZ+ / BZ-', pin: pin('BEEPER', 1), use: 'Buzzer', used: true });
+  if (pin('CAMERA_CONTROL', 1)) other.push({ pad: 'CC', pin: pin('CAMERA_CONTROL', 1), use: 'Camera control (OSD menu wire)', used: true });
+  if (pin('PPM', 1)) other.push({ pad: 'PPM', pin: pin('PPM', 1), use: 'PPM receiver input (old receivers)', used: false });
+  if (pin('I2C_SCL', 1) || pin('I2C_SDA', 1)) other.push({ pad: 'SDA / SCL', pin: [pin('I2C_SDA', 1), pin('I2C_SCL', 1)].filter(Boolean).join(' / '), use: 'I2C: compass (with GPS) or a barometer', used: false });
+  if (pin('LED', 1)) other.push({ pad: 'Status LEDs', pin: pin('LED', 1), use: 'On the board', used: true });
+  other.push({ pad: 'USB', use: 'Configurator / this app', used: true });
+  other.push({ pad: 'Boot', use: 'Hold while plugging USB in to force DFU (firmware) mode', used: false });
+  groups.push({ name: 'Other pads', pads: other });
+  return groups;
+}
+
+/** Draws the FC pad groups as a board: tiles of pads, filled when used, outlined when free. */
+export function fcDiagramSvg(groups: FcGroup[], title = 'Flight controller'): string {
+  const COLS = 2, TW = 450, LH = 22, TH = 30, PAD = 16, GAP = 14;
+  const cols: FcGroup[][] = [[], []];
+  const colH = [0, 0];
+  for (const g of groups) {
+    const h = TH + g.pads.length * LH + (g.note ? 18 : 0) + 10;
+    const c = colH[0] <= colH[1] ? 0 : 1;
+    cols[c].push(g);
+    colH[c] += h + GAP;
+  }
+  const W = PAD * 2 + COLS * TW + (COLS - 1) * GAP;
+  const H = 50 + Math.max(...colH) + PAD;
+  const out: string[] = [`<rect class="fd-board" x="2" y="2" width="${W - 4}" height="${H - 4}" rx="22"/>`];
+  for (const [cx, cy] of [[20, 20], [W - 20, 20], [20, H - 20], [W - 20, H - 20]]) out.push(`<circle class="fd-hole" cx="${cx}" cy="${cy}" r="8"/>`);
+  out.push(`<text class="dg-title" x="${W / 2}" y="34" text-anchor="middle">${xmlEsc(title)}</text>`);
+  cols.forEach((list, ci) => {
+    let y = 50;
+    const x = PAD + ci * (TW + GAP);
+    for (const g of list) {
+      const h = TH + g.pads.length * LH + (g.note ? 18 : 0);
+      out.push(`<rect class="fd-tile" x="${x}" y="${y}" width="${TW}" height="${h}" rx="8"/><text class="dg-name" x="${x + 12}" y="${y + 20}">${xmlEsc(g.name)}</text>`);
+      g.pads.forEach((p, i) => {
+        const py = y + TH + i * LH;
+        out.push(`<g><title>${xmlEsc(`${p.pad}${p.pin ? ` (${p.pin})` : ''}: ${p.use}`)}</title><rect class="fd-pad ${p.used ? 'used' : 'free'}" x="${x + 12}" y="${py + 3}" width="16" height="14" rx="3"/>`);
+        out.push(`<text class="dg-fcpad fd-name" x="${x + 36}" y="${py + 15}">${xmlEsc(p.pad)}</text>`);
+        if (p.pin) out.push(`<text class="dg-pad" x="${x + 128}" y="${py + 15}">${xmlEsc(p.pin)}</text>`);
+        const use = p.use.length > 46 ? p.use.slice(0, 45) + '…' : p.use;
+        out.push(`<text class="dg-pad ${p.used ? 'fd-used' : ''}" x="${x + 178}" y="${py + 15}">${xmlEsc(use)}</text></g>`);
+      });
+      if (g.note) out.push(`<text class="dg-pad fd-note" x="${x + 12}" y="${y + TH + g.pads.length * LH + 12}">${xmlEsc(g.note.length > 75 ? g.note.slice(0, 74) + '…' : g.note)}</text>`);
+      y += h + 10 + GAP;
+    }
+  });
+  return `<svg class="wiring-diagram fc-diagram" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Flight controller pads">${out.join('')}</svg>`;
 }
