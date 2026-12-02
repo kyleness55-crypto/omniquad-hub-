@@ -415,3 +415,22 @@ label.button { display: inline-flex; align-items: center; cursor: pointer; }
 .wiz-item .wkey { margin-top: 8px; flex: none; }
 .wire-img.static { cursor: default; }
 .fc-diagram .fd-name { font-size: 13px; font-weight: 600; }
+
+/* Wiring: planned parts, live check */
+.wiring-diagram .planned .dg-box { stroke-dasharray: 5 4; }
+.wiring-diagram .planned .w { stroke-dasharray: 6 4; }
+.wiring-diagram .dg-pin { fill: var(--muted); font-size: 10px; }
+.wiring-diagram .live-ok .dg-box { stroke: var(--good); stroke-width: 2.5; }
+.wiring-diagram .live-bad .dg-box { stroke: var(--stop); stroke-width: 2.5; }
+.wiring-diagram .live-look .dg-box { stroke: var(--warn); stroke-width: 2; }
+.planned-key { border-top: 2px dashed var(--muted); height: 0; background: none; }
+.wire-dev.planned { border-style: dashed; }
+.live-badge { font-size: 11px; padding: 1px 7px; border-radius: 9px; margin-left: 4px; }
+.live-badge.ok { background: color-mix(in srgb, var(--good) 22%, transparent); color: var(--good); }
+.live-badge.bad { background: color-mix(in srgb, var(--stop) 22%, transparent); color: var(--stop); }
+.live-badge.look { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+.live-text { margin: 4px 0; }
+.live-text.bad { color: var(--stop); }
+.live-row { align-items: center; gap: 10px; margin-bottom: 6px; }
+.add-part-row { align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.add-part-row label.stack { display: flex; flex-direction: column; gap: 4px; }

@@ -130,6 +130,7 @@ contextBridge.exposeInMainWorld('omni', {
   practiceStart: (quad?: string) => ipcRenderer.invoke('practice:start', quad),
   wiringGet: () => ipcRenderer.invoke('wiring:get'),
   wiringSave: (w: unknown) => ipcRenderer.invoke('wiring:save', w),
+  wiringLiveCheck: () => ipcRenderer.invoke('wiring:liveCheck'),
   wiringImage: (board: string, dataUrl: string | null) => ipcRenderer.invoke('wiring:image', board, dataUrl),
   wiringImageFromUrl: (board: string, url: string) => ipcRenderer.invoke('wiring:imageFromUrl', board, url),
   quadsList: () => ipcRenderer.invoke('quads:list'),

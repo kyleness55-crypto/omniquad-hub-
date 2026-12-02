@@ -32,6 +32,16 @@ export interface WiringData {
   esc: WiringBoard;
   /** Wiring wizard: wires and checks ticked as done. */
   done?: string[];
+  /** Common parts you plan to add (not in the quad's settings yet). */
+  planned?: PlannedPart[];
+}
+
+export interface PlannedPart {
+  kind: string;
+  /** Which part from the parts library (catalog or your own), if picked. */
+  partId?: string;
+  /** UART number (1 = UART1) for parts that need one. */
+  uart?: number;
 }
 
 export const EMPTY_WIRING: WiringData = { version: 1, fc: { labels: [] }, esc: { labels: [] } };
@@ -52,7 +62,11 @@ export function checkWiring(x: unknown): WiringData {
     return img ? { image: img, labels } : { labels };
   };
   const done = (Array.isArray(o.done) ? o.done : []).map((d) => text(d, 120)).filter(Boolean).slice(0, 500);
-  return { version: 1, fc: board(o.fc, 'fc'), esc: board(o.esc, 'esc'), ...(done.length ? { done: [...new Set(done)] } : {}) };
+  const planned = (Array.isArray(o.planned) ? o.planned : [])
+    .filter((p) => p && typeof p === 'object' && COMMON_PARTS[String((p as PlannedPart).kind)])
+    .map((p) => ({ kind: String(p.kind), ...(typeof p.partId === 'string' && /^[\w.-]{1,80}$/.test(p.partId) ? { partId: p.partId } : {}), ...(Number.isInteger(p.uart) && p.uart! >= 1 && p.uart! <= 10 ? { uart: p.uart } : {}) }))
+    .slice(0, 20);
+  return { version: 1, fc: board(o.fc, 'fc'), esc: board(o.esc, 'esc'), ...(done.length ? { done: [...new Set(done)] } : {}), ...(planned.length ? { planned } : {}) };
 }
 
 /** "data:image/png;base64,..." -> bytes and extension, or an error in plain words. */
@@ -177,6 +191,8 @@ export type WireKind = 'signal' | 'power' | 'ground' | 'video' | 'motor' | 'batt
 export interface Wire {
   /** Pad on the FC (or on the ESC, for battery and motor wires). */
   from: string;
+  /** Processor pin of that FC pad, when known (e.g. A02). */
+  pin?: string;
   /** Pad or wire on the part. */
   to: string;
   kind: WireKind;
@@ -191,6 +207,8 @@ export interface Device {
   side: 'left' | 'right' | 'bottom';
   wires: Wire[];
   tips: string[];
+  /** Added from the common parts list; not set up in the quad's settings yet. */
+  planned?: boolean;
 }
 
 /** Minimal part info the diagram needs (from the parts catalog, owned = on your quad). */
@@ -208,16 +226,16 @@ export function wiringConnections(rows: PinoutRow[], parts: DiagramPart[] = []):
   };
   const devs: Device[] = [];
   const byTo = (re: RegExp) => fc.filter((r) => re.test(r.to));
-  const uartWires = (list: PinoutRow[]): Wire[] => list.map((r) => ({ from: r.pad, to: (r.to.match(/\b(RX|TX)$/) ?? [])[1] ?? (/one wire/.test(r.to) ? 'Signal' : r.to.replace(/^.*\b(SmartAudio|Tramp)\b.*$/, '$1')), kind: 'signal' as WireKind, note: r.tip }));
+  const uartWires = (list: PinoutRow[]): Wire[] => list.map((r) => ({ from: r.pad, to: (r.to.match(/\b(RX|TX)$/) ?? [])[1] ?? (/one wire/.test(r.to) ? 'Signal' : r.to.replace(/^.*\b(SmartAudio|Tramp)\b.*$/, '$1')), kind: 'signal' as WireKind, note: r.tip, ...(r.pin ? { pin: r.pin } : {}) }));
 
   const rx = byTo(/^receiver|^Receiver/);
   if (rx.length) devs.push({ id: 'rx', role: 'Receiver', part: owned('receiver'), side: 'left', wires: [...uartWires(rx), { from: '5V', to: '5V', kind: 'power' }, { from: 'GND', to: 'GND', kind: 'ground' }], tips: ['Most receivers take 5V. A few need 3.3V: check yours.'] });
   const gps = byTo(/^GPS/);
   if (gps.length) devs.push({ id: 'gps', role: 'GPS', side: 'left', wires: [...uartWires(gps), { from: '5V', to: '5V', kind: 'power' }, { from: 'GND', to: 'GND', kind: 'ground' }], tips: [] });
   const led = fc.find((r) => r.pad === 'LED');
-  if (led) devs.push({ id: 'led', role: 'LED strip', side: 'left', wires: [{ from: 'LED', to: 'DIN', kind: 'signal' }, { from: '5V', to: '5V', kind: 'power' }, { from: 'GND', to: 'GND', kind: 'ground' }], tips: [] });
+  if (led) devs.push({ id: 'led', role: 'LED strip', side: 'left', wires: [{ from: 'LED', to: 'DIN', kind: 'signal', ...(led.pin ? { pin: led.pin } : {}) }, { from: '5V', to: '5V', kind: 'power' }, { from: 'GND', to: 'GND', kind: 'ground' }], tips: [] });
   const bz = fc.find((r) => r.pad.startsWith('BZ'));
-  if (bz) devs.push({ id: 'buzzer', role: 'Buzzer', side: 'left', wires: [{ from: 'BZ+', to: '+', kind: 'power' }, { from: 'BZ-', to: '-', kind: 'signal' }], tips: [] });
+  if (bz) devs.push({ id: 'buzzer', role: 'Buzzer', side: 'left', wires: [{ from: 'BZ+', to: '+', kind: 'power' }, { from: 'BZ-', to: '-', kind: 'signal', ...(bz.pin ? { pin: bz.pin } : {}) }], tips: [] });
 
   const vtxCtl = byTo(/SmartAudio|Tramp/);
   const hd = byTo(/HD video unit/);
@@ -243,10 +261,11 @@ export function wiringConnections(rows: PinoutRow[], parts: DiagramPart[] = []):
   const motors = fc.filter((r) => /^M\d$/.test(r.pad));
   const tlm = byTo(/ESC telemetry/)[0];
   const curr = fc.find((r) => r.pad === 'CURR');
-  const escW: Wire[] = [...motors.map((m) => ({ from: m.pad, to: m.pad, kind: 'signal' as WireKind }))];
-  if (fc.some((r) => r.pad === 'VBAT')) escW.push({ from: 'VBAT', to: 'VBAT', kind: 'power' });
-  if (curr) escW.push({ from: 'CURR', to: 'CURR', kind: 'signal' });
-  if (tlm) escW.push({ from: tlm.pad, to: 'TLM', kind: 'signal' });
+  const escW: Wire[] = [...motors.map((m) => ({ from: m.pad, to: m.pad, kind: 'signal' as WireKind, ...(m.pin ? { pin: m.pin } : {}) }))];
+  const vb = fc.find((r) => r.pad === 'VBAT');
+  if (vb) escW.push({ from: 'VBAT', to: 'VBAT', kind: 'power', ...(vb.pin ? { pin: vb.pin } : {}) });
+  if (curr) escW.push({ from: 'CURR', to: 'CURR', kind: 'signal', ...(curr.pin ? { pin: curr.pin } : {}) });
+  if (tlm) escW.push({ from: tlm.pad, to: 'TLM', kind: 'signal', ...(tlm.pin ? { pin: tlm.pin } : {}) });
   escW.push({ from: 'GND', to: 'GND', kind: 'ground' });
   devs.push({ id: 'esc', role: 'ESC', part: owned('esc'), side: 'bottom', wires: escW, tips: ['The harness plug pin order differs between brands. Check both ends match before plugging in.'] });
   return devs;
@@ -279,16 +298,16 @@ export function connectionsSvg(devs: Device[], opts: { motorCount?: number; batt
     for (const d of side(s)) {
       const bx = s === 'left' ? colX.left : colX.right;
       const h = HEAD + d.wires.length * RH;
-      out.push(`<g class="dg-dev" data-dev="${xmlEsc(d.id)}"><rect class="dg-box" x="${bx}" y="${y}" width="${BOXW}" height="${h}" rx="8"/>`);
-      out.push(`<text class="dg-name" x="${bx + 10}" y="${y + 21}"><title>${xmlEsc(title(d))}</title>${xmlEsc(short(title(d), 30))}</text>`);
+      out.push(`<g class="dg-dev${d.planned ? ' planned' : ''}" data-dev="${xmlEsc(d.id)}"><rect class="dg-box" x="${bx}" y="${y}" width="${BOXW}" height="${h}" rx="8"/>`);
+      out.push(`<text class="dg-name" x="${bx + 10}" y="${y + 21}"><title>${xmlEsc(title(d))}</title>${xmlEsc(short((d.planned ? 'Planned: ' : '') + title(d), 30))}</text>`);
       d.wires.forEach((w, i) => {
         const wy = y + HEAD + i * RH + RH / 2;
         const devX = s === 'left' ? bx + BOXW : bx;
         const fcX = s === 'left' ? colX.fc : colX.fc + FCW;
-        out.push(`<line class="w w-${w.kind}" x1="${devX}" y1="${wy}" x2="${fcX}" y2="${wy}"><title>${xmlEsc(`FC ${w.from} → ${d.role} ${w.to}${w.note ? `. ${w.note}` : ''}`)}</title></line>`);
+        out.push(`<line class="w w-${w.kind}" x1="${devX}" y1="${wy}" x2="${fcX}" y2="${wy}"><title>${xmlEsc(`FC ${w.from}${w.pin ? ` (pin ${w.pin})` : ''} → ${d.role} ${w.to}${w.note ? `. ${w.note}` : ''}`)}</title></line>`);
         out.push(`<circle class="dot w-${w.kind}" cx="${devX}" cy="${wy}" r="3.5"/><circle class="dot w-${w.kind}" cx="${fcX}" cy="${wy}" r="3.5"/>`);
         out.push(`<text class="dg-pad" x="${s === 'left' ? devX - 8 : devX + 8}" y="${wy + 4}" text-anchor="${s === 'left' ? 'end' : 'start'}">${xmlEsc(w.to)}</text>`);
-        out.push(`<text class="dg-pad dg-fcpad" x="${s === 'left' ? fcX + 8 : fcX - 8}" y="${wy + 4}" text-anchor="${s === 'left' ? 'start' : 'end'}">${xmlEsc(w.from)}</text>`);
+        out.push(`<text class="dg-pad dg-fcpad" x="${s === 'left' ? fcX + 8 : fcX - 8}" y="${wy + 4}" text-anchor="${s === 'left' ? 'start' : 'end'}">${xmlEsc(w.from)}${w.pin ? `<tspan class="dg-pin"> ${xmlEsc(w.pin)}</tspan>` : ''}</text>`);
       });
       out.push('</g>');
       y += h + GAP;
@@ -310,7 +329,7 @@ export function connectionsSvg(devs: Device[], opts: { motorCount?: number; batt
     esc.wires.forEach((w, i) => {
       const x = escX + escW / 2 - ((n - 1) * pitch) / 2 + i * pitch;
       const y1 = fcTop + fcH, y2 = escY;
-      out.push(`<line class="w w-${w.kind}" x1="${x}" y1="${y1}" x2="${x}" y2="${y2}"><title>${xmlEsc(`FC ${w.from} → ESC ${w.to}${w.note ? `. ${w.note}` : ''}`)}</title></line>`);
+      out.push(`<line class="w w-${w.kind}" x1="${x}" y1="${y1}" x2="${x}" y2="${y2}"><title>${xmlEsc(`FC ${w.from}${w.pin ? ` (pin ${w.pin})` : ''} → ESC ${w.to}${w.note ? `. ${w.note}` : ''}`)}</title></line>`);
       out.push(`<circle class="dot w-${w.kind}" cx="${x}" cy="${y1}" r="3.5"/><circle class="dot w-${w.kind}" cx="${x}" cy="${y2}" r="3.5"/>`);
       const dy = stagger && i % 2 ? 13 : 0;
       out.push(`<text class="dg-pad dg-fcpad" x="${x}" y="${y1 - 8 - dy}" text-anchor="middle">${xmlEsc(short(w.from, 9))}</text>`);
@@ -435,4 +454,198 @@ export function fcDiagramSvg(groups: FcGroup[], title = 'Flight controller'): st
     }
   });
   return `<svg class="wiring-diagram fc-diagram" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Flight controller pads">${out.join('')}</svg>`;
+}
+
+
+// ---------------- common parts you can add to the plan ----------------
+
+export interface CommonPart {
+  label: string;
+  /** Parts library category to pick the exact part from. */
+  category?: string;
+  /** What it needs from the FC: both pads of a free UART, only TX, only RX, or no UART. */
+  uart: 'both' | 'tx' | 'rx' | 'none';
+  side: 'left' | 'right';
+  /** Device id it matches in a quad that already has it set up (so it isn't offered twice). */
+  existing?: string;
+  wires: (u: string) => Wire[];
+  tips: string[];
+  /** CLI lines to set it up on UART id (0-based), plus the extra lines. */
+  setup?: (id: number) => string[];
+  blurb: string;
+}
+
+const crossedW = (u: string, dev: string): Wire[] => [
+  { from: `${u} TX`, to: `${dev} RX`.trim(), kind: 'signal', note: 'TX goes to the other side\'s RX.' },
+  { from: `${u} RX`, to: `${dev} TX`.trim(), kind: 'signal' },
+];
+const pw = (from: string, to = 'Power +'): Wire[] => [{ from, to, kind: 'power' }, { from: 'GND', to: 'GND', kind: 'ground' }];
+const serial = (id: number, mask: number, gps = 57600) => `serial ${id} ${mask} 115200 ${gps} 0 115200`;
+
+/** Generic, board-independent wiring for parts most quads use. No pad positions, only pad names. */
+export const COMMON_PARTS: Record<string, CommonPart> = {
+  gps: { label: 'GPS (with compass)', uart: 'both', side: 'left', existing: 'gps', blurb: 'For GPS rescue and position in the OSD.',
+    wires: (u) => [...crossedW(u, ''), ...pw('5V', '5V'), { from: 'SDA', to: 'SDA (compass)', kind: 'signal', note: 'Only if the GPS has a compass and the FC has SDA/SCL pads.' }, { from: 'SCL', to: 'SCL (compass)', kind: 'signal' }],
+    tips: ['Mount the GPS on top, away from the VTX antenna, with a clear view of the sky.'],
+    setup: (id) => [serial(id, 2), 'feature GPS', 'set gps_provider = UBLOX', 'set gps_auto_config = ON'] },
+  hd: { label: 'HD video (DJI O3/O4, Walksnail, HDZero)', category: 'vtx', uart: 'both', side: 'right', existing: 'hd', blurb: 'Digital VTX + camera; OSD over the UART.',
+    wires: (u) => [...crossedW(u, ''), ...pw('9V / 10V / VBAT'), { from: 'SBUS (optional)', to: 'SBUS out (DJI only)', kind: 'signal', note: 'Only if you bind the DJI radio to it. Most leave this off.' }],
+    tips: ['Check the unit\'s input voltage: many take 7.4-26V (VBAT or the 9V/10V pad). Never power it on without its antenna.'],
+    setup: (id) => [serial(id, 1 + 131072), 'set osd_displayport_device = MSP', 'set vcd_video_system = HD'] },
+  vtxsa: { label: 'Analog VTX (SmartAudio)', category: 'vtx', uart: 'tx', side: 'right', existing: 'vtx', blurb: 'Band, channel and power from the app and the OSD.',
+    wires: (u) => [{ from: 'VTX / VOUT', to: 'Video in', kind: 'video' }, { from: `${u} TX`, to: 'SmartAudio', kind: 'signal', note: 'Only TX is used.' }, ...pw('VBAT / 9V')],
+    tips: ['Never power a VTX without its antenna.'],
+    setup: (id) => [serial(id, 2048)] },
+  vtxtramp: { label: 'Analog VTX (Tramp)', category: 'vtx', uart: 'tx', side: 'right', existing: 'vtx', blurb: 'For VTXs that use IRC Tramp control.',
+    wires: (u) => [{ from: 'VTX / VOUT', to: 'Video in', kind: 'video' }, { from: `${u} TX`, to: 'Tramp', kind: 'signal', note: 'Only TX is used.' }, ...pw('VBAT / 9V')],
+    tips: ['Never power a VTX without its antenna.'],
+    setup: (id) => [serial(id, 8192)] },
+  cam: { label: 'Analog camera', category: 'camera', uart: 'none', side: 'right', existing: 'cam', blurb: 'Camera video into the FC, which adds the OSD.',
+    wires: () => [{ from: 'CAM / VIN', to: 'Video out', kind: 'video' }, { from: '5V', to: 'Power +', kind: 'power' }, { from: 'GND', to: 'GND', kind: 'ground' }],
+    tips: ['Most analog cameras take 5V or a wide range (5-36V). Check yours before using VBAT.'],
+    setup: () => ['feature OSD'] },
+  rx: { label: 'Receiver (ELRS / Crossfire)', category: 'receiver', uart: 'both', side: 'left', existing: 'rx', blurb: 'Serial receiver on a full UART.',
+    wires: (u) => [...crossedW(u, ''), ...pw('5V', '5V')],
+    tips: ['Most ELRS receivers take 5V. Keep the antenna away from carbon and motor wires.'],
+    setup: (id) => [serial(id, 64), 'set serialrx_provider = CRSF'] },
+  bt: { label: 'Bluetooth module', uart: 'both', side: 'left', blurb: 'Change settings from a phone (MSP over Bluetooth).',
+    wires: (u) => [...crossedW(u, ''), ...pw('5V / 3.3V')],
+    tips: ['Check the module voltage: some are 3.3V only.'],
+    setup: (id) => [serial(id, 1)] },
+  esctlm: { label: 'ESC telemetry', uart: 'rx', side: 'left', existing: 'esctlm', blurb: 'ESC temperature, current and rpm in the OSD.',
+    wires: (u) => [{ from: `${u} RX`, to: 'ESC TLM', kind: 'signal', note: 'Only RX is used.' }],
+    tips: ['Not needed for the RPM filter: bidirectional DShot does that without a wire.'],
+    setup: (id) => [serial(id, 1024), 'feature ESC_SENSOR'] },
+  led: { label: 'LED strip', uart: 'none', side: 'left', existing: 'led', blurb: 'WS2812 LEDs on the LED pad.',
+    wires: () => [{ from: 'LED', to: 'DIN', kind: 'signal', note: 'The arrows on the strip point away from the FC.' }, ...pw('5V', '5V')],
+    tips: ['Lots of LEDs draw a lot from 5V. Check the FC\'s 5V current rating.'],
+    setup: () => ['feature LED_STRIP'] },
+  buzzer: { label: 'Buzzer', uart: 'none', side: 'left', existing: 'buzzer', blurb: 'Lost-quad alarm and beeps.',
+    wires: () => [{ from: 'BZ+', to: '+', kind: 'power' }, { from: 'BZ-', to: '-', kind: 'signal' }],
+    tips: ['Polarity matters: + to BZ+.'] },
+  camctl: { label: 'Camera control (OSD menu)', uart: 'none', side: 'right', blurb: 'Open the camera menu from your sticks.',
+    wires: () => [{ from: 'CC', to: 'Camera OSD wire', kind: 'signal', note: 'Some boards need a resistor/capacitor: check the camera maker\'s note.' }],
+    tips: ['Needs a CAMERA_CONTROL pad (or resource) on the FC.'] },
+  bec: { label: 'Action camera BEC (5V)', uart: 'none', side: 'right', blurb: 'Powers a GoPro/action camera from the battery.',
+    wires: () => [{ from: 'ESC VBAT +', to: 'BEC in +', kind: 'battery' }, { from: 'ESC GND -', to: 'BEC in -', kind: 'ground' }, { from: 'BEC out 5V', to: 'Camera 5V', kind: 'power', note: 'Use the camera\'s power lead (USB-C or a bare-wire cable).' }],
+    tips: ['Use a BEC rated for your cell count and at least 2A.'] },
+  cap: { label: 'Low-ESR capacitor', uart: 'none', side: 'right', blurb: 'Soaks up voltage spikes: protects ESC and electronics.',
+    wires: () => [{ from: 'ESC VBAT +', to: 'Cap +', kind: 'battery', note: 'Longer leg / unmarked side is +. The stripe is -.' }, { from: 'ESC GND -', to: 'Cap -', kind: 'ground' }],
+    tips: ['Rated above the full battery voltage (35V for 6S). Keep legs short.'] },
+};
+
+/** UART numbers (1-based) with the pads this part needs still free. */
+export function freeUartsFor(groups: FcGroup[], need: CommonPart['uart']): number[] {
+  const uarts = groups.find((g) => g.name === 'UARTs')?.pads ?? [];
+  const free = (pad: string) => { const p = uarts.find((x) => x.pad === pad); return !!p && !p.used; };
+  const nums = [...new Set(uarts.map((p) => Number(p.pad.match(/^(?:TX|RX)(\d+)$/)?.[1])).filter((n) => n > 0))];
+  return nums.filter((n) => (need === 'both' ? free(`TX${n}`) && free(`RX${n}`) : need === 'tx' ? free(`TX${n}`) : need === 'rx' ? free(`RX${n}`) : false));
+}
+
+/** Planned parts as devices for the diagram and the wizard, with the FC pin names when known. */
+export function plannedDevices(planned: PlannedPart[], groups: FcGroup[], parts: Array<DiagramPart & { id?: string }> = []): Device[] {
+  const pinOf = (pad: string) => groups.flatMap((g) => g.pads).find((p) => p.pad === pad)?.pin;
+  return planned.flatMap((p, i) => {
+    const c = COMMON_PARTS[p.kind];
+    if (!c) return [];
+    const u = p.uart ? `UART${p.uart}` : 'UART?';
+    const wires = c.wires(u).map((w) => {
+      const m = w.from.match(/^UART(\d+) (TX|RX)$/);
+      const pin = m ? pinOf(`${m[2]}${m[1]}`) : pinOf(w.from);
+      return pin ? { ...w, pin } : w;
+    });
+    const part = p.partId ? parts.find((x) => x.id === p.partId) : undefined;
+    return [{ id: `plan-${i}-${p.kind}`, role: c.label, ...(part ? { part: `${part.brand} ${part.model}`.trim() } : {}), side: c.side, wires, tips: c.tips, planned: true } as Device];
+  });
+}
+
+/** CLI lines that set up a planned part (port function + features), or none. */
+export function plannedSetup(p: PlannedPart): string[] {
+  const c = COMMON_PARTS[p.kind];
+  if (!c?.setup) return [];
+  if (c.uart !== 'none' && !p.uart) return [];
+  return c.setup((p.uart ?? 1) - 1);
+}
+
+// ---------------- live check: which parts actually answer ----------------
+
+export type LiveState = 'ok' | 'bad' | 'look';
+export interface LiveCheck { state: LiveState; text: string }
+export interface LiveInputs {
+  armingFlags: string[];
+  vtxInfo?: string;
+  channels: number[];
+  gps?: { fix: boolean; sats: number };
+  battery?: { voltage: number; state?: number; cellCount: number };
+  telemetry?: Array<{ rpm: number; invalidPct: number }>;
+}
+
+/** Turns live readings from the connected quad into a plain status per part. */
+export function liveChecks(devs: Device[], i: LiveInputs): Record<string, LiveCheck> {
+  const out: Record<string, LiveCheck> = {};
+  const flags = i.armingFlags.map((f) => f.toUpperCase());
+  for (const d of devs) {
+    if (d.planned) continue;
+    switch (d.id) {
+      case 'rx':
+        out.rx = flags.includes('RXLOSS') || flags.includes('FAILSAFE')
+          ? { state: 'bad', text: 'No signal. Radio on and bound? If it is, check TX/RX are crossed and the receiver has power.' }
+          : i.channels.length >= 4 ? { state: 'ok', text: 'Signal OK, channels coming in.' } : { state: 'look', text: 'Could not read the channels.' };
+        break;
+      case 'vtx': {
+        const t = (i.vtxInfo ?? '').trim();
+        if (!t) out.vtx = { state: 'look', text: 'No answer to vtx_info. Check the Video Transmitter tab.' };
+        else if (/unknown|unsupported|not (detected|available|configured|ready)|no vtx/i.test(t)) out.vtx = { state: 'bad', text: 'The FC can\'t talk to the VTX. Check the SmartAudio/Tramp wire is on the TX pad, and the VTX has power and an antenna.' };
+        else if (/smartaudio|tramp|msp|band|freq/i.test(t)) out.vtx = { state: 'ok', text: 'VTX answering.' };
+        else out.vtx = { state: 'look', text: t.split('\n')[0].slice(0, 120) };
+        break;
+      }
+      case 'gps':
+        out.gps = !i.gps ? { state: 'look', text: 'No GPS reading.' }
+          : i.gps.sats > 0 || i.gps.fix ? { state: 'ok', text: `${i.gps.sats} satellites${i.gps.fix ? ', 3D fix' : ', no fix yet'}.` }
+          : { state: 'look', text: 'Talking, 0 satellites so far. Take it outside; a cold start can take a few minutes. Nothing at all after that: check TX/RX are crossed.' };
+        break;
+      case 'esc': {
+        const parts: string[] = [];
+        let state: LiveState = 'ok';
+        if (i.telemetry?.length) {
+          const good = i.telemetry.filter((t) => t.invalidPct < 50).length;
+          parts.push(good === i.telemetry.length ? `All ${good} motors answer (bidirectional DShot).` : `${good} of ${i.telemetry.length} motors answer.`);
+          if (good < i.telemetry.length) state = 'bad';
+        }
+        if (i.battery) {
+          if (i.battery.voltage < 1 || i.battery.state === 3) {
+            parts.push('No battery voltage: plug the battery in (the FC reads it through the ESC plug VBAT wire).');
+            state = state === 'ok' && !i.telemetry?.length ? 'look' : state;
+          } else parts.push(`VBAT reads ${i.battery.voltage.toFixed(2)} V (${i.battery.cellCount}S).`);
+        }
+        out.esc = { state: parts.length ? state : 'look', text: parts.join(' ') || 'No ESC reading.' };
+        break;
+      }
+      case 'cam':
+        out.cam = { state: 'look', text: 'Check the picture in your goggles.' };
+        break;
+      case 'hd':
+        out.hd = { state: 'look', text: 'Check the OSD shows in your goggles.' };
+        break;
+      default:
+        break;
+    }
+  }
+  return out;
+}
+
+
+/** Which common part a library part is (a SmartAudio VTX, an HD unit...). */
+export function kindForPart(p: DiagramPart): string | undefined {
+  const spec = (k: string) => String(p.specs?.[k] ?? '');
+  if (p.category === 'vtx') {
+    const t = `${spec('control')} ${spec('video')} ${p.model}`;
+    if (/tramp/i.test(t)) return 'vtxtramp';
+    if (/msp|digital|dji|walksnail|hdzero|avatar|\bo3\b|\bo4\b/i.test(t)) return 'hd';
+    return 'vtxsa';
+  }
+  if (p.category === 'camera') return /hd|digital/i.test(spec('video')) ? undefined : 'cam';
+  if (p.category === 'receiver') return /crsf|elrs|expresslrs|crossfire|ghost/i.test(`${spec('protocol')} ${p.model}`) ? 'rx' : undefined;
+  return undefined;
 }

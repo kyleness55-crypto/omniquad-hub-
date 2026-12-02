@@ -161,3 +161,37 @@ describe('connections, FC diagram', () => {
     expect(checkWiring({}).done).toBeUndefined();
   });
 });
+
+describe('common parts and live check', () => {
+  const entries = parseDiff(DUMP + '\nresource SERIAL_TX 4 A00\nresource SERIAL_RX 4 A01\nresource SERIAL_TX 3 B10').entries;
+  const vals = settingValues(entries);
+  const groups = fcPadGroups(entries, ['OSD'], vals);
+  it('offers only UARTs with the needed pads free', async () => {
+    const { freeUartsFor } = await import('../src/core/wiring');
+    expect(freeUartsFor(groups, 'both')).toEqual([4]);
+    expect(freeUartsFor(groups, 'tx')).toEqual([3, 4]); // UART3 is ESC sensor (RX only), its TX is free
+    expect(freeUartsFor(groups, 'rx')).toEqual([4]);
+  });
+  it('turns a planned GPS into wires with pins and setup lines', async () => {
+    const { plannedDevices, plannedSetup, checkWiring } = await import('../src/core/wiring');
+    const d = plannedDevices([{ kind: 'gps', uart: 4 }], groups)[0];
+    expect(d.planned).toBe(true);
+    expect(d.wires[0]).toMatchObject({ from: 'UART4 TX', to: 'RX', pin: 'A00' });
+    expect(plannedSetup({ kind: 'gps', uart: 4 })).toEqual(['serial 3 2 115200 57600 0 115200', 'feature GPS', 'set gps_provider = UBLOX', 'set gps_auto_config = ON']);
+    expect(plannedSetup({ kind: 'gps' })).toEqual([]);
+    expect(plannedSetup({ kind: 'buzzer' })).toEqual([]);
+    expect(checkWiring({ planned: [{ kind: 'gps', uart: 4 }, { kind: 'nope' }, { kind: 'led', uart: 99 }] }).planned).toEqual([{ kind: 'gps', uart: 4 }, { kind: 'led' }]);
+  });
+  it('reads live state per part', async () => {
+    const { liveChecks } = await import('../src/core/wiring');
+    const devs = wiringConnections(pinoutFromConfig(entries, ['OSD'], vals));
+    const c = liveChecks(devs, { armingFlags: ['RXLOSS', 'CLI'], vtxInfo: 'vtx_info: SmartAudio v2.1, band A ch 1', channels: [1500, 1500, 1500, 1000], battery: { voltage: 24.6, cellCount: 6, state: 0 }, telemetry: [{ rpm: 0, invalidPct: 0 }, { rpm: 0, invalidPct: 0 }, { rpm: 0, invalidPct: 100 }, { rpm: 0, invalidPct: 0 }] });
+    expect(c.rx.state).toBe('bad');
+    expect(c.vtx.state).toBe('ok');
+    expect(c.esc.state).toBe('bad');
+    expect(c.esc.text).toMatch(/3 of 4 motors.*24\.60 V \(6S\)/);
+    const c2 = liveChecks(devs, { armingFlags: [], vtxInfo: 'vtx_info: device unknown', channels: [1500, 1500, 1500, 1000, 1000] });
+    expect(c2.rx.state).toBe('ok');
+    expect(c2.vtx.state).toBe('bad');
+  });
+});

@@ -12,11 +12,12 @@ interface Identity {
 }
 type BoardR = 'fc' | 'esc';
 interface WiringLabelR { x: number; y: number; pad: string; note: string }
-interface WiringDataR { version: 1; fc: { image?: string; labels: WiringLabelR[] }; esc: { image?: string; labels: WiringLabelR[] }; done?: string[] }
+interface WiringDataR { version: 1; fc: { image?: string; labels: WiringLabelR[] }; esc: { image?: string; labels: WiringLabelR[] }; done?: string[]; planned?: Array<{ kind: string; uart?: number; partId?: string }> }
 interface PinoutRowR { board: BoardR; pad: string; to: string; pin?: string; tip?: string }
-interface DeviceR { id: string; role: string; part?: string; side: string; wires: Array<{ from: string; to: string; kind: string; note?: string }>; tips: string[] }
+interface DeviceR { id: string; role: string; part?: string; side: string; planned?: boolean; wires: Array<{ from: string; to: string; kind: string; note?: string; pin?: string }>; tips: string[] }
+interface CommonPartR { kind: string; label: string; blurb: string; uart: 'both' | 'tx' | 'rx' | 'none'; existing?: string; free: number[]; choices: Array<{ id: string; name: string; owned: boolean }> }
 interface FcGroupR { name: string; note?: string; pads: Array<{ pad: string; pin?: string; use: string; used: boolean }> }
-interface WiringView { devices: DeviceR[]; diagram: string; fcDiagram: string; fcGroups: FcGroupR[]; wiring: WiringDataR; images: { fc?: string; esc?: string }; pinout: PinoutRowR[]; source: string; pads: { fc: string[]; esc: string[] } }
+interface WiringView { devices: DeviceR[]; common: CommonPartR[]; setup: string[][]; diagram: string; fcDiagram: string; fcGroups: FcGroupR[]; wiring: WiringDataR; images: { fc?: string; esc?: string }; pinout: PinoutRowR[]; source: string; pads: { fc: string[]; esc: string[] } }
 interface SavedQuadR { slug: string; name: string; savedAt: string; board: string; hasSnapshot: boolean; hasWiring: boolean }
 interface AppState { mode: 'betaflight' | 'esc' | 'disconnected'; port?: string; unsaved: boolean; identity?: Identity; version: string; practice?: { source: string; complete: boolean; switches: number[]; quad?: string } }
 interface Policy { verdict: 'allow' | 'confirm' | 'deny'; reason?: string }
@@ -85,6 +86,7 @@ interface Window {
       practiceStart(quad?: string): Promise<{ ok: boolean; message?: string; result?: ConnectResult; state?: AppState }>;
       wiringGet(): Promise<WiringView>;
       wiringSave(w: WiringDataR): Promise<WiringDataR>;
+      wiringLiveCheck(): Promise<{ checks: Record<string, { state: 'ok' | 'bad' | 'look'; text: string }>; at: string }>;
       wiringImage(board: BoardR, dataUrl: string | null): Promise<boolean>;
       wiringImageFromUrl(board: BoardR, url: string): Promise<boolean>;
       quadsList(): Promise<SavedQuadR[]>;
@@ -896,7 +898,7 @@ function cliTab(): string {
     <div id="cli-out" class="cli-out">${cliLog.join('\n')}</div>
     <div class="cli-in"><input id="cli-line" placeholder="${state.mode === 'betaflight' ? 'Type a command, e.g. get rpm_filter' : 'Connect in Betaflight mode first'}" ${state.mode === 'betaflight' ? '' : 'disabled'}>
     <button id="cli-send" ${state.mode === 'betaflight' ? '' : 'disabled'}>Send</button></div>
-    ${cliPending.length ? `<div class="card cli-pending"><h3>From Claude, waiting for you</h3>
+    ${cliPending.length ? `<div class="card cli-pending"><h3>From ${esc(cliPendingFrom)}, waiting for you</h3>
       <p class="muted">Read each line first. Nothing is sent until you press a button, the usual checks still apply, and nothing is saved until you type save.</p>
       <pre class="mono">${esc(cliPending.join('\n'))}</pre>
       <button id="cli-pend-next" ${state.mode === 'betaflight' ? '' : 'disabled'}>Send next line</button>
@@ -3806,6 +3808,8 @@ function wireLibrary() {
 let cliDraft = '';
 /** Lines Claude suggested that the user moved to the CLI tab; each one is sent only on a button press. */
 let cliPending: string[] = [];
+/** Who suggested the pending lines (Claude, the Wiring tab...). */
+let cliPendingFrom = 'Claude';
 let cliQueue: Promise<void> = Promise.resolve();
 /** Pasted text as separate commands: trimmed, blank lines and # comments left out. */
 function cliLines(text: string): string[] {
@@ -4283,6 +4287,7 @@ function wireClaude() {
       const block = cl.chat[i]?.answer?.cli[n];
       if (!block) return;
       cliPending = [...block];
+      cliPendingFrom = 'Claude';
       activeTab = 'cli';
       render();
     }),
@@ -5081,6 +5086,9 @@ const wr: {
   url?: { board: BoardR; text: string };
   pasteFor?: BoardR;
   section?: 'conn' | 'fc' | 'wizard' | 'pics';
+  live?: { checks: Record<string, { state: 'ok' | 'bad' | 'look'; text: string }>; at: string };
+  liveBusy?: boolean;
+  addKind?: string;
   step?: number;
   /** Show just the numbers on a crowded picture (names stay in the list). */
   numbersOnly?: Partial<Record<BoardR, boolean>>;
@@ -5123,7 +5131,7 @@ function fcDiagramCard(): string {
 interface WizStep { id: string; title: string; intro: string; items: Array<{ key: string; text: string; sub?: string; kind?: string; go?: string }>; pads: string[] }
 function wizardSteps(): WizStep[] {
   const v = wr.view!;
-  const steps: WizStep[] = [{ id: 'start', title: 'Before you start', intro: 'Get everything ready. Take your time: a calm, clean solder job is the best way to a quad that works the first time.', pads: [], items: [
+  const steps: WizStep[] = [{ id: 'start', title: 'Your parts', intro: 'First tell the wizard what goes on this quad, then get everything ready. Take your time: a calm, clean solder job is the best way to a quad that works the first time.', pads: [], items: [
     { key: 'start:unplug', text: 'No battery plugged in, and USB unplugged.' },
     { key: 'start:tools', text: 'Soldering iron (about 350-400 °C for signal pads, hotter for the battery lead), flux, solder, tweezers, a multimeter.' },
     { key: 'start:plan', text: 'Look at the Connections and FC diagram views, and the maker\'s wiring diagram for your boards.' },
@@ -5132,7 +5140,11 @@ function wizardSteps(): WizStep[] {
   const order = ['esc', 'rx', 'vtx', 'hd', 'cam', 'gps', 'led', 'buzzer'];
   const devs = [...v.devices].sort((a, b) => (order.indexOf(a.id) + 99) % 99 - (order.indexOf(b.id) + 99) % 99);
   for (const d of devs) {
-    const items: WizStep['items'] = d.wires.map((w) => ({ key: `${d.id}:${w.from}>${w.to}`, text: `FC ${w.from} → ${d.role} ${w.to}`, sub: w.note, kind: w.kind }));
+    const items: WizStep['items'] = d.wires.map((w) => ({ key: `${d.id}:${w.from}>${w.to}`, text: `FC ${w.from}${w.pin ? ` (${w.pin})` : ''} → ${d.role} ${w.to}`, sub: w.note, kind: w.kind }));
+    if (d.planned) {
+      const i = Number(d.id.split('-')[1]);
+      if (v.setup[i]?.length) items.push({ key: `${d.id}:setup`, text: 'Turn on its port and features', sub: `${v.setup[i].join(' · ')}. Use "Set up in CLI" on the Connections view, then save.` });
+    }
     if (d.id === 'esc') {
       items.unshift({ key: 'esc:battery', text: 'Battery lead (XT60) to the ESC battery pads: red to +, black to -', sub: 'Solder the low-ESR capacitor across the same pads, short legs, right way round.', kind: 'battery' });
       for (let i = 1; i <= Math.max(4, v.fcGroups.find((g) => g.name === 'Motor outputs')?.pads.filter((p) => p.used).length ?? 4); i++) items.push({ key: `esc:motor${i}`, text: `Motor ${i}: its 3 wires to the ESC motor ${i} pads, any order`, sub: i === 1 ? 'Spin direction is fixed later in the ESC tab, so wire order doesn\'t matter. Check the ESC\'s motor numbering against the FC\'s.' : undefined, kind: 'motor' });
@@ -5155,7 +5167,7 @@ function wizardSteps(): WizStep[] {
 
 function wiringWizardCard(): string {
   const v = wr.view!;
-  if (!v.devices.length) return noPinout();
+  if (!v.devices.length && !v.common.length) return noPinout();
   const steps = wizardSteps();
   const done = new Set(v.wiring.done ?? []);
   const i = Math.min(Math.max(0, wr.step ?? 0), steps.length - 1);
@@ -5176,10 +5188,41 @@ function wiringWizardCard(): string {
     <div class="wiz-pills">${pills}</div>
     <h4 class="wiz-title">Step ${i + 1} of ${steps.length}: ${esc(st.title)}</h4>
     ${st.intro ? `<p class="muted">${esc(st.intro)}</p>` : ''}
+    ${st.id === 'start' ? commonPartCard(true) : ''}
     <div class="wire-grid"><div class="wiz-items">${items}</div>${pic ? `<div>${pic}</div>` : ''}</div>
     <p class="row"><button id="wiz-back" ${i === 0 ? 'disabled' : ''}>Back</button> <button id="wiz-next" class="primary" ${i === steps.length - 1 ? 'disabled' : ''}>Next</button>
       <span class="grow"></span><button class="small" id="wiz-reset" ${allDone ? '' : 'disabled'}>Clear all ticks</button></p>
     <p class="muted small-text">Ticks are saved with this quad. The wizard follows this quad's settings, so set up Ports first if you're adding a new part.</p></div>`;
+}
+
+/** Common parts you can add to the plan, and the ones already planned. */
+function commonPartCard(inWizard = false): string {
+  const v = wr.view!;
+  const have = new Set(v.devices.filter((d) => !d.planned).map((d) => d.id));
+  if (v.devices.find((d) => d.id === 'esc')?.wires.some((w) => w.to === 'TLM')) have.add('esctlm');
+  const plannedKinds = new Set((v.wiring.planned ?? []).map((p) => p.kind));
+  const options = v.common.filter((c) => !(c.existing && have.has(c.existing)) && !plannedKinds.has(c.kind));
+  const pick = options.find((c) => c.kind === wr.addKind) ?? options[0];
+  const partSel = pick?.choices.length ? `<label class="stack">Which one<select id="wr-add-part">${pick.choices.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}${c.owned ? ' (on my quad)' : ''}</option>`).join('')}<option value="">Other / not listed</option></select></label>` : '';
+  const uartSel = pick && pick.uart !== 'none'
+    ? pick.free.length ? `<label class="stack">UART<select id="wr-add-uart">${pick.free.map((n) => `<option value="${n}">UART${n}</option>`).join('')}</select></label>` : '<div class="problem info">No free UART for this part. Free one on the Ports tab (or use soft serial).</div>'
+    : '';
+  const planned = (v.wiring.planned ?? []).map((p, i) => {
+    const c = v.common.find((x) => x.kind === p.kind);
+    const lines = v.setup[i] ?? [];
+    const name = p.partId ? c?.choices.find((x) => x.id === p.partId)?.name : undefined;
+    return `<tr><td><b>${esc(c?.label ?? p.kind)}</b>${name ? `: ${esc(name)}` : ''}${p.uart ? ` on UART${p.uart}` : ''}</td>
+      <td class="row">${lines.length ? `<button class="small" data-wrsetup="${i}" title="${esc(lines.join('\n'))}">Set up in CLI</button>` : '<span class="muted small-text">No settings needed</span>'}
+      <button class="small" data-wrunplan="${i}">Remove</button></td></tr>`;
+  }).join('');
+  return `<div class="card" id="wr-add"><h3>${inWizard ? 'Your parts' : 'Add a common part'}</h3>
+    ${inWizard ? `<p class="small-text">Already on this quad (from its settings): ${v.devices.filter((d) => !d.planned).map((d) => `<b>${esc(d.role)}</b>${d.part ? ` (${esc(d.part)})` : ''}`).join(', ') || 'nothing yet'}. Part names come from Build &amp; Parts ("on my quad").</p>
+      <p class="small-text">Which other accessories go on this quad? Add each one, and pick the exact part from the library when it's listed (your own parts too). Each gets its own step.</p>` : ''}
+    <p class="muted small-text">Plan a part this quad doesn't have set up yet. It shows dashed in the diagram and gets its own step in the wiring wizard, with the free pads to use. "Set up in CLI" puts the lines that turn on its port in the CLI box; you send them and save.</p>
+    ${options.length ? `<div class="row add-part-row"><label class="stack">Part<select id="wr-add-kind">${options.map((c) => `<option value="${c.kind}" ${c === pick ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>
+      ${partSel}${uartSel}<button id="wr-add-go" class="primary" ${pick && pick.uart !== 'none' && !pick.free.length ? 'disabled' : ''}>Add to plan</button></div>
+      ${pick ? `<p class="muted small-text">${esc(pick.blurb)}${pick.uart === 'tx' ? ' Needs only a free TX pad.' : pick.uart === 'rx' ? ' Needs only a free RX pad.' : pick.uart === 'both' ? ' Needs a UART with both TX and RX free.' : ''}</p>` : ''}` : '<p class="muted small-text">Every common part is already on this quad or planned.</p>'}
+    ${planned ? `<table class="list">${planned}</table>` : ''}</div>`;
 }
 
 const WIRE_KEY: Array<[string, string]> = [['signal', 'Signal'], ['power', 'Power +'], ['ground', 'Ground'], ['video', 'Video'], ['battery', 'Battery'], ['motor', 'Motor phases']];
@@ -5188,14 +5231,21 @@ function connectionsCard(): string {
   const v = wr.view!;
   if (!v.diagram) return '';
   const tips = v.devices.flatMap((d) => d.tips.map((t) => `<li><b>${esc(d.role)}:</b> ${esc(t)}</li>`)).join('');
-  const lists = v.devices.map((d) => `<details class="wire-dev"><summary><b>${esc(d.role)}</b>${d.part ? ` <span class="muted small-text">${esc(d.part)}</span>` : ''} <span class="muted small-text">${d.wires.length} wire${d.wires.length === 1 ? '' : 's'}</span></summary>
-      <table class="list">${d.wires.map((w) => `<tr><td><span class="wkey w-${esc(w.kind)}"></span>FC ${esc(w.from)}</td><td>→ ${esc(d.role)} ${esc(w.to)}${w.note ? `<div class="muted small-text">${esc(w.note)}</div>` : ''}</td></tr>`).join('')}</table></details>`).join('');
+  const live = wr.live?.checks ?? {};
+  const badge = (id: string) => live[id] ? `<span class="live-badge ${live[id].state}">${live[id].state === 'ok' ? '✓ working' : live[id].state === 'bad' ? '✗ problem' : '? look'}</span>` : '';
+  const lists = v.devices.map((d) => `<details class="wire-dev ${d.planned ? 'planned' : ''}" ${live[d.id] && live[d.id].state !== 'ok' ? 'open' : ''}><summary><b>${d.planned ? 'Planned: ' : ''}${esc(d.role)}</b>${d.part ? ` <span class="muted small-text">${esc(d.part)}</span>` : ''} <span class="muted small-text">${d.wires.length} wire${d.wires.length === 1 ? '' : 's'}</span> ${badge(d.id)}</summary>
+      ${live[d.id] ? `<div class="small-text live-text ${live[d.id].state}">${esc(live[d.id].text)}</div>` : ''}
+      <table class="list">${d.wires.map((w) => `<tr><td><span class="wkey w-${esc(w.kind)}"></span>FC ${esc(w.from)}${w.pin ? ` <span class="muted small-text">${esc(w.pin)}</span>` : ''}</td><td>→ ${esc(d.role)} ${esc(w.to)}${w.note ? `<div class="muted small-text">${esc(w.note)}</div>` : ''}</td></tr>`).join('')}</table></details>`).join('');
+  const liveRow = `<div class="row live-row"><button id="wr-live" ${state.mode === 'betaflight' && !wr.liveBusy ? '' : 'disabled'}>${wr.liveBusy ? 'Checking…' : 'Check live'}</button>
+    <span class="muted small-text">${state.mode === 'betaflight' ? (wr.live ? `Checked ${esc(when(wr.live.at))}. ` : '') + 'Reads what the connected quad actually sees: receiver signal, VTX, GPS, motors, battery voltage. Nothing is changed. Battery in, props off; radio on for the receiver check.' : 'Connect the quad to check which parts actually answer.'}</span></div>`;
   return `<div class="card" id="wr-conn"><h3>Connections</h3>
     <p class="muted small-text">What connects to what, from this quad's settings. Part names come from the parts ticked "on my quad" in Build &amp; Parts. Hover a wire for details. 5V, 9V and GND appear once per part; boards have several of those pads.</p>
-    <div class="wire-key">${WIRE_KEY.map(([k, l]) => `<span><span class="wkey w-${k}"></span>${l}</span>`).join('')}</div>
+    ${liveRow}
+    <div class="wire-key">${WIRE_KEY.map(([k, l]) => `<span><span class="wkey w-${k}"></span>${l}</span>`).join('')}<span><span class="wkey planned-key"></span>Planned</span></div>
     <div class="wire-diagram">${v.diagram}</div>
     ${tips ? `<ul class="small-text wire-tips">${tips}</ul>` : ''}
-    <div class="wire-devs">${lists}</div></div>`;
+    <div class="wire-devs">${lists}</div></div>
+    ${commonPartCard()}`;
 }
 
 function wiringBoardCard(board: BoardR): string {
@@ -5322,6 +5372,42 @@ function wireWiring() {
     v.wiring[board].labels = [];
     wr.edit = undefined;
     await saveWiring();
+    render();
+  }));
+  // Live check results on the diagram.
+  for (const [id, c] of Object.entries(wr.live?.checks ?? {})) document.querySelector(`.wiring-diagram [data-dev="${CSS.escape(id)}"]`)?.classList.add(`live-${c.state}`);
+  document.getElementById('wr-live')?.addEventListener('click', async () => {
+    wr.liveBusy = true;
+    render();
+    try {
+      wr.live = await window.omni.wiringLiveCheck();
+    } catch (e) {
+      alert(String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+    }
+    wr.liveBusy = false;
+    render();
+  });
+  document.getElementById('wr-add-kind')?.addEventListener('change', (e) => { wr.addKind = (e.target as HTMLSelectElement).value; render(); });
+  document.getElementById('wr-add-go')?.addEventListener('click', async () => {
+    const kind = (document.getElementById('wr-add-kind') as HTMLSelectElement).value;
+    const u = (document.getElementById('wr-add-uart') as HTMLSelectElement | null)?.value;
+    const partId = (document.getElementById('wr-add-part') as HTMLSelectElement | null)?.value;
+    v.wiring.planned = [...(v.wiring.planned ?? []), { kind, ...(partId ? { partId } : {}), ...(u ? { uart: Number(u) } : {}) }];
+    await saveWiring();
+    wr.addKind = undefined;
+    render();
+  });
+  document.querySelectorAll<HTMLElement>('[data-wrunplan]').forEach((b) => b.addEventListener('click', async () => {
+    v.wiring.planned = (v.wiring.planned ?? []).filter((_, i) => i !== Number(b.dataset.wrunplan));
+    await saveWiring();
+    render();
+  }));
+  document.querySelectorAll<HTMLElement>('[data-wrsetup]').forEach((b) => b.addEventListener('click', () => {
+    const lines = v.setup[Number(b.dataset.wrsetup)] ?? [];
+    if (!lines.length) return;
+    cliPending = [...lines];
+    cliPendingFrom = 'the Wiring tab';
+    activeTab = 'cli';
     render();
   }));
   document.querySelectorAll<HTMLElement>('[data-wsec]').forEach((b) => b.addEventListener('click', () => { wr.section = b.dataset.wsec as typeof wr.section; wr.edit = undefined; wr.placing = undefined; render(); }));

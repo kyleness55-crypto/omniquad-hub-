@@ -15,7 +15,7 @@ import { buildTotals, checkFit } from '../core/parts';
 import { buildModel, chooseParts, SLOTS } from '../core/build3d';
 import { PROFILE_SETTINGS, SETTINGS } from '../core/settings';
 import { ALL_TAB_SETTINGS, FEATURE_LABELS, TAB_SPECS, parseFeatures, settingValues } from '../core/tabs';
-import { BoardId, MAX_IMAGE_BYTES, IMAGE_TYPES, connectionsSvg, fcDiagramSvg, fcPadGroups, padChoices, pinoutFromConfig, wiringConnections } from '../core/wiring';
+import { BoardId, MAX_IMAGE_BYTES, IMAGE_TYPES, connectionsSvg, fcDiagramSvg, fcPadGroups, freeUartsFor, liveChecks, LiveInputs, padChoices, pinoutFromConfig, plannedDevices, plannedSetup, COMMON_PARTS, kindForPart, wiringConnections } from '../core/wiring';
 import { BAUDS, MODE_NAMES, PORT_GROUPS, checkAuxEdits, checkPorts, decodeOsdPos, encodeOsdPos, parseAux, parseSerial, serialLine, AuxRange, SerialPortCfg } from '../core/portsmodes';
 import { PID_COLUMNS, PID_TABLE, SECTIONS, TUNING_SETTINGS, isLocked, optionsFor, propFilterSuggestion } from '../core/tuning';
 import { listPorts, openPort } from './serial';
@@ -986,12 +986,20 @@ async function wiringPinout(): Promise<{ rows: ReturnType<typeof pinoutFromConfi
 ipcMain.handle('wiring:get', async () => {
   const wiring = await store.wiring();
   const p: Awaited<ReturnType<typeof wiringPinout>> = await wiringPinout().catch(() => ({ rows: [], source: '' }));
-  const parts = (await store.parts().catch(() => ({ parts: [] as Array<{ category: string; brand: string; model: string; owned?: boolean }> }))).parts;
-  const devices = p.rows.length ? wiringConnections(p.rows, parts) : [];
+  const parts = (await store.parts().catch(() => ({ parts: [] as Array<{ id: string; category: string; brand: string; model: string; owned?: boolean; specs: Record<string, unknown> }> }))).parts;
+  const devices = [...(p.rows.length ? wiringConnections(p.rows, parts) : []), ...plannedDevices(wiring.planned ?? [], p.groups ?? [], parts)];
+  const common = Object.entries(COMMON_PARTS).map(([kind, c]) => ({
+    kind, label: c.label, blurb: c.blurb, uart: c.uart, existing: c.existing, free: c.uart === 'none' ? [] : freeUartsFor(p.groups ?? [], c.uart),
+    // Library parts of this kind, the ones on your quad first.
+    choices: c.category ? parts.filter((x) => x.category === c.category && kindForPart(x) === kind).sort((a, b) => Number(!!b.owned) - Number(!!a.owned)).map((x) => ({ id: (x as { id: string }).id, name: `${x.brand} ${x.model}`.trim(), owned: !!x.owned })) : [],
+  }));
+  const setup = (wiring.planned ?? []).map((x) => plannedSetup(x));
   const battery = parts.find((x) => x.owned && x.category === 'battery');
   const motorCount = p.rows.filter((r) => r.board === 'fc' && /^M\d$/.test(r.pad)).length;
   return {
     devices,
+    common,
+    setup,
     fcDiagram: p.groups ? fcDiagramSvg(p.groups, p.board ? `Flight controller (${p.board})` : 'Flight controller') : '',
     fcGroups: p.groups ?? [],
     diagram: devices.length ? connectionsSvg(devices, { motorCount, batteryPart: battery ? `${battery.brand} ${battery.model}` : undefined }) : '',
@@ -1024,6 +1032,28 @@ ipcMain.handle('wiring:imageFromUrl', async (_e, board: BoardId, url: string) =>
   if (buf.length > MAX_IMAGE_BYTES) throw new Error('That picture is over 12 MB.');
   await store.setWiringImage(board, `data:${type};base64,${buf.toString('base64')}`);
   return true;
+});
+
+/** Reads what the connected quad actually sees: receiver signal, VTX, GPS, ESC/motors, battery voltage. Read-only. */
+ipcMain.handle('wiring:liveCheck', async () => {
+  if (conn.mode !== 'betaflight') throw new Error('Connect the quad first (battery in, props off).');
+  const p = await wiringPinout();
+  const devices = p.rows.length ? wiringConnections(p.rows, (await store.parts()).parts) : [];
+  const status = (await conn.runCommand('status')).output ?? '';
+  const vtxInfo = devices.some((d) => d.id === 'vtx') ? (await conn.runCommand('vtx_info')).output ?? '' : undefined;
+  const inputs: LiveInputs = { armingFlags: (status.match(/Arming disable flags:(.*)$/m)?.[1] ?? '').trim().split(/\s+/).filter(Boolean), vtxInfo, channels: [] };
+  await conn.startLive();
+  try {
+    const s1 = await conn.liveSample(['rc']).catch(() => undefined);
+    inputs.channels = s1?.channels ?? [];
+    if (devices.some((d) => d.id === 'gps')) inputs.gps = (await conn.liveSample(['gps']).catch(() => undefined))?.gps;
+    const m = await conn.liveSample(['motors']).catch(() => undefined);
+    inputs.telemetry = m?.telemetry;
+    inputs.battery = (await conn.liveSample(['battery']).catch(() => undefined))?.battery;
+  } finally {
+    await conn.stopLive().catch(() => undefined);
+  }
+  return { checks: liveChecks(devices, inputs), at: new Date().toISOString() };
 });
 
 // ---- Saved quads ----
