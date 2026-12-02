@@ -35,6 +35,7 @@ android {
         if (ks) {
             release {
                 storeFile file(ks)
+                storeType 'PKCS12'
                 storePassword System.getenv('OMNI_KEYSTORE_PASSWORD')
                 keyAlias System.getenv('OMNI_KEY_ALIAS')
                 keyPassword System.getenv('OMNI_KEY_PASSWORD')
