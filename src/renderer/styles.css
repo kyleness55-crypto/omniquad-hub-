@@ -450,3 +450,5 @@ tr.xspec.add input { border-style: dashed; }
 .v3-slot button { flex: none; }
 tr.xspec td:last-child { display: flex; gap: 6px; align-items: center; }
 .v3-spec td:first-child { width: 45%; }
+
+.brand .ver { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0; }

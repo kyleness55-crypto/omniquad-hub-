@@ -358,6 +358,17 @@ function renderTopbar() {
 }
 
 const SW_POS: Array<[number, string]> = [[1000, 'low'], [1500, 'mid'], [2000, 'high']];
+/** App version next to the name in the top bar. */
+function showVersion() {
+  const brand = document.querySelector('.topbar .brand');
+  if (!brand || !state.version || brand.querySelector('.ver')) return;
+  const v = document.createElement('small');
+  v.className = 'ver';
+  v.textContent = `v${state.version}`;
+  v.title = `OmniQuad Hub version ${state.version}`;
+  brand.appendChild(v);
+}
+
 function renderPracticeBanner() {
   const b = $('practice-banner');
   const p = state.practice;
@@ -4207,6 +4218,7 @@ async function init() {
     }
   });
   state = await window.omni.state();
+  showVersion();
   render();
   initClaude();
 }
