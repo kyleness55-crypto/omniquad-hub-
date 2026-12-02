@@ -14,7 +14,8 @@ import { attentionItems } from '../core/library';
 import { buildTotals, checkFit } from '../core/parts';
 import { buildModel, chooseParts, SLOTS } from '../core/build3d';
 import { PROFILE_SETTINGS, SETTINGS } from '../core/settings';
-import { ALL_TAB_SETTINGS, FEATURE_LABELS, TAB_SPECS } from '../core/tabs';
+import { ALL_TAB_SETTINGS, FEATURE_LABELS, TAB_SPECS, parseFeatures, settingValues } from '../core/tabs';
+import { BoardId, MAX_IMAGE_BYTES, IMAGE_TYPES, padChoices, pinoutFromConfig } from '../core/wiring';
 import { BAUDS, MODE_NAMES, PORT_GROUPS, checkAuxEdits, checkPorts, decodeOsdPos, encodeOsdPos, parseAux, parseSerial, serialLine, AuxRange, SerialPortCfg } from '../core/portsmodes';
 import { PID_COLUMNS, PID_TABLE, SECTIONS, TUNING_SETTINGS, isLocked, optionsFor, propFilterSuggestion } from '../core/tuning';
 import { listPorts, openPort } from './serial';
@@ -117,7 +118,7 @@ const realConn = new ConnectionManager({
 });
 
 /** Practice mode: a pretend FC from the snapshot. `conn` points at it while practising. */
-let practice: { fc: PracticeFc; source: string; complete: boolean } | undefined;
+let practice: { fc: PracticeFc; source: string; complete: boolean; quad?: string } | undefined;
 let conn: ConnectionManager = realConn;
 
 function practiceConn(fc: PracticeFc): ConnectionManager {
@@ -136,21 +137,32 @@ function practiceConn(fc: PracticeFc): ConnectionManager {
   return new ConnectionManager(deps);
 }
 
-ipcMain.handle('practice:start', async () => {
+ipcMain.handle('practice:start', async (_e, quad?: string) => {
   if (!practice && realConn.mode !== 'disconnected') return { ok: false, message: 'Disconnect your quad first. Practice mode never talks to the real quad.' };
   let snap = await store.practiceSnapshot();
+  let quadName: string | undefined;
+  if (quad) {
+    const q = await store.savedQuad(quad);
+    if (!q) return { ok: false, message: 'That saved quad could not be read.' };
+    if (!q.snapshot?.diff && !q.snapshot?.dumpMaster) return { ok: false, message: `${q.name} was saved before the app had seen its settings. Connect it once, then save it again.` };
+    snap = q.snapshot;
+    quadName = q.name;
+    // Practise with that quad's own locks; My quad's come back when practice stops.
+    setQuadProfile(q.profile);
+  }
   if (!snap) {
     const b = await store.latestBackup().catch(() => undefined);
     snap = b ? { diff: b.text, at: b.at, version: b.text.match(/^# Betaflight.*$/m)?.[0] } : {};
   }
   const fc = new PracticeFc(snap);
-  practice = { fc, source: fc.source, complete: fc.complete };
+  practice = { fc, source: quadName ? `${quadName} (saved quad)` : fc.source, complete: fc.complete, quad };
   conn = practiceConn(fc);
   const result = await conn.connect('betaflight');
   return { ok: true, result, state: state() };
 });
 ipcMain.handle('practice:stop', async () => {
   if (practice) await conn.disconnect().catch(() => undefined);
+  if (practice?.quad) setQuadProfile(await store.quadProfile());
   practice = undefined;
   conn = realConn;
   return state();
@@ -195,7 +207,7 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 
-const state = () => ({ mode: conn.mode, port: practice ? 'Practice' : conn.port, unsaved: conn.unsaved, identity: conn.identity, version: app.getVersion(), practice: practice ? { source: practice.source, complete: practice.complete, switches: practice.fc.auxValue } : undefined });
+const state = () => ({ mode: conn.mode, port: practice ? 'Practice' : conn.port, unsaved: conn.unsaved, identity: conn.identity, version: app.getVersion(), practice: practice ? { source: practice.source, complete: practice.complete, switches: practice.fc.auxValue, quad: practice.quad } : undefined });
 
 ipcMain.handle('conn:state', () => state());
 type AnyResult = Awaited<ReturnType<ConnectionManager['connect']>>;
@@ -955,6 +967,76 @@ ipcMain.handle('profile:save', async (_e, p: QuadProfile) => {
   setQuadProfile(saved);
   await journal('change', `My quad profile saved (${saved.protectedSettings.length} locked settings, ${saved.protectedAux.length} locked switches).`);
   return saved;
+});
+// ---- Wiring tab ----
+/** Pinout from the connected quad (or practice quad), else from the last snapshot of the real one. */
+async function wiringPinout(): Promise<{ rows: ReturnType<typeof pinoutFromConfig>; source: string }> {
+  if (conn.mode === 'betaflight') {
+    const c = await conn.readConfig();
+    return { rows: pinoutFromConfig(c.entries, c.features.enabled, c.values), source: practice ? `practice quad (${practice.source})` : 'your quad, connected now' };
+  }
+  const snap = await store.practiceSnapshot();
+  const text = snap?.dumpMaster ?? snap?.diff;
+  if (!text) return { rows: [], source: '' };
+  const entries = parseDiff(text).entries;
+  const features = snap?.feature ? parseFeatures(snap.feature).enabled : entries.filter((e) => e.key.startsWith('feature ') && !e.value.startsWith('-')).map((e) => e.key.slice(8));
+  return { rows: pinoutFromConfig(entries, features, settingValues(entries)), source: `the last time the app saw your quad${snap?.at ? ` (${snap.at.slice(0, 10)})` : ''}` };
+}
+ipcMain.handle('wiring:get', async () => {
+  const wiring = await store.wiring();
+  const p = await wiringPinout().catch(() => ({ rows: [], source: '' }));
+  return {
+    wiring,
+    images: { fc: await store.wiringImage(wiring.fc.image), esc: await store.wiringImage(wiring.esc.image) },
+    pinout: p.rows,
+    source: p.source,
+    pads: { fc: padChoices(p.rows, 'fc'), esc: padChoices(p.rows, 'esc') },
+  };
+});
+ipcMain.handle('wiring:save', (_e, w: unknown) => store.saveWiring(w));
+ipcMain.handle('wiring:image', async (_e, board: BoardId, dataUrl: string | null) => {
+  await store.setWiringImage(board, dataUrl);
+  return true;
+});
+/** Downloads a picture from a link the user pasted (maker's site etc.). Pictures only, https only, size capped. */
+ipcMain.handle('wiring:imageFromUrl', async (_e, board: BoardId, url: string) => {
+  let u: URL;
+  try {
+    u = new URL(String(url).trim());
+  } catch {
+    throw new Error('That is not a web address.');
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Use a web address (https://...).');
+  const r = await fetch(u, { signal: AbortSignal.timeout(20000), headers: { Accept: 'image/png,image/jpeg,image/webp,image/*;q=0.8' } });
+  if (!r.ok) throw new Error(`The site said no (${r.status}). Try right-click > Copy image, then Paste.`);
+  const type = (r.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  if (!IMAGE_TYPES[type]) throw new Error(type.startsWith('text/html') ? 'That link is a web page, not a picture. Right-click the picture and use "Copy image address", or copy the image and Paste.' : 'That link is not a PNG, JPG or WebP picture.');
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length > MAX_IMAGE_BYTES) throw new Error('That picture is over 12 MB.');
+  await store.setWiringImage(board, `data:${type};base64,${buf.toString('base64')}`);
+  return true;
+});
+
+// ---- Saved quads ----
+ipcMain.handle('quads:list', () => store.savedQuads());
+ipcMain.handle('quads:save', async (_e, name: string) => {
+  const slug = await store.saveQuadAs(name, new Date());
+  await journal('change', `Saved this quad as "${String(name).trim()}".`);
+  return { slug, list: await store.savedQuads() };
+});
+ipcMain.handle('quads:load', async (_e, slug: string) => {
+  if (practice) throw new Error('Stop practice first.');
+  if (realConn.mode !== 'disconnected') throw new Error('Disconnect your quad first.');
+  const cur = await store.quadProfile();
+  await store.saveQuadAs(cur.name, new Date()); // keep the current quad before switching
+  const p = await store.loadSavedQuad(slug);
+  setQuadProfile(p);
+  await journal('change', `Switched to saved quad "${p.name}" (saved "${cur.name}" first).`);
+  return { profile: p, list: await store.savedQuads(), keptAs: cur.name };
+});
+ipcMain.handle('quads:delete', async (_e, slug: string) => {
+  await store.deleteSavedQuad(slug);
+  return store.savedQuads();
 });
 ipcMain.handle('catalog:status', () => catalogSvc.status());
 ipcMain.handle('catalog:check', async () => {

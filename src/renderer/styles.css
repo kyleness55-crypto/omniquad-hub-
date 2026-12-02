@@ -339,3 +339,22 @@ a { color: var(--info); }
 .wz-corner:hover .prop { stroke: var(--accent); stroke-width: 3; }
 .wz-quad .prop.spin { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 12 8; animation: wzspin 0.6s linear infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes wzspin { to { transform: rotate(360deg); } }
+
+/* Wiring tab */
+.wire-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .wire-grid { grid-template-columns: 1fr; } }
+.wire-img { position: relative; cursor: crosshair; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; user-select: none; }
+.wire-img.placing { outline: 2px solid var(--info); }
+.wire-img img { display: block; width: 100%; height: auto; }
+.wire-dot { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px 1px 2px; font-size: 11px; line-height: 16px; border-radius: 10px; border: 1px solid #000; background: #ffd400; color: #000; cursor: pointer; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.5); min-height: 0; }
+.wire-dot span { display: inline-block; min-width: 16px; height: 16px; border-radius: 8px; background: #000; color: #ffd400; text-align: center; font-weight: 700; font-size: 10px; }
+.wire-empty { border: 1px dashed var(--border); border-radius: 8px; padding: 40px 16px; text-align: center; color: var(--muted); }
+.wire-edit { margin-top: 10px; }
+.wire-list td { vertical-align: top; }
+.wire-btns { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+label.button { display: inline-flex; align-items: center; cursor: pointer; }
+.good-text { color: var(--good, #3fb950); font-size: 12px; }
+.wire-img.nums .wire-dot { padding: 1px; font-size: 0; gap: 0; }
+.wire-img.nums .wire-dot span { font-size: 10px; }
+.wire-list td:first-child { white-space: nowrap; }
+.wire-edit label.stack { display: flex; flex-direction: column; gap: 4px; }

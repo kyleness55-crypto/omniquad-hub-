@@ -59,6 +59,8 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 - **Parts catalog:** a shared list of frames, motors, props, batteries and more that updates in the background. Add your own parts by hand or let Claude read a link or pasted listing, then **Share** them back for everyone.
 - **Journal** of every change, **Build & Parts** list, and a **3D Build** view with weight, thrust-to-weight and flight-time estimates.
 - **Practice mode:** a pretend quad built from your real settings, so you can explore without plugging anything in.
+- **Saved quads:** save the current quad under a name (rules, settings snapshot, wiring), practise on any saved quad, and switch between them.
+- **Wiring** tab: a picture of your FC and ESC (from a file, a link or the clipboard) with the pads labelled, next to the pinout your settings ask for.
 
 ### Look
 - Grouped menu with a colour per group, and **Dark, Light and High contrast** themes (Home tab).
@@ -122,6 +124,7 @@ OmniQuad Hub is new, and most of it is tested against a simulated flight control
 | Bluetooth connect, editing and saving VTX switch power, then flying it | Restore to quad (Backups tab) and ESC restore |
 | Blackbox log import and analysis | Motor order/direction wizard, motor test above 35% |
 | | Radio tab on a real radio, resource remap, Bluetooth reconnect after the FC restarts |
+| | Saved quads and the Wiring tab (new in 0.21.0) |
 
 If you try one of the untested parts, please use **Report a problem** on the Journal tab, or open an issue, and say what happened. Report what works too.
 
@@ -136,6 +139,8 @@ Everything is in `Documents\OmniQuad Hub`:
 | `esc-backups\` | ESC settings before every write or flash |
 | `radio-backups\` | EdgeTX model files before every write |
 | `journal.jsonl` | Every change, in plain words |
+| `wiring\` | Wiring tab pictures and pad labels for the current quad |
+| `quads\` | Saved quads: rules, settings snapshot and wiring for each |
 | `my-quad.json` | Your My quad profile: board, locked settings and switches, PID profile names, parts on the quad |
 | `user-parts.json`, `catalog\` | Parts you added, and the downloaded copy of the shared parts catalog |
 | `presets\`, `practice\`, `claude\` | Your own presets, practice-mode snapshot, Claude key (encrypted) and spending |

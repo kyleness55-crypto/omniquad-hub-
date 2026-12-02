@@ -5,9 +5,11 @@
  *   journal.jsonl
  *   catalog\  downloaded copy of the shared parts catalog (newer than the bundled one)
  *   my-quad.json  the "My quad" profile (board, locked settings, parts on the quad)
+ *   wiring\   Wiring tab pictures (fc.jpg, esc.png ...) and wiring.json with the pad labels
+ *   quads\<name>\   saved quads: quad.json (profile + practice snapshot) and a copy of wiring\
  * Parts come from the parts catalog (bundled catalog/ or the downloaded copy) plus user-parts.json.
  */
-import { appendFile, copyFile, mkdir, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, cp, mkdir, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { compareDiffs, changesToCli, parseDiff, Change } from '../core/diff';
 import { JournalEntry, parseJournal, serializeEntry } from '../core/journal';
@@ -17,6 +19,7 @@ import { CatalogFile, CatalogManifest, combineParts, isManifest } from '../core/
 import { EMPTY_PROFILE, LEGACY_PROFILE, QuadProfile, checkProfile } from '../core/quadprofile';
 import { existsSync } from 'node:fs';
 import { PracticeSnapshot } from '../core/practice';
+import { BoardId, checkWiring, decodeImage, EMPTY_WIRING, quadSlug, WiringData } from '../core/wiring';
 
 export class Store {
   constructor(private root: string, private bundledCatalogDir: string) {}
@@ -346,6 +349,133 @@ export class Store {
         .then(() => writeFile(this.snapFile, data, 'utf8'))
         .catch(() => undefined);
     }, 1500);
+  }
+
+  // ---- Wiring tab ----
+  private get wiringDir() {
+    return path.join(this.root, 'wiring');
+  }
+
+  async wiring(): Promise<WiringData> {
+    try {
+      return checkWiring(JSON.parse(await readFile(path.join(this.wiringDir, 'wiring.json'), 'utf8')));
+    } catch {
+      return JSON.parse(JSON.stringify(EMPTY_WIRING)) as WiringData;
+    }
+  }
+
+  async saveWiring(w: unknown): Promise<WiringData> {
+    const cur = await this.wiring();
+    const next = checkWiring(w);
+    // Pictures are only changed through setWiringImage.
+    next.fc.image = cur.fc.image;
+    next.esc.image = cur.esc.image;
+    if (!next.fc.image) delete next.fc.image;
+    if (!next.esc.image) delete next.esc.image;
+    await mkdir(this.wiringDir, { recursive: true });
+    await writeFile(path.join(this.wiringDir, 'wiring.json'), JSON.stringify(next, null, 1), 'utf8');
+    return next;
+  }
+
+  /** Stores a picture for the FC or ESC (replacing the old one). Labels stay. */
+  async setWiringImage(board: BoardId, dataUrl: string | null): Promise<WiringData> {
+    if (board !== 'fc' && board !== 'esc') throw new Error('Unknown board.');
+    const w = await this.wiring();
+    await mkdir(this.wiringDir, { recursive: true });
+    if (w[board].image) await rm(path.join(this.wiringDir, w[board].image!), { force: true });
+    delete w[board].image;
+    if (dataUrl) {
+      const img = decodeImage(dataUrl);
+      if (img.error) throw new Error(img.error);
+      const name = `${board}.${img.ext}`;
+      await writeFile(path.join(this.wiringDir, name), img.bytes!);
+      w[board].image = name;
+    }
+    await writeFile(path.join(this.wiringDir, 'wiring.json'), JSON.stringify(w, null, 1), 'utf8');
+    return w;
+  }
+
+  /** A picture as a data URL for the screen. */
+  async wiringImage(name: string | undefined): Promise<string | undefined> {
+    if (!name || !/^(fc|esc)\.(png|jpg|webp)$/.test(name)) return undefined;
+    try {
+      const b = await readFile(path.join(this.wiringDir, name));
+      const type = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+      return `data:${type};base64,${b.toString('base64')}`;
+    } catch {
+      return undefined;
+    }
+  }
+
+  // ---- Saved quads (a copy of My quad + practice snapshot + wiring under a name) ----
+  private get quadsDir() {
+    return path.join(this.root, 'quads');
+  }
+
+  async savedQuads(): Promise<Array<{ slug: string; name: string; savedAt: string; board: string; hasSnapshot: boolean; hasWiring: boolean }>> {
+    const out: Array<{ slug: string; name: string; savedAt: string; board: string; hasSnapshot: boolean; hasWiring: boolean }> = [];
+    let dirs: string[] = [];
+    try {
+      dirs = await readdir(this.quadsDir);
+    } catch {
+      return out;
+    }
+    for (const slug of dirs) {
+      try {
+        const q = JSON.parse(await readFile(path.join(this.quadsDir, slug, 'quad.json'), 'utf8'));
+        out.push({ slug, name: String(q.name ?? slug), savedAt: String(q.savedAt ?? ''), board: String(q.profile?.board ?? ''), hasSnapshot: !!q.snapshot?.diff || !!q.snapshot?.dumpMaster, hasWiring: existsSync(path.join(this.quadsDir, slug, 'wiring', 'wiring.json')) });
+      } catch {
+        /* not a saved quad */
+      }
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async savedQuad(slug: string): Promise<{ name: string; savedAt: string; profile: QuadProfile; snapshot?: PracticeSnapshot } | undefined> {
+    if (quadSlug(slug) !== slug) return undefined;
+    try {
+      const q = JSON.parse(await readFile(path.join(this.quadsDir, slug, 'quad.json'), 'utf8'));
+      const chk = checkProfile(q.profile);
+      if (!chk.profile) return undefined;
+      return { name: String(q.name ?? slug), savedAt: String(q.savedAt ?? ''), profile: chk.profile, snapshot: q.snapshot };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Saves the current quad (My quad, practice snapshot, wiring) under a name. Same name = replaced. */
+  async saveQuadAs(name: string, at: Date): Promise<string> {
+    const clean = String(name ?? '').trim().slice(0, 40);
+    if (!clean) throw new Error('Give the quad a name.');
+    const slug = quadSlug(clean);
+    const dir = path.join(this.quadsDir, slug);
+    const profile = { ...(await this.quadProfile()), name: clean };
+    const snapshot = await this.practiceSnapshot();
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, 'quad.json'), JSON.stringify({ name: clean, savedAt: at.toISOString(), profile, snapshot }, null, 1), 'utf8');
+    await rm(path.join(dir, 'wiring'), { recursive: true, force: true });
+    if (existsSync(this.wiringDir)) await cp(this.wiringDir, path.join(dir, 'wiring'), { recursive: true });
+    return slug;
+  }
+
+  /** Makes a saved quad the current one: My quad, practice snapshot and wiring are replaced. */
+  async loadSavedQuad(slug: string): Promise<QuadProfile> {
+    const q = await this.savedQuad(slug);
+    if (!q) throw new Error('That saved quad could not be read.');
+    const profile = await this.saveQuadProfile({ ...q.profile, name: q.name });
+    if (this.snapTimer) clearTimeout(this.snapTimer);
+    this.snapCache = q.snapshot ?? {};
+    await mkdir(path.dirname(this.snapFile), { recursive: true });
+    await writeFile(this.snapFile, JSON.stringify(this.snapCache), 'utf8');
+    await rm(this.wiringDir, { recursive: true, force: true });
+    const src = path.join(this.quadsDir, slug, 'wiring');
+    if (existsSync(src)) await cp(src, this.wiringDir, { recursive: true });
+    return profile;
+  }
+
+  async deleteSavedQuad(slug: string): Promise<void> {
+    if (quadSlug(slug) !== slug) throw new Error('Unknown quad.');
+    await rm(path.join(this.quadsDir, slug), { recursive: true, force: true });
   }
 
   /** The newest backup's text, for practice mode when there is no snapshot yet. */

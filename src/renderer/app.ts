@@ -10,7 +10,13 @@ interface Identity {
   readOnly: boolean;
   summary: string;
 }
-interface AppState { mode: 'betaflight' | 'esc' | 'disconnected'; port?: string; unsaved: boolean; identity?: Identity; version: string; practice?: { source: string; complete: boolean; switches: number[] } }
+type BoardR = 'fc' | 'esc';
+interface WiringLabelR { x: number; y: number; pad: string; note: string }
+interface WiringDataR { version: 1; fc: { image?: string; labels: WiringLabelR[] }; esc: { image?: string; labels: WiringLabelR[] } }
+interface PinoutRowR { board: BoardR; pad: string; to: string; pin?: string; tip?: string }
+interface WiringView { wiring: WiringDataR; images: { fc?: string; esc?: string }; pinout: PinoutRowR[]; source: string; pads: { fc: string[]; esc: string[] } }
+interface SavedQuadR { slug: string; name: string; savedAt: string; board: string; hasSnapshot: boolean; hasWiring: boolean }
+interface AppState { mode: 'betaflight' | 'esc' | 'disconnected'; port?: string; unsaved: boolean; identity?: Identity; version: string; practice?: { source: string; complete: boolean; switches: number[]; quad?: string } }
 interface Policy { verdict: 'allow' | 'confirm' | 'deny'; reason?: string }
 type ConnectResult = { ok: boolean; mode?: string; reason?: string; message?: string; escCount?: number; battery?: { cellCount: number; voltage: number }; backupPath?: string; identity?: Identity };
 
@@ -74,7 +80,15 @@ interface Window {
       onBleClose(cb: () => void): void;
       switchMode(mode: string, discardUnsaved?: boolean): Promise<{ result: ConnectResult; state: AppState }>;
       disconnect(): Promise<AppState>;
-      practiceStart(): Promise<{ ok: boolean; message?: string; result?: ConnectResult; state?: AppState }>;
+      practiceStart(quad?: string): Promise<{ ok: boolean; message?: string; result?: ConnectResult; state?: AppState }>;
+      wiringGet(): Promise<WiringView>;
+      wiringSave(w: WiringDataR): Promise<WiringDataR>;
+      wiringImage(board: BoardR, dataUrl: string | null): Promise<boolean>;
+      wiringImageFromUrl(board: BoardR, url: string): Promise<boolean>;
+      quadsList(): Promise<SavedQuadR[]>;
+      quadsSave(name: string): Promise<{ slug: string; list: SavedQuadR[] }>;
+      quadsLoad(slug: string): Promise<{ profile: QuadProfileR; list: SavedQuadR[]; keptAs: string }>;
+      quadsDelete(slug: string): Promise<SavedQuadR[]>;
       practiceStop(): Promise<AppState>;
       practiceSwitches(aux: number[]): Promise<number[]>;
       run(line: string, confirmed?: boolean): Promise<{ policy: Policy; output?: string; state: AppState }>;
@@ -212,7 +226,7 @@ const MENU: Array<{ id: string; label: string; color: string; tabs: TabDef[] }> 
   ] },
   { id: 'tune', label: 'Tuning & logs', color: '#58a6ff', tabs: [{ id: 'pid', label: 'PID Tuning' }, { id: 'presets', label: 'Presets' }, { id: 'logs', label: 'Logs' }] },
   { id: 'hw', label: 'ESC & radio', color: '#3fb950', tabs: [{ id: 'esc', label: 'ESC' }, { id: 'radio', label: 'Radio' }] },
-  { id: 'lib', label: 'Library', color: '#c084fc', tabs: [{ id: 'build', label: 'Build & Parts' }, { id: 'build3d', label: '3D Build' }, { id: 'backups', label: 'Backups' }, { id: 'journal', label: 'Journal' }] },
+  { id: 'lib', label: 'Library', color: '#c084fc', tabs: [{ id: 'build', label: 'Build & Parts' }, { id: 'build3d', label: '3D Build' }, { id: 'wiring', label: 'Wiring' }, { id: 'backups', label: 'Backups' }, { id: 'journal', label: 'Journal' }] },
 ];
 const TABS: Array<TabDef | 'sep'> = [{ id: 'home', label: 'Home' }, ...MENU.flatMap((g) => g.tabs)];
 
@@ -225,7 +239,7 @@ const ICONS: Record<string, string> = {
   ledstrip: 'M4 12h16M6 9v6M10 9v6M14 9v6M18 9v6', gps: 'M12 21s7-6 7-11a7 7 0 10-14 0c0 5 7 11 7 11zM12 8v4', sensors: 'M3 12h4l3-7 4 14 3-7h4',
   blackbox: 'M4 6h16v12H4zM4 10h16M8 14h3', cli: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5', pid: 'M4 6h10M4 12h6M4 18h12M17 4v4M13 10v4M19 16v4',
   presets: 'M6 3h12v18H6zM9 7h6M9 11h6M9 15h4', logs: 'M3 17l5-6 4 4 8-9', esc: 'M13 3L5 14h6l-1 7 8-11h-6z', radio: 'M5 9h14v11H5zM9 9V3M9 14h.01M15 14h.01',
-  firmware: 'M12 3v12M7 10l5 5 5-5M4 20h16', build: 'M4 4h16v16H4zM4 9h16M9 9v11', build3d: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5',
+  firmware: 'M12 3v12M7 10l5 5 5-5M4 20h16', build: 'M4 4h16v16H4zM4 9h16M9 9v11', build3d: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5', wiring: 'M5 5h6v6H5zM13 13h6v6h-6zM11 8h4a2 2 0 012 2v3M8 11v4a2 2 0 002 2h3',
   backups: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2', journal: 'M6 3h11a1 1 0 011 1v16a1 1 0 01-1 1H6zM9 7h6M9 11h6',
 };
 const icon = (id: string) => `<svg class="mi" viewBox="0 0 24 24"><path d="${ICONS[id] ?? 'M5 12h14'}"/></svg>`;
@@ -915,7 +929,7 @@ function render() {
     adjustments: adjustmentsTab,
     ports: portsTab,
     modes: modesTab,
-    pid: pidTab, home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, build3d: build3dTab, presets: presetsTab, logs: logsTab, firmware: firmwareTab };
+    pid: pidTab, home: homeTab, backups: backupsTab, journal: journalTab, build: buildTab, build3d: build3dTab, wiring: wiringTab, presets: presetsTab, logs: logsTab, firmware: firmwareTab };
   if (asyncTabs[tab.id]) {
     const want = tab.id;
     $('content').innerHTML = `<h2>${esc(tab.label)}</h2><p class="muted">Loading…</p>`;
@@ -936,6 +950,8 @@ function render() {
         wirePresets();
         wireFirmware();
         wireExtraTabs();
+        wireWiring();
+        wireSavedQuads();
         decorateCompat();
       })
       .catch((err) => {
@@ -2580,6 +2596,7 @@ async function homeTab(): Promise<string> {
     ${lookCard()}
     ${claudeHomeCard()}
     ${await myQuadCard()}
+    ${await savedQuadsCard()}
     <div class="card"><h3>Recent activity</h3>${recent}<p><button data-go="journal">Open Journal</button></p></div>`;
 }
 
@@ -3920,8 +3937,9 @@ async function onConnectClick() {
         if (radioUi.edits.length && !confirm('Throw away the radio changes you have not written?')) return;
         await radioDisconnect();
       } else await radioConnect(false);
-    } else if ($<HTMLSelectElement>('mode').value === 'practice') {
-      const r = await window.omni.practiceStart();
+    } else if ($<HTMLSelectElement>('mode').value.startsWith('practice')) {
+      const v = $<HTMLSelectElement>('mode').value;
+      const r = await window.omni.practiceStart(v.startsWith('practice:') ? v.slice(9) : undefined);
       if (!r.ok) alert(r.message);
       else {
         lastResult = r.result;
@@ -3961,15 +3979,16 @@ async function onModeChange() {
     sel.value = viaBle ? 'betaflight-ble' : state.mode;
     return;
   }
-  if (sel.value === 'practice' && state.mode !== 'disconnected') {
+  if (sel.value.startsWith('practice') && state.mode !== 'disconnected') {
     if (!state.practice) alert('Disconnect your quad first, then pick Practice and click Connect.');
-    sel.value = state.practice ? 'practice' : state.mode;
+    else alert('Stop practice first, then pick the other quad.');
+    sel.value = state.practice ? practiceValue() : state.mode;
     return;
   }
   if (sel.value === 'radio') {
     activeTab = 'radio';
     if (state.mode !== 'disconnected') {
-      sel.value = state.practice ? 'practice' : state.mode;
+      sel.value = state.practice ? practiceValue() : state.mode;
       if (!radioUi.st.connected) {
         render();
         await radioConnect(false);
@@ -4063,6 +4082,8 @@ async function init() {
   });
   $('connect-btn').addEventListener('click', onConnectClick);
   $('mode').addEventListener('change', onModeChange);
+  void window.omni.quadsList().then(setPracticeOptions).catch(() => undefined);
+  document.addEventListener('paste', onWiringPaste);
   window.omni.onUpdateAvailable((info) => {
     $('update-text').textContent = `Update ${info.version} available`;
     $('update-banner').hidden = false;
@@ -4956,5 +4977,307 @@ function decorateCompat() {
       d.open = true;
       d.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+  });
+}
+
+
+// ---- Saved quads (Home): save the current quad under a name, practise on it, switch to it ----
+const sq: { list: SavedQuadR[]; msg?: { kind: 'ok' | 'stop'; text: string }; busy?: boolean } = { list: [] };
+const practiceValue = () => (state.practice?.quad ? `practice:${state.practice.quad}` : 'practice');
+
+/** Adds "Practice (name)" to the Mode list for each saved quad. */
+function setPracticeOptions(list: SavedQuadR[]) {
+  sq.list = list;
+  const sel = $<HTMLSelectElement>('mode');
+  const keep = sel.value;
+  sel.querySelectorAll('option[value^="practice:"]').forEach((o) => o.remove());
+  const base = sel.querySelector('option[value="practice"]');
+  let after = base;
+  for (const q of list) {
+    const o = document.createElement('option');
+    o.value = `practice:${q.slug}`;
+    o.textContent = `Practice (${q.name})`;
+    after?.after(o);
+    after = o;
+  }
+  sel.value = Array.from(sel.options).some((o) => o.value === keep) ? keep : state.practice ? practiceValue() : sel.value;
+}
+
+async function savedQuadsCard(): Promise<string> {
+  const list = await window.omni.quadsList().catch(() => [] as SavedQuadR[]);
+  setPracticeOptions(list);
+  const connected = state.mode !== 'disconnected';
+  const msg = sq.msg ? `<div class="${sq.msg.kind === 'ok' ? 'ok' : 'problem stop'}">${esc(sq.msg.text)}</div>` : '';
+  const rows = list.map((q) => `<tr><td><b>${esc(q.name)}</b>${q.board ? ` <span class="muted small-text">${esc(q.board)}</span>` : ''}<div class="muted small-text">saved ${esc(q.savedAt ? when(q.savedAt) : '?')}${q.hasSnapshot ? '' : ' · settings not seen yet'}${q.hasWiring ? ' · wiring' : ''}</div></td>
+    <td class="row"><button class="small" data-sqpractice="${esc(q.slug)}" ${q.hasSnapshot && !connected ? '' : 'disabled'} title="Practise on this quad's settings (no quad needed)">Practice</button>
+    <button class="small" data-sqload="${esc(q.slug)}" ${connected ? 'disabled title="Disconnect first"' : ''}>Switch to</button>
+    <button class="small" data-sqdel="${esc(q.slug)}">Delete</button></td></tr>`).join('');
+  return `<div class="card" id="sq-card"><h3>Saved quads</h3>
+    <p class="muted small-text">Save this quad under a name: its My quad rules, the settings the app last saw (for practice mode) and its Wiring pictures and labels. Saving again with the same name replaces it. Switching saves the current quad first, so nothing is lost.</p>
+    <div class="row"><input id="sq-name" maxlength="40" value="${esc(myQuad?.name ?? 'My quad')}"> <button id="sq-save" class="primary" ${sq.busy ? 'disabled' : ''}>Save this quad</button></div>
+    ${msg}
+    ${list.length ? `<table class="list">${rows}</table>` : '<p class="muted small-text">No saved quads yet.</p>'}</div>`;
+}
+
+function wireSavedQuads() {
+  if (!document.getElementById('sq-card')) return;
+  const errText = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+  document.getElementById('sq-save')?.addEventListener('click', async () => {
+    const name = (document.getElementById('sq-name') as HTMLInputElement).value.trim();
+    if (!name) return;
+    if (sq.list.some((q) => q.name.toLowerCase() === name.toLowerCase()) && !confirm(`Replace the saved quad "${name}" with this one?`)) return;
+    try {
+      const r = await window.omni.quadsSave(name);
+      setPracticeOptions(r.list);
+      sq.msg = { kind: 'ok', text: `Saved as "${name}".` };
+    } catch (e) {
+      sq.msg = { kind: 'stop', text: errText(e) };
+    }
+    render();
+  });
+  document.querySelectorAll<HTMLElement>('[data-sqload]').forEach((b) => b.addEventListener('click', async () => {
+    const q = sq.list.find((x) => x.slug === b.dataset.sqload);
+    if (!q || !confirm(`Switch to "${q.name}"?\n\nYour current quad (${myQuad?.name ?? 'My quad'}) is saved first under its own name. Then My quad, practice mode and Wiring show "${q.name}". Nothing is sent to any quad.`)) return;
+    try {
+      const r = await window.omni.quadsLoad(q.slug);
+      myQuad = r.profile;
+      mq.draft = undefined;
+      wr.view = undefined;
+      setPracticeOptions(r.list);
+      sq.msg = { kind: 'ok', text: `Now on "${r.profile.name}". "${r.keptAs}" was saved first.` };
+    } catch (e) {
+      sq.msg = { kind: 'stop', text: errText(e) };
+    }
+    render();
+  }));
+  document.querySelectorAll<HTMLElement>('[data-sqpractice]').forEach((b) => b.addEventListener('click', () => {
+    const sel = $<HTMLSelectElement>('mode');
+    sel.value = `practice:${b.dataset.sqpractice}`;
+    void onConnectClick();
+  }));
+  document.querySelectorAll<HTMLElement>('[data-sqdel]').forEach((b) => b.addEventListener('click', async () => {
+    const q = sq.list.find((x) => x.slug === b.dataset.sqdel);
+    if (!q || !confirm(`Delete the saved quad "${q.name}"? Its saved settings snapshot and wiring pictures go too. This can't be undone.`)) return;
+    try {
+      setPracticeOptions(await window.omni.quadsDelete(q.slug));
+      sq.msg = { kind: 'ok', text: `Deleted "${q.name}".` };
+    } catch (e) {
+      sq.msg = { kind: 'stop', text: errText(e) };
+    }
+    render();
+  }));
+}
+
+// ---- Wiring tab: pictures of the FC and ESC with pad labels, plus the pinout from the quad's settings ----
+const BOARD_NAMES: Record<BoardR, string> = { fc: 'Flight controller', esc: 'ESC' };
+const wr: {
+  view?: WiringView;
+  /** A pinout row waiting to be placed with the next click on the picture. */
+  placing?: { board: BoardR; pad: string; note: string };
+  /** Label being added (new spot) or edited (index). */
+  edit?: { board: BoardR; index?: number; x: number; y: number; pad: string; note: string };
+  url?: { board: BoardR; text: string };
+  pasteFor?: BoardR;
+  /** Show just the numbers on a crowded picture (names stay in the list). */
+  numbersOnly?: Partial<Record<BoardR, boolean>>;
+  msg?: { board: BoardR; kind: 'ok' | 'stop'; text: string };
+  busy?: boolean;
+} = {};
+
+async function wiringTab(): Promise<string> {
+  wr.view = await window.omni.wiringGet();
+  const v = wr.view;
+  const src = v.source
+    ? `<p class="muted small-text">Pinout worked out from ${esc(v.source)}. It follows your Ports, Motors and Configuration settings; it can't see what is actually soldered.</p>`
+    : '<div class="problem info">Connect your quad once (or use practice mode) and the pinout fills in from its settings. You can still load pictures and place labels now.</div>';
+  return `<h2>Wiring</h2>
+    <p class="muted">Pictures of your flight controller and ESC with the pads labelled, next to the pinout this quad's settings ask for. Use the maker's wiring diagram or any product picture. Pictures and labels stay on this PC and are saved with this quad (Home &gt; Saved quads).</p>
+    ${src}
+    ${(['fc', 'esc'] as BoardR[]).map((b) => wiringBoardCard(b)).join('')}`;
+}
+
+function wiringBoardCard(board: BoardR): string {
+  const v = wr.view!;
+  const b = v.wiring[board];
+  const img = v.images[board];
+  const rows = v.pinout.filter((r) => r.board === board);
+  const placedNo = (pad: string) => b.labels.map((l, i) => (l.pad === pad ? i + 1 : 0)).filter(Boolean);
+  const msg = wr.msg?.board === board ? `<div class="${wr.msg.kind === 'ok' ? 'ok' : 'problem stop'}">${esc(wr.msg.text)}</div>` : '';
+  const placing = wr.placing?.board === board ? `<div class="problem info">Click the <b>${esc(wr.placing.pad)}</b> pad on the picture. <button class="small" id="wr-place-cancel">Cancel</button></div>` : '';
+  const pic = img
+    ? `<div class="wire-img ${wr.placing?.board === board ? 'placing' : ''} ${wr.numbersOnly?.[board] ? 'nums' : ''}" data-wboard="${board}"><img src="${img}" alt="${BOARD_NAMES[board]} picture" draggable="false">
+        ${b.labels.map((l, i) => `<button class="wire-dot" style="left:${(l.x * 100).toFixed(2)}%;top:${(l.y * 100).toFixed(2)}%" data-wlabel="${board}:${i}" title="${esc(l.note)}"><span>${i + 1}</span>${esc(l.pad)}</button>`).join('')}</div>
+       <p class="muted small-text">Click the picture to label a pad, or use Place next to a pinout line. Click a label to change or remove it.</p>`
+    : `<div class="wire-empty">No picture yet. Use the maker's wiring diagram, a product photo, or your own photo.</div>`;
+  const ed = wr.edit?.board === board ? wr.edit : undefined;
+  const editor = ed ? `<div class="card wire-edit"><h3>${ed.index === undefined ? 'New label' : `Label ${ed.index + 1}`}</h3>
+      <div class="row"><label class="stack">Pad<input id="wr-pad" list="wr-pads-${board}" value="${esc(ed.pad)}" maxlength="24" placeholder="e.g. UART2 TX"></label>
+      <label class="stack grow">Goes to<input id="wr-note" value="${esc(ed.note)}" maxlength="80" placeholder="e.g. Receiver RX"></label></div>
+      <datalist id="wr-pads-${board}">${v.pads[board].map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
+      <p><button class="primary small" id="wr-ok">Save label</button> ${ed.index !== undefined ? '<button class="small" id="wr-del">Remove</button>' : ''} <button class="small" id="wr-cancel">Cancel</button></p></div>` : '';
+  const urlBox = wr.url?.board === board ? `<div class="row"><input id="wr-url" class="grow" placeholder="https://… picture address (right-click the picture > Copy image address)" value="${esc(wr.url.text)}"> <button class="small primary" id="wr-url-go" ${wr.busy ? 'disabled' : ''}>${wr.busy ? 'Downloading…' : 'Get picture'}</button> <button class="small" id="wr-url-cancel">Cancel</button></div>` : '';
+  const pasteHint = wr.pasteFor === board ? '<div class="problem info">Press Ctrl+V now to paste the picture you copied.</div>' : '';
+  const list = rows.length
+    ? `<table class="list wire-list">${rows.map((r) => {
+        const n = placedNo(r.pad);
+        return `<tr><td><b>${esc(r.pad)}</b>${r.pin ? ` <span class="muted small-text">${esc(r.pin)}</span>` : ''}</td><td>${esc(r.to)}${r.tip ? `<div class="muted small-text">${esc(r.tip)}</div>` : ''}</td>
+          <td>${n.length ? `<span class="good-text">on picture (${n.join(', ')})</span>` : img ? `<button class="small" data-wplace="${board}" data-pad="${esc(r.pad)}" data-note="${esc(r.to)}">Place</button>` : ''}</td></tr>`;
+      }).join('')}</table>`
+    : '<p class="muted small-text">No pinout yet.</p>';
+  const own = b.labels.filter((l) => !rows.some((r) => r.pad === l.pad));
+  const ownList = own.length ? `<p class="muted small-text">Your other labels: ${own.map((l) => `${b.labels.indexOf(l) + 1}. ${esc(l.pad)}${l.note ? ` (${esc(l.note)})` : ''}`).join(' · ')}</p>` : '';
+  return `<div class="card" id="wr-${board}"><h3>${BOARD_NAMES[board]}</h3>
+    <div class="row wire-btns"><label class="button small">From a file<input type="file" accept="image/png,image/jpeg,image/webp" data-wfile="${board}" hidden></label>
+      <button class="small" data-wurl="${board}">From a link</button>
+      <button class="small" data-wpaste="${board}">Paste</button>
+      ${img ? `<button class="small" data-wclearimg="${board}">Remove picture</button>` : ''}
+      ${b.labels.length ? `<button class="small" data-wclearlabels="${board}">Clear labels</button> <label class="small-text"><input type="checkbox" data-wnums="${board}" ${wr.numbersOnly?.[board] ? 'checked' : ''}> Numbers only</label>` : ''}</div>
+    ${urlBox}${pasteHint}${msg}${placing}
+    <div class="wire-grid"><div class="wire-pic">${pic}${editor}</div><div>${list}${ownList}</div></div></div>`;
+}
+
+async function saveWiring() {
+  if (!wr.view) return;
+  wr.view.wiring = await window.omni.wiringSave(wr.view.wiring);
+}
+
+async function setWiringPicture(board: BoardR, how: () => Promise<unknown>) {
+  wr.busy = true;
+  wr.msg = undefined;
+  render();
+  try {
+    await how();
+    wr.url = undefined;
+    wr.pasteFor = undefined;
+    wr.msg = { board, kind: 'ok', text: 'Picture saved. Now click the pads to label them.' };
+  } catch (e) {
+    wr.msg = { board, kind: 'stop', text: String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') };
+  }
+  wr.busy = false;
+  render();
+}
+
+const readAsDataUrl = (f: Blob) => new Promise<string>((ok, bad) => {
+  const r = new FileReader();
+  r.onload = () => ok(String(r.result));
+  r.onerror = () => bad(new Error('Could not read that picture.'));
+  r.readAsDataURL(f);
+});
+
+/** Ctrl+V on the Wiring tab: an image on the clipboard goes to the board that asked for it (FC if none). */
+function onWiringPaste(e: ClipboardEvent) {
+  if (activeTab !== 'wiring') return;
+  if ((e.target as HTMLElement | null)?.closest?.('input,textarea')) return;
+  const item = Array.from(e.clipboardData?.items ?? []).find((i) => i.kind === 'file' && /^image\/(png|jpeg|webp)$/.test(i.type));
+  const f = item?.getAsFile();
+  if (!f) return;
+  e.preventDefault();
+  const board = wr.pasteFor ?? 'fc';
+  void setWiringPicture(board, async () => window.omni.wiringImage(board, await readAsDataUrl(f)));
+}
+
+function wireWiring() {
+  if (activeTab !== 'wiring' || !wr.view) return;
+  const v = wr.view;
+  document.querySelectorAll<HTMLInputElement>('[data-wfile]').forEach((inp) => inp.addEventListener('change', () => {
+    const f = inp.files?.[0];
+    const board = inp.dataset.wfile as BoardR;
+    if (f) void setWiringPicture(board, async () => window.omni.wiringImage(board, await readAsDataUrl(f)));
+  }));
+  document.querySelectorAll<HTMLElement>('[data-wurl]').forEach((b) => b.addEventListener('click', () => { wr.url = { board: b.dataset.wurl as BoardR, text: '' }; wr.pasteFor = undefined; render(); }));
+  document.getElementById('wr-url-cancel')?.addEventListener('click', () => { wr.url = undefined; render(); });
+  const urlInp = document.getElementById('wr-url') as HTMLInputElement | null;
+  urlInp?.addEventListener('input', () => { if (wr.url) wr.url.text = urlInp.value; });
+  urlInp?.focus();
+  const goUrl = () => {
+    const u = wr.url;
+    if (!u || !urlInp?.value.trim()) return;
+    void setWiringPicture(u.board, () => window.omni.wiringImageFromUrl(u.board, urlInp.value.trim()));
+  };
+  document.getElementById('wr-url-go')?.addEventListener('click', goUrl);
+  urlInp?.addEventListener('keydown', (e) => e.key === 'Enter' && goUrl());
+  document.querySelectorAll<HTMLElement>('[data-wpaste]').forEach((b) => b.addEventListener('click', async () => {
+    const board = b.dataset.wpaste as BoardR;
+    try {
+      const items = await navigator.clipboard.read();
+      for (const it of items) {
+        const type = it.types.find((t) => /^image\/(png|jpeg|webp)$/.test(t));
+        if (type) return void setWiringPicture(board, async () => window.omni.wiringImage(board, await readAsDataUrl(await it.getType(type))));
+      }
+      wr.msg = { board, kind: 'stop', text: 'There is no picture on the clipboard. In your browser, right-click the picture and pick "Copy image", then press Paste again.' };
+    } catch {
+      wr.pasteFor = board; // clipboard read not allowed: fall back to Ctrl+V
+    }
+    render();
+  }));
+  document.querySelectorAll<HTMLElement>('[data-wclearimg]').forEach((b) => b.addEventListener('click', () => {
+    const board = b.dataset.wclearimg as BoardR;
+    if (confirm(`Remove the ${BOARD_NAMES[board]} picture? The labels stay, so a new picture of the same board lines up.`)) void setWiringPicture(board, () => window.omni.wiringImage(board, null));
+  }));
+  document.querySelectorAll<HTMLElement>('[data-wclearlabels]').forEach((b) => b.addEventListener('click', async () => {
+    const board = b.dataset.wclearlabels as BoardR;
+    if (!confirm(`Remove all ${v.wiring[board].labels.length} labels from the ${BOARD_NAMES[board]} picture?`)) return;
+    v.wiring[board].labels = [];
+    wr.edit = undefined;
+    await saveWiring();
+    render();
+  }));
+  document.querySelectorAll<HTMLInputElement>('[data-wnums]').forEach((c) => c.addEventListener('change', () => {
+    wr.numbersOnly = { ...(wr.numbersOnly ?? {}), [c.dataset.wnums as BoardR]: c.checked };
+    render();
+  }));
+  document.querySelectorAll<HTMLElement>('[data-wplace]').forEach((b) => b.addEventListener('click', () => {
+    wr.placing = { board: b.dataset.wplace as BoardR, pad: b.dataset.pad ?? '', note: b.dataset.note ?? '' };
+    wr.edit = undefined;
+    render();
+  }));
+  document.getElementById('wr-place-cancel')?.addEventListener('click', () => { wr.placing = undefined; render(); });
+  document.querySelectorAll<HTMLElement>('.wire-img').forEach((box) => box.addEventListener('click', async (e) => {
+    const board = box.dataset.wboard as BoardR;
+    const dot = (e.target as HTMLElement).closest('[data-wlabel]') as HTMLElement | null;
+    if (dot) {
+      const i = Number(dot.dataset.wlabel!.split(':')[1]);
+      const l = v.wiring[board].labels[i];
+      wr.edit = { board, index: i, x: l.x, y: l.y, pad: l.pad, note: l.note };
+      wr.placing = undefined;
+      return render();
+    }
+    const r = (box.querySelector('img') as HTMLImageElement).getBoundingClientRect();
+    const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    if (wr.placing?.board === board) {
+      v.wiring[board].labels.push({ x, y, pad: wr.placing.pad, note: wr.placing.note });
+      wr.placing = undefined;
+      await saveWiring();
+      return render();
+    }
+    wr.edit = { board, x, y, pad: '', note: '' };
+    render();
+  }));
+  const padInp = document.getElementById('wr-pad') as HTMLInputElement | null;
+  const noteInp = document.getElementById('wr-note') as HTMLInputElement | null;
+  padInp?.addEventListener('change', () => {
+    const row = v.pinout.find((r) => r.board === wr.edit?.board && r.pad === padInp.value);
+    if (row && noteInp && !noteInp.value) noteInp.value = row.to;
+  });
+  if (wr.edit && wr.edit.index === undefined) padInp?.focus();
+  document.getElementById('wr-cancel')?.addEventListener('click', () => { wr.edit = undefined; render(); });
+  document.getElementById('wr-ok')?.addEventListener('click', async () => {
+    const ed = wr.edit;
+    if (!ed || !padInp?.value.trim()) return;
+    const l = { x: ed.x, y: ed.y, pad: padInp.value.trim(), note: noteInp?.value.trim() ?? '' };
+    if (ed.index === undefined) v.wiring[ed.board].labels.push(l);
+    else v.wiring[ed.board].labels[ed.index] = l;
+    wr.edit = undefined;
+    await saveWiring();
+    render();
+  });
+  document.getElementById('wr-del')?.addEventListener('click', async () => {
+    const ed = wr.edit;
+    if (!ed || ed.index === undefined) return;
+    v.wiring[ed.board].labels.splice(ed.index, 1);
+    wr.edit = undefined;
+    await saveWiring();
+    render();
   });
 }

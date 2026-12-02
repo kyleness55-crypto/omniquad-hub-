@@ -41,5 +41,12 @@ Click **Disconnect**. Unsaved changes are thrown away (the app warns you). The f
 - Everything works like the real thing, including Save and the CLI, but **nothing reaches your real quad**.
 - The banner has pretend AUX switches, so you can see modes turn on.
 - Click **Stop practice** to leave.
+- **Saved quads:** each quad you save on the Home tab (see below) gets its own **Practice (name)** entry in the Mode list. Practising on it uses that quad's settings and its own My quad locks.
+
+## Saved quads (Home tab)
+- **Save this quad** stores the current quad under a name: its My quad rules, the settings the app last saw (for practice mode), and its Wiring pictures and labels. Saving again with the same name replaces it.
+- **Switch to** makes a saved quad the current one. Your current quad is saved first under its own name, so nothing is lost. Nothing is sent to any quad. Disconnect first.
+- **Delete** removes a saved quad and its pictures. It can't be undone.
+- Connecting a quad still updates the current quad's settings snapshot. Save it again when you want the saved copy updated.
 
 [Back to the guide](README.md)
