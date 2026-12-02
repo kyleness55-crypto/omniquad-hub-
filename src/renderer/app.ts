@@ -5203,16 +5203,18 @@ function commonPartCard(inWizard = false): string {
   const plannedKinds = new Set((v.wiring.planned ?? []).map((p) => p.kind));
   const options = v.common.filter((c) => !(c.existing && have.has(c.existing)) && !plannedKinds.has(c.kind));
   const pick = options.find((c) => c.kind === wr.addKind) ?? options[0];
+  const takenUarts = new Set((v.wiring.planned ?? []).map((p) => p.uart).filter(Boolean));
+  const freeU = pick ? pick.free.filter((n) => !takenUarts.has(n)) : [];
   const partSel = pick?.choices.length ? `<label class="stack">Which one<select id="wr-add-part">${pick.choices.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}${c.owned ? ' (on my quad)' : ''}</option>`).join('')}<option value="">Other / not listed</option></select></label>` : '';
   const uartSel = pick && pick.uart !== 'none'
-    ? pick.free.length ? `<label class="stack">UART<select id="wr-add-uart">${pick.free.map((n) => `<option value="${n}">UART${n}</option>`).join('')}</select></label>` : '<div class="problem info">No free UART for this part. Free one on the Ports tab (or use soft serial).</div>'
+    ? freeU.length ? `<label class="stack">UART<select id="wr-add-uart">${freeU.map((n) => `<option value="${n}">UART${n}</option>`).join('')}</select></label>` : '<div class="problem info">No free UART for this part. Free one on the Ports tab (or use soft serial).</div>'
     : '';
   const planned = (v.wiring.planned ?? []).map((p, i) => {
     const c = v.common.find((x) => x.kind === p.kind);
     const lines = v.setup[i] ?? [];
     const name = p.partId ? c?.choices.find((x) => x.id === p.partId)?.name : undefined;
     return `<tr><td><b>${esc(c?.label ?? p.kind)}</b>${name ? `: ${esc(name)}` : ''}${p.uart ? ` on UART${p.uart}` : ''}</td>
-      <td class="row">${lines.length ? `<button class="small" data-wrsetup="${i}" title="${esc(lines.join('\n'))}">Set up in CLI</button>` : '<span class="muted small-text">No settings needed</span>'}
+      <td style="text-align:right">${lines.length ? `<button class="small" data-wrsetup="${i}" title="${esc(lines.join('\n'))}">Set up in CLI</button>` : '<span class="muted small-text">No settings needed</span>'}
       <button class="small" data-wrunplan="${i}">Remove</button></td></tr>`;
   }).join('');
   return `<div class="card" id="wr-add"><h3>${inWizard ? 'Your parts' : 'Add a common part'}</h3>
@@ -5220,7 +5222,7 @@ function commonPartCard(inWizard = false): string {
       <p class="small-text">Which other accessories go on this quad? Add each one, and pick the exact part from the library when it's listed (your own parts too). Each gets its own step.</p>` : ''}
     <p class="muted small-text">Plan a part this quad doesn't have set up yet. It shows dashed in the diagram and gets its own step in the wiring wizard, with the free pads to use. "Set up in CLI" puts the lines that turn on its port in the CLI box; you send them and save.</p>
     ${options.length ? `<div class="row add-part-row"><label class="stack">Part<select id="wr-add-kind">${options.map((c) => `<option value="${c.kind}" ${c === pick ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>
-      ${partSel}${uartSel}<button id="wr-add-go" class="primary" ${pick && pick.uart !== 'none' && !pick.free.length ? 'disabled' : ''}>Add to plan</button></div>
+      ${partSel}${uartSel}<button id="wr-add-go" class="primary" ${pick && pick.uart !== 'none' && !freeU.length ? 'disabled' : ''}>Add to plan</button></div>
       ${pick ? `<p class="muted small-text">${esc(pick.blurb)}${pick.uart === 'tx' ? ' Needs only a free TX pad.' : pick.uart === 'rx' ? ' Needs only a free RX pad.' : pick.uart === 'both' ? ' Needs a UART with both TX and RX free.' : ''}</p>` : ''}` : '<p class="muted small-text">Every common part is already on this quad or planned.</p>'}
     ${planned ? `<table class="list">${planned}</table>` : ''}</div>`;
 }

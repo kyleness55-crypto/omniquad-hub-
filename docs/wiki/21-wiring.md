@@ -32,6 +32,21 @@ The list is worked out from your quad's own settings: which UART has the receive
 ## Saved with each quad
 Pictures and labels belong to the current quad. **Save this quad** on the Home tab keeps them with that quad, and **Switch to** brings them back.
 
+## Pin names and the live check
+Next to each FC pad the diagram shows the processor pin (for example UART2 TX **A02**), from the quad's `resource` list. With the quad connected (battery in, props off, radio on), **Check live** reads what the quad actually sees and marks each part on the diagram: green working, red problem, amber look yourself.
+- Receiver: signal or no signal (RXLOSS).
+- VTX: whether the FC can talk to it (SmartAudio/Tramp).
+- GPS: satellites seen.
+- ESC: which motors answer over bidirectional DShot, and the battery voltage the FC reads.
+Nothing is changed on the quad.
+
+## Adding other parts
+**Add a common part** (on Connections, and as the first step of the wizard) plans a part the quad doesn't have set up yet: GPS with compass, HD video (DJI, Walksnail, HDZero), analog VTX (SmartAudio or Tramp), analog camera, ELRS/Crossfire receiver, Bluetooth module, ESC telemetry, LED strip, buzzer, camera control, an action-camera BEC, and the low-ESR capacitor.
+- Pick the exact part from the parts library when it's listed (your own parts too).
+- Parts that need a UART only offer UARTs with the right pads free.
+- Planned parts show dashed on the diagram and get their own wizard step.
+- **Set up in CLI** puts the lines that turn on its port in the CLI box (for a GPS: the port, `feature GPS` and the GPS settings). You send them and save, with the usual checks.
+
 ## Diagrams follow your settings
 The diagrams and the wizard come from your Ports, Motors and Configuration settings. Adding a new part? Set its port first (for example GPS on a free UART), then the wizard shows its wires.
 

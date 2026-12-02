@@ -60,7 +60,7 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 - **Journal** of every change, **Build & Parts** list, and a **3D Build** view with weight, thrust-to-weight and flight-time estimates.
 - **Practice mode:** a pretend quad built from your real settings, so you can explore without plugging anything in.
 - **Saved quads:** save the current quad under a name (rules, settings snapshot, wiring), practise on any saved quad, and switch between them.
-- **Wiring** tab: a connections diagram (FC to ESC, receiver, VTX, camera...), an FC pad diagram showing used and free pads, a step-by-step wiring wizard with power-on checks, and pictures of your FC and ESC (from a file, a link or the clipboard) with the pads labelled.
+- **Wiring** tab: a connections diagram (FC to ESC, receiver, VTX, camera...), an FC pad diagram showing used and free pads with processor pin names, a live check of which parts actually answer, common parts you can plan (GPS, HD video, Bluetooth, BEC...) from the parts library, a step-by-step wiring wizard with power-on checks, and pictures of your FC and ESC (from a file, a link or the clipboard) with the pads labelled.
 
 ### Look
 - Grouped menu with a colour per group, and **Dark, Light and High contrast** themes (Home tab).

@@ -204,7 +204,8 @@ export interface Device {
   role: string;
   /** Part on your quad, if one of that kind is ticked in Build & Parts. */
   part?: string;
-  side: 'left' | 'right' | 'bottom';
+  /** 'esc': hangs off the ESC battery pads (capacitor, BEC), drawn beside the battery. */
+  side: 'left' | 'right' | 'bottom' | 'esc';
   wires: Wire[];
   tips: string[];
   /** Added from the common parts list; not set up in the quad's settings yet. */
@@ -339,16 +340,30 @@ export function connectionsSvg(devs: Device[], opts: { motorCount?: number; batt
     // Battery and motors under the ESC.
     const rowY = escY + 70 + 60;
     const motors = Math.max(4, opts.motorCount ?? 4);
-    const items = [{ label: opts.batteryPart ? `Battery: ${opts.batteryPart}` : 'Battery (XT60)', kind: 'battery' as WireKind, wide: true }, ...Array.from({ length: motors }, (_, i) => ({ label: `Motor ${i + 1}`, kind: 'motor' as WireKind, wide: false }))];
+    const extras = devs.filter((d) => d.side === 'esc').map((d) => ({ label: `${d.planned ? 'Planned: ' : ''}${d.role}`, kind: 'battery' as WireKind, wide: true, planned: !!d.planned, dev: d }));
+    const items: Array<{ label: string; kind: WireKind; wide: boolean; planned?: boolean; dev?: Device }> = [{ label: opts.batteryPart ? `Battery: ${opts.batteryPart}` : 'Battery (XT60)', kind: 'battery' as WireKind, wide: true }, ...extras, ...Array.from({ length: motors }, (_, i) => ({ label: `Motor ${i + 1}`, kind: 'motor' as WireKind, wide: false }))];
     const widths = items.map((it) => (it.wide ? 220 : 110));
     const total = widths.reduce((a, b) => a + b, 0) + (items.length - 1) * 16;
-    let x = Math.max(10, colX.fc + FCW / 2 - total / 2);
+    const x0 = Math.max(10, colX.fc + FCW / 2 - total / 2);
+    // Box centres and ESC attach points (spread along the ESC's bottom edge).
+    const cxs = widths.map((w, i) => x0 + widths.slice(0, i).reduce((a, b) => a + b + 16, 0) + w / 2);
+    const exs = items.map((_, i) => escX + 20 + ((i + 0.5) * (escW - 40)) / items.length);
+    // Each wire turns at its own height so no two run along the same line: the outermost turns highest.
+    const left = items.map((_, i) => i).filter((i) => cxs[i] < exs[i]);
+    const right = items.map((_, i) => i).filter((i) => cxs[i] >= exs[i]).reverse();
+    const turn: number[] = [];
+    left.forEach((i, k) => (turn[i] = escY + 70 + 10 + k * 9));
+    right.forEach((i, k) => (turn[i] = escY + 70 + 10 + k * 9));
+    let x = x0;
     items.forEach((it, i) => {
       const w = widths[i];
-      const cx = x + w / 2;
-      const ex = Math.min(Math.max(cx, escX + 10), escX + escW - 10);
-      out.push(`<path class="w w-${it.kind}${it.kind === 'battery' ? ' thick' : ''}" d="M${ex} ${escY + 70} L${ex} ${escY + 70 + 28} L${cx} ${escY + 70 + 28} L${cx} ${rowY}" fill="none"><title>${xmlEsc(it.kind === 'battery' ? 'Battery lead to the ESC VBAT+ and GND- pads (with the capacitor)' : `${it.label}: 3 phase wires to the ESC, any order`)}</title></path>`);
+      const cx = cxs[i];
+      const ex = exs[i];
+      const ty = turn[i];
+      if (it.dev) out.push(`<g class="dg-dev${it.planned ? ' planned' : ''}" data-dev="${xmlEsc(it.dev.id)}">`);
+      out.push(`<path class="w w-${it.kind}${it.kind === 'battery' && !it.dev ? ' thick' : ''}" d="M${ex} ${escY + 70} L${ex} ${ty} L${cx} ${ty} L${cx} ${rowY}" fill="none"><title>${xmlEsc(it.dev ? `${it.dev.role}: ${it.dev.wires.map((w) => `${w.from} → ${w.to}`).join(', ')}` : it.kind === 'battery' ? 'Battery lead to the ESC VBAT+ and GND- pads (with the capacitor)' : `${it.label}: 3 phase wires to the ESC, any order`)}</title></path>`);
       out.push(`<rect class="dg-box" x="${x}" y="${rowY}" width="${w}" height="34" rx="8"/><text class="dg-name small" x="${cx}" y="${rowY + 22}" text-anchor="middle"><title>${xmlEsc(it.label)}</title>${xmlEsc(short(it.label, it.wide ? 30 : 14))}</text>`);
+      if (it.dev) out.push('</g>');
       x += w + 16;
     });
     bottom = rowY + 34;
@@ -465,7 +480,7 @@ export interface CommonPart {
   category?: string;
   /** What it needs from the FC: both pads of a free UART, only TX, only RX, or no UART. */
   uart: 'both' | 'tx' | 'rx' | 'none';
-  side: 'left' | 'right';
+  side: 'left' | 'right' | 'esc';
   /** Device id it matches in a quad that already has it set up (so it isn't offered twice). */
   existing?: string;
   wires: (u: string) => Wire[];
@@ -526,10 +541,10 @@ export const COMMON_PARTS: Record<string, CommonPart> = {
   camctl: { label: 'Camera control (OSD menu)', uart: 'none', side: 'right', blurb: 'Open the camera menu from your sticks.',
     wires: () => [{ from: 'CC', to: 'Camera OSD wire', kind: 'signal', note: 'Some boards need a resistor/capacitor: check the camera maker\'s note.' }],
     tips: ['Needs a CAMERA_CONTROL pad (or resource) on the FC.'] },
-  bec: { label: 'Action camera BEC (5V)', uart: 'none', side: 'right', blurb: 'Powers a GoPro/action camera from the battery.',
+  bec: { label: 'Action camera BEC (5V)', uart: 'none', side: 'esc', blurb: 'Powers a GoPro/action camera from the battery.',
     wires: () => [{ from: 'ESC VBAT +', to: 'BEC in +', kind: 'battery' }, { from: 'ESC GND -', to: 'BEC in -', kind: 'ground' }, { from: 'BEC out 5V', to: 'Camera 5V', kind: 'power', note: 'Use the camera\'s power lead (USB-C or a bare-wire cable).' }],
     tips: ['Use a BEC rated for your cell count and at least 2A.'] },
-  cap: { label: 'Low-ESR capacitor', uart: 'none', side: 'right', blurb: 'Soaks up voltage spikes: protects ESC and electronics.',
+  cap: { label: 'Low-ESR capacitor', uart: 'none', side: 'esc', blurb: 'Soaks up voltage spikes: protects ESC and electronics.',
     wires: () => [{ from: 'ESC VBAT +', to: 'Cap +', kind: 'battery', note: 'Longer leg / unmarked side is +. The stripe is -.' }, { from: 'ESC GND -', to: 'Cap -', kind: 'ground' }],
     tips: ['Rated above the full battery voltage (35V for 6S). Keep legs short.'] },
 };
