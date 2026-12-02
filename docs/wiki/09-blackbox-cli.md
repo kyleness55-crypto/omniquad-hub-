@@ -14,6 +14,7 @@ The Betaflight command line, with the [safety rules](03-safety.md) applied.
 - Type a command and press Enter. `get <name>`, `diff`, `status` and `version` are always safe.
 - Commands that change things ask you to confirm. Blocked commands are refused with a reason.
 - **Pending block:** CLI lines that Claude or a guide gives you land here first. Use **Send next line** to go one at a time, or **Send all**. Nothing is sent until you click.
+- **Pasting a block:** paste several lines into the box and each line is sent as its own command, in order. Blank lines and `#` comments are skipped, an unfinished last line stays in the box for you to check, and `save` still asks first. Put `save` last, because the FC restarts right after it.
 - `save` asks to confirm and restarts the flight controller. Leaving the CLI also restarts it, as in Configurator.
 
 [Back to the guide](README.md)

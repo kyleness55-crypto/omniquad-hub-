@@ -876,7 +876,7 @@ function playRtttl(rtttl: string) {
 
 function cliTab(): string {
   return `<h2>CLI</h2>
-    <p class="muted">Same commands as Betaflight's CLI. Your locked settings are refused, and save asks for a confirm.</p>
+    <p class="muted">Same commands as Betaflight's CLI. Paste a block and each line goes as its own command. Your locked settings are refused, and save asks for a confirm.</p>
     <div id="cli-out" class="cli-out">${cliLog.join('\n')}</div>
     <div class="cli-in"><input id="cli-line" placeholder="${state.mode === 'betaflight' ? 'Type a command, e.g. get rpm_filter' : 'Connect in Betaflight mode first'}" ${state.mode === 'betaflight' ? '' : 'disabled'}>
     <button id="cli-send" ${state.mode === 'betaflight' ? '' : 'disabled'}>Send</button></div>
@@ -964,6 +964,21 @@ function render() {
     };
     send.addEventListener('click', go);
     input.addEventListener('keydown', (e) => e.key === 'Enter' && go());
+    // A one-line box drops line breaks on paste, which glued a pasted block into one bad command.
+    // Catch the paste, send each full line as its own command (save etc. still ask), and keep any
+    // unfinished last line in the box so it can be checked before Enter.
+    input.addEventListener('paste', (e) => {
+      const text = e.clipboardData?.getData('text') ?? '';
+      if (!/[\r\n]/.test(text)) return;
+      e.preventDefault();
+      const before = input.value.slice(0, input.selectionStart ?? input.value.length);
+      const after = input.value.slice(input.selectionEnd ?? input.value.length);
+      const parts = (before + text + after).split(/\r?\n|\r/);
+      const last = /[\r\n]\s*$/.test(text) && !after ? '' : parts.pop() ?? '';
+      for (const l of cliLines(parts.join('\n'))) queueCli(l);
+      input.value = last;
+      cliDraft = last;
+    });
     input.focus();
     const out = $('cli-out');
     out.scrollTop = out.scrollHeight;
@@ -3773,6 +3788,10 @@ let cliDraft = '';
 /** Lines Claude suggested that the user moved to the CLI tab; each one is sent only on a button press. */
 let cliPending: string[] = [];
 let cliQueue: Promise<void> = Promise.resolve();
+/** Pasted text as separate commands: trimmed, blank lines and # comments left out. */
+function cliLines(text: string): string[] {
+  return text.split(/\r?\n|\r/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+}
 /** Commands run one at a time, in the order typed, even when typed quickly. */
 function queueCli(line: string) {
   if (!line.trim()) return;
