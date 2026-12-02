@@ -1,0 +1,47 @@
+/* Phone layout for the Android app, loaded after the shared styles.css. */
+html, body { height: 100%; }
+body.android { height: 100dvh; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+body.android .fatal { white-space: pre-wrap; padding: 16px; color: #ff7b72; }
+.menu-btn { display: none; }
+
+/* The Claude panel needs a safe place for the API key; not on Android yet. */
+body.android aside.claude { display: none !important; }
+body.android .layout { grid-template-columns: 236px 1fr; }
+
+/* Parts left out of the first Android version (USB flashing, ESC over USB, radio SD card, 3D). */
+body.android .tabs [data-tab="firmware"],
+body.android .tabs [data-tab="esc"],
+body.android .tabs [data-tab="radio"],
+body.android .tabs [data-tab="build3d"] { display: none !important; }
+body.android .tabs .mgroup:has([data-group="hw"]) { display: none; }
+
+@media (max-width: 820px) {
+  body.android .topbar { flex-wrap: wrap; gap: 8px; padding: 8px 10px calc(8px) 10px; padding-top: max(8px, env(safe-area-inset-top)); }
+  body.android .brand { font-size: 17px; }
+  body.android .menu-btn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border-radius: 10px; }
+  body.android .connect { margin-left: 0; width: 100%; flex-wrap: wrap; gap: 8px; }
+  body.android .connect label[for="mode"] { display: none; }
+  body.android .connect select#mode { flex: 1 1 160px; min-height: 40px; }
+  body.android .connect-btn { min-height: 40px; flex: 0 0 auto; }
+  body.android .status { min-width: 0; text-align: left; flex: 1 1 100%; order: 5; font-size: 13px; }
+  body.android .update { width: 100%; flex-wrap: wrap; }
+
+  body.android .layout { display: block; position: relative; flex: 1; min-height: 0; }
+  body.android .content-wrap { height: 100%; }
+  body.android .content { padding: 14px 12px 40px; overflow-x: auto; }
+  body.android .tabs {
+    position: fixed; top: 0; bottom: 0; left: 0; width: min(300px, 84vw); z-index: 50;
+    transform: translateX(-105%); transition: transform .18s ease; box-shadow: 0 0 24px rgba(0,0,0,.5);
+    padding-top: max(12px, env(safe-area-inset-top));
+  }
+  body.android.menu-open .tabs { transform: none; }
+  body.android .menu-scrim { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 40; display: none; }
+  body.android.menu-open .menu-scrim { display: block; }
+  body.android .tabs .mitem { min-height: 42px; }
+
+  /* Wide tables and grids scroll sideways instead of squashing. */
+  body.android table { display: block; max-width: 100%; overflow-x: auto; }
+  body.android .card { padding: 12px; }
+  body.android input, body.android select, body.android button { min-height: 34px; }
+  body.android input, body.android select, body.android textarea { font-size: 16px; } /* stops zoom on focus */
+}

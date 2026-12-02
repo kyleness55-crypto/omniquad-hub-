@@ -1,0 +1,87 @@
+# Builds the Android app (APK).
+# - Push to `release`: the APK is added to the GitHub release v<package.json version>, next to the
+#   Windows installer that release.yml publishes.
+# - Push to a claude/* branch that touches the Android parts, or "Run workflow": the APK goes on the
+#   "android-preview" pre-release (the Windows updater ignores pre-releases).
+name: Android
+on:
+  push:
+    branches: [release, 'claude/**']
+    paths: ['src/**', 'android/**', 'scripts/build-android.mjs', 'capacitor.config.json', 'package.json', 'package-lock.json', 'catalog/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm test
+      - name: Build the web part and copy it into the Android project
+        run: npm run android:web
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/omni.jks"
+            echo "OMNI_KEYSTORE_FILE=$RUNNER_TEMP/omni.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_B64 secret: building a debug-signed APK."
+          fi
+      - name: Build APK
+        working-directory: android
+        env:
+          OMNI_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          OMNI_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          OMNI_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$OMNI_KEYSTORE_FILE" ]; then
+            ./gradlew --no-daemon assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/app.apk"
+          else
+            ./gradlew --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/app.apk"
+          fi
+          V=$(node -p "require('../package.json').version")
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          cp "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/OmniQuad-Hub-$V.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OmniQuad-Hub-${{ env.VERSION }}-apk
+          path: ${{ runner.temp }}/OmniQuad-Hub-${{ env.VERSION }}.apk
+      - name: Add the APK to the release
+        if: github.ref == 'refs/heads/release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # The Windows job creates the release; wait for it (up to ~25 minutes).
+          for i in $(seq 1 50); do
+            if gh release view "v$VERSION" >/dev/null 2>&1; then
+              gh release upload "v$VERSION" "$RUNNER_TEMP/OmniQuad-Hub-$VERSION.apk" --clobber && exit 0
+            fi
+            sleep 30
+          done
+          echo "Release v$VERSION not found"; exit 1
+      - name: Update the android-preview pre-release
+        if: github.ref != 'refs/heads/release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete android-preview --cleanup-tag -y >/dev/null 2>&1 || true
+          gh release create android-preview "$RUNNER_TEMP/OmniQuad-Hub-$VERSION.apk" \
+            --prerelease --target "$GITHUB_SHA" --title "Android preview ($VERSION, ${GITHUB_REF_NAME})" \
+            --notes "Test build of the Android app from ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). On your phone, download the .apk below, open it and allow installing from your browser if Android asks. Windows users: this is not a Windows release."
