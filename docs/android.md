@@ -29,6 +29,8 @@ and the Claude panel.
 - GitHub Actions (`.github/workflows/android.yml`) builds the APK:
   - push to `release`: the APK is added to the release `v<version>`;
   - push to a `claude/*` branch: the APK goes on the `android-preview` pre-release.
-- Test builds are signed with `android/app/omniquad-test.keystore` (public test key) so new
+- When the four `ANDROID_KEY*` secrets are set (they are from 0.24.2), every APK is signed with the private
+  release key; its backup is kept outside GitHub.
+- Without them, builds are signed with `android/app/omniquad-test.keystore` (public test key) so new
   builds install over old ones. For a private release key add the repository secrets
   `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
