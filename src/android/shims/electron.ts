@@ -67,7 +67,7 @@ export const app = {
   getPath: (_name: string) => '/Documents',
   getAppPath: () => '/app',
   getVersion: () => __APP_VERSION__,
-  isPackaged: false,
+  isPackaged: true, // so main checks for updates at start (see electron-updater.ts)
   whenReady: () => Promise.resolve(),
   on() { return app; },
   quit() {},

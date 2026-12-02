@@ -167,6 +167,11 @@ ul.checks li { padding: 4px 0; }
 .practice-banner { background: #3b2f6b; color: #f1ecff; border-bottom: 2px solid #8e7cf0; padding: 8px 16px; font-size: 13px; }
 .practice-banner .row { margin-top: 6px; gap: 12px; flex-wrap: wrap; }
 .practice-banner .sw button { margin-left: 2px; }
+.practice-banner .pb-line { display: flex; align-items: flex-start; gap: 12px; }
+.practice-banner .pb-line > :first-child { flex: 1; min-width: 0; }
+.practice-banner .pb-toggle { flex: none; background: rgba(255,255,255,.08); color: #f1ecff; border-color: #8e7cf0; }
+.practice-banner.collapsed { padding: 4px 16px; }
+.practice-banner.collapsed .pb-line { align-items: center; }
 .status.practice { color: #b9a8ff; }
 .preset-lines { max-height: 260px; font-size: 12px; }
 .preset-lines .deny { color: #e07a7a; }
