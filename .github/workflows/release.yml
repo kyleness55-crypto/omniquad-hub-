@@ -20,10 +20,26 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      # electron-builder uploads files in parallel and the first run can race while creating
-      # the release (HTTP 422). A second pass finds the release and uploads what's missing.
-      - name: Build and publish
+      # Build the installer, then publish it with the GitHub CLI. electron-builder's own publishing
+      # raced while creating the release (HTTP 422) and left releases without latest.yml, which the
+      # Windows updater needs. latest.yml names the installer with dashes, so upload it under that name.
+      - name: Build installer
         shell: bash
-        run: npm run release || (sleep 10 && npm run release)
+        run: npm run dist
+      - name: Publish release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          mkdir -p upload
+          for f in release/*.exe release/*.exe.blockmap; do cp "$f" "upload/$(basename "$f" | tr ' ' '-')"; done
+          cp release/latest.yml upload/
+          ls -la upload
+          grep -q "OmniQuad-Hub-Setup-$V.exe" upload/latest.yml || { echo "latest.yml does not name OmniQuad-Hub-Setup-$V.exe"; exit 1; }
+          test -f "upload/OmniQuad-Hub-Setup-$V.exe" || { echo "installer missing"; exit 1; }
+          if gh release view "v$V" >/dev/null 2>&1; then
+            gh release upload "v$V" upload/* --clobber
+          else
+            gh release create "v$V" upload/* --target "$GITHUB_SHA" --title "$V" --notes "OmniQuad Hub $V. Windows: run OmniQuad-Hub-Setup-$V.exe. Android: install OmniQuad-Hub-$V.apk."
+          fi
