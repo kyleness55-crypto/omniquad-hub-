@@ -185,6 +185,22 @@
    ],
    "source": "Maker listing",
    "verified": false
+  },
+  {
+   "id": "readytosky-150-3in",
+   "category": "frame",
+   "brand": "Readytosky",
+   "model": "150mm 3 inch carbon frame (4 mm arms)",
+   "weightG": 140,
+   "specs": {
+    "wheelbaseMm": 150,
+    "maxPropIn": 3,
+    "armThicknessMm": 4,
+    "material": "3K carbon fiber"
+   },
+   "notes": "Wheelbase and 3 inch prop size are from the name. Stack holes, motor holes and camera width are not in the listing: measure them (the VCI 1404 motors need a 9 mm M2 pattern).",
+   "source": "Store listing (desertcart copy of the Amazon listing): weight 140 g, 4 mm arms, 3K carbon",
+   "verified": false
   }
  ]
 }

@@ -19,6 +19,33 @@
    },
    "source": "FC CLI status and maker listing",
    "verified": true
+  },
+  {
+   "id": "hglrc-specter-f722-lite",
+   "category": "fc",
+   "brand": "HGLRC",
+   "model": "Specter F722 Lite (built-in ELRS 2.4G)",
+   "weightG": 4,
+   "specs": {
+    "mcu": "STM32F722",
+    "gyro": "ICM42688P",
+    "baro": "DPS310",
+    "osd": "Analog OSD",
+    "blackboxMb": 16,
+    "cells": "2S-6S",
+    "inputV": "8.4-25.2",
+    "bec": "5V 2A",
+    "uarts": 5,
+    "mountPatternMm": 20,
+    "sizeMm": "28x28",
+    "receiver": "ELRS 2.4GHz built in (IPEX1 antenna)",
+    "target": "HGLRCF722MINI",
+    "firmware": "Betaflight 4.5.1 (HGLRCF722MINI) from the factory",
+    "bluetooth": false
+   },
+   "notes": "The manual does not say which UART the built-in receiver uses: read it from the Ports tab (the one set to Serial RX). The 8-pin ESC cable pin order is not in the manual; check it against the ESC before plugging in.",
+   "source": "HGLRC user manual (manuals.plus B0FHGT55RP) and Rotorama spec list",
+   "verified": false
   }
  ]
 }

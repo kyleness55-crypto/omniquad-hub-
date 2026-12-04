@@ -76,6 +76,30 @@
    },
    "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
    "verified": false
+  },
+  {
+   "id": "vci-spark-1404-4000kv",
+   "category": "motor",
+   "brand": "VCI Hobby (sold as MEIVIFPV)",
+   "model": "Spark 1404 4000KV",
+   "weightG": 10.1,
+   "specs": {
+    "kv": 4000,
+    "statorDiameterMm": 14,
+    "statorHeightMm": 4,
+    "cells": "4S",
+    "configuration": "9N12P",
+    "shaftMm": 1.5,
+    "mountPatternMm": 9,
+    "mountScrew": "M2",
+    "resistanceMohm": 190,
+    "maxCurrentA": 12.4,
+    "maxPowerW": 198.4,
+    "maxThrustG": 368
+   },
+   "notes": "Weight includes wire. Max thrust is the best static test listed (GF 3016-3 prop, 16 V, 11.43 A), not a rated maximum. 1.5 mm shaft: props mount with screws on the bell, so check your 3052 props have the matching hub.",
+   "source": "Maker spec table via RCDrone and GetFPV (VCI Spark 1404)",
+   "verified": false
   }
  ]
 }

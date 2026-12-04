@@ -79,6 +79,22 @@
    },
    "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
    "verified": false
+  },
+  {
+   "id": "zeee-4s-650-100c",
+   "category": "battery",
+   "brand": "Zeee",
+   "model": "Premium 4S 650mAh 100C",
+   "specs": {
+    "cells": 4,
+    "nominalV": 14.8,
+    "capacityMah": 650,
+    "cRating": 100,
+    "connector": "XT30"
+   },
+   "notes": "Weight left blank until weighed.",
+   "source": "Amazon listing title",
+   "verified": false
   }
  ]
 }

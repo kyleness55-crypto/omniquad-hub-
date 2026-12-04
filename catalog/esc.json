@@ -31,6 +31,22 @@
    },
    "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
    "verified": false
+  },
+  {
+   "id": "aero-selfie-30a-4in1",
+   "category": "esc",
+   "brand": "AERO SELFIE",
+   "model": "30A 4-in-1 ESC",
+   "weightG": 5.4,
+   "specs": {
+    "currentA": 30,
+    "cells": "2S-4S",
+    "inputV": "6-18",
+    "protocols": "PWM, DShot, Oneshot"
+   },
+   "notes": "4S max: never plug in a 5S or 6S pack. Firmware (BLHeli_S or Bluejay) and mounting holes are not in the listing; read the firmware on the ESC tab and measure the holes.",
+   "source": "Amazon listing title",
+   "verified": false
   }
  ]
 }

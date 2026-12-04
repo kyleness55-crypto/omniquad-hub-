@@ -46,6 +46,32 @@
    },
    "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
    "verified": false
+  },
+  {
+   "id": "akk-fx2-ultimate",
+   "category": "vtx",
+   "brand": "AKK",
+   "model": "FX2-Ultimate",
+   "weightG": 9.6,
+   "specs": {
+    "band": "5.8 GHz",
+    "powerLevelsMw": [
+     25,
+     200,
+     600,
+     1200
+    ],
+    "control": "SmartAudio",
+    "video": "analog",
+    "mountPatternMm": 30.5,
+    "sizeMm": "36x36x5",
+    "inputV": "7-26",
+    "antennaConnector": "MMCX",
+    "cameraOutput": "5V 500mA"
+   },
+   "notes": "30.5 mm holes: it will not stack on the 20 x 20 FC, so mount it separately. Power levels are from the 2018 review; US versions may differ.",
+   "source": "AKK FX2 Ultimate review (2018) and RCDrone spec list",
+   "verified": false
   }
  ]
 }

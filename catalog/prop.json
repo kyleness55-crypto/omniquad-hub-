@@ -43,6 +43,24 @@
    },
    "source": "Maker's published specs (not yet checked against the spec sheet by OmniQuad Hub)",
    "verified": false
+  },
+  {
+   "id": "gemfan-flash-3052-tri",
+   "category": "prop",
+   "brand": "Gemfan",
+   "model": "Flash 3052 tri-blade (PC)",
+   "weightG": 1.65,
+   "specs": {
+    "diameterIn": 3,
+    "pitchIn": 5.2,
+    "blades": 3,
+    "material": "PC",
+    "hubMm": 5,
+    "hubFits": "5 mm hole, adapter bushing included"
+   },
+   "notes": "Weight is per prop. The hub is 5 mm with an adapter; on 1.5 mm shaft motors make sure the props are the version that fits your motor's bell.",
+   "source": "Racer.lt Gemfan 3052 datasheet",
+   "verified": false
   }
  ]
 }

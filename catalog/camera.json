@@ -45,6 +45,27 @@
    "notes": "Nano size (about 14 mm). On a frame made for 19 mm micro cameras it needs a nano-to-micro adapter bracket. Width is the standard nano size, not measured.",
    "source": "Amazon listing title",
    "verified": false
+  },
+  {
+   "id": "caddx-ant",
+   "category": "camera",
+   "brand": "Caddx",
+   "model": "Ant 1200TVL 1.8mm nano",
+   "weightG": 2,
+   "specs": {
+    "video": "analog",
+    "resolutionTvl": 1200,
+    "widthMm": 14,
+    "size": "nano",
+    "sensor": "1/3 inch CMOS",
+    "lensMm": 1.8,
+    "aspect": "16:9 or 4:3",
+    "inputV": "3.7-18",
+    "tvSystem": "NTSC/PAL"
+   },
+   "notes": "14 x 14 mm, 19 mm with the bracket. OSD menu supported.",
+   "source": "Flywoo product page",
+   "verified": false
   }
  ]
 }
