@@ -6,6 +6,7 @@ Tuning is a loop: **change one small thing, fly a pack, look at the log, repeat.
 ## PID Tuning tab
 Three sub-tabs, as in Configurator:
 - **PID Settings:** the PID table (P, I, D Min, D, Feedforward) and the **sliders**: master multiplier, PI gain, I gain, damping (D), dynamic damping, stick response (FF), pitch damping. With sliders on, moving a slider recalculates the numbers when you apply. Each setting shows a plain-words name and its CLI name.
+- **Angle & Horizon (on PID Settings):** the self-level settings for Angle and Horizon modes, per PID profile: max tilt (`angle_limit`), self-level strength (`angle_p_gain`), stick response and smoothing, coordinated turns (`angle_earth_ref`), the Horizon settings, and Acro Trainer's max tilt. Each line shows the Betaflight 4.5 default. Acro Trainer itself goes on a switch in the Modes tab. Below it, **Level trim and arming angle** holds the global `acc_trim_pitch` / `acc_trim_roll` (if the quad drifts in Angle; calibrate the accelerometer on the Setup tab first) and `small_angle` (the most it can be tilted and still arm).
 - **Rateprofile Settings:** rates (Actual: centre sensitivity, max rate, expo) with a graph of stick to rotation speed, and throttle mid/expo.
 - **Filter Settings:** gyro and D-term filter sliders, dynamic notch and the RPM filter.
 

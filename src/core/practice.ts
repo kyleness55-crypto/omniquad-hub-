@@ -62,6 +62,9 @@ const DEFAULTS: Record<string, string> = {
   anti_gravity_gain: '80', iterm_relax: 'RP', iterm_relax_type: 'SETPOINT', iterm_relax_cutoff: '15',
   feedforward_averaging: 'OFF', feedforward_smooth_factor: '25', feedforward_jitter_factor: '7', feedforward_boost: '15', feedforward_max_rate_limit: '90',
   vbat_min_cell_voltage: '330', vbat_max_cell_voltage: '430', vbat_warning_cell_voltage: '350', small_angle: '25', craft_name: '-',
+  angle_limit: '60', angle_p_gain: '50', angle_feedforward: '50', angle_feedforward_smoothing_ms: '80', angle_earth_ref: '100',
+  horizon_level_strength: '75', horizon_limit_sticks: '75', horizon_limit_degrees: '135', horizon_ignore_sticks: 'OFF', horizon_delay_ms: '500',
+  acro_trainer_angle_limit: '20', acc_trim_pitch: '0', acc_trim_roll: '0',
 };
 const DEFAULT_FEATURES = ['RX_SERIAL', 'TELEMETRY', 'OSD', 'AIRMODE', 'ANTI_GRAVITY', 'DYNAMIC_FILTER'];
 
