@@ -7,7 +7,12 @@ Tuning is a loop: **change one small thing, fly a pack, look at the log, repeat.
 Three sub-tabs, as in Configurator:
 - **PID Settings:** the PID table (P, I, D Min, D, Feedforward) and the **sliders**: master multiplier, PI gain, I gain, damping (D), dynamic damping, stick response (FF), pitch damping. With sliders on, moving a slider recalculates the numbers when you apply. Each setting shows a plain-words name and its CLI name.
 - **Angle & Horizon (on PID Settings):** the self-level settings for Angle and Horizon modes, per PID profile: max tilt (`angle_limit`), self-level strength (`angle_p_gain`), stick response and smoothing, coordinated turns (`angle_earth_ref`), the Horizon settings, and Acro Trainer's max tilt. Each line shows the Betaflight 4.5 default. Acro Trainer itself goes on a switch in the Modes tab. Below it, **Level trim and arming angle** holds the global `acc_trim_pitch` / `acc_trim_roll` (if the quad drifts in Angle; calibrate the accelerometer on the Setup tab first) and `small_angle` (the most it can be tilted and still arm).
-- **Rateprofile Settings:** rates (Actual: centre sensitivity, max rate, expo) with a graph of stick to rotation speed, and throttle mid/expo.
+- **Rateprofile Settings:** rates and throttle mid/expo, with a **rates graph** like the Betaflight rates calculator:
+  - one curve per axis (stick position to spin speed in degrees per second), worked out exactly like Betaflight for every rates type (Betaflight, Actual, Quick, KISS, RaceFlight);
+  - center, half-stick and full-stick speeds in numbers, with plain words for how fast that feels;
+  - **Compare with** Betaflight 4.5 defaults, a saved quad or any backup (dashed line). **Use these rates** puts the other rates into the tab as edits;
+  - **Convert to ACTUAL rates** (shown when you use another rates type) puts the closest Actual rates in as edits, so the feel stays the same but the numbers are easier to read.
+  Rates only matter in acro (and the acro part of Horizon). Angle mode uses angle_limit.
 - **Filter Settings:** gyro and D-term filter sliders, dynamic notch and the RPM filter.
 
 ### Props and the RPM filter

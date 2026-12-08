@@ -14,6 +14,15 @@ Click **Analyze** on a log. You get:
    - A **straight vertical line** is frame resonance, or something loose such as an arm, a screw, the stack or the camera.
 6. **Checks:** plain-words findings such as "main noise around X Hz", hot motors, bounce-back, motor saturation or a bent prop.
 
+## Compare flights
+Tick 2 to 6 logs in **Your logs** and click **Compare flights**, for example the flight before and after a tune change. Each log uses its longest flight, oldest first. You get:
+- **What changed in the tune**, read from each log (PIDs, sliders, rates, filters, dynamic idle and more). If nothing changed, differences come from the flying, props or battery.
+- Plain-words differences between the first and last flight: overshoot, delay, how well it follows the sticks, vibration and motor jitter.
+- **Step response** for roll, pitch and yaw with one coloured line per flight, and a **noise** chart for roll and pitch.
+- All the numbers side by side.
+
+Fly the same kind of moves in each flight (snaps, punches) so the comparison is fair.
+
 ## Log viewer
 Click **Open the log viewer** in section 6.
 - **Play/Pause**, speed (0.25x-1x), window (0.5-10 s), and a slider to scrub to any moment.

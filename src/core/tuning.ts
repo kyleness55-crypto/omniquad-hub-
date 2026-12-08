@@ -136,6 +136,8 @@ export const SECTIONS: Section[] = [
         { name: `${a}_srate`, label: `${cap(a)} super rate / max rate` },
         { name: `${a}_expo`, label: `${cap(a)} expo` },
       ]),
+      ...axes.map((a) => ({ name: `${a}_rate_limit`, label: `${cap(a)} rate limit (deg/s)` })),
+      { name: 'quickrates_rc_expo', label: 'Quick rates: expo on RC command' },
       { name: 'thr_mid', label: 'Throttle MID' },
       { name: 'thr_expo', label: 'Throttle EXPO' },
     ],

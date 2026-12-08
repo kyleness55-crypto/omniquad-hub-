@@ -121,6 +121,7 @@ interface Window {
       escFwFlash(indexes: number[]): Promise<{ ok: boolean; results: Array<{ index: number; ok: boolean; error?: string; carried?: string[]; reset?: string[] }>; backup: string; escs: EscInfoRow[]; mismatches: string[] }>;
       onEscFwProgress(cb: (p: { esc: number; percent: number; text: string }) => void): void;
       analyzeLog(name: string): Promise<LogReport[]>;
+      compareLogs(names: string[]): Promise<FlightCompareR>;
       logViewer(name: string, part: number): Promise<ViewerR>;
       wizardDefaults(): Promise<WizardIn>;
       feelGoals(): Promise<Array<{ id: string; label: string; hint: string }>>;
@@ -202,6 +203,14 @@ interface Window {
       fwStop(): Promise<void>;
       compat(): Promise<CompatData>;
       propFilter(blades?: number): Promise<PropFilterR>;
+      ratesSources(): Promise<Array<{ id: string; label: string }>>;
+      elrsUid(phrase: string): Promise<number[]>;
+      elrsProbe(host: string): Promise<ElrsProbeR>;
+      elrsPickFile(): Promise<ElrsFileR | undefined>;
+      elrsClearFile(): Promise<void>;
+      elrsFlash(host: string): Promise<{ status: string; message: string; device: ElrsDeviceR }>;
+      vtxPlan(bands: Array<{ letter: string; number?: number; freqs: number[] }> | undefined, opt: { pilots: number; taken?: number[]; preferIsm?: boolean; mine?: number }): Promise<VtxPlanR>;
+      ratesInfo(current: Record<string, string>, compareId?: string): Promise<RatesInfoR>;
       radioState(): Promise<RadioStateR>;
       radioConnect(pickFolder: boolean): Promise<{ ok: boolean; message?: string; state: RadioStateR }>;
       radioDisconnect(): Promise<RadioStateR>;
@@ -229,7 +238,7 @@ const MENU: Array<{ id: string; label: string; color: string; tabs: TabDef[] }> 
     { id: 'gps', label: 'GPS' }, { id: 'sensors', label: 'Sensors' }, { id: 'blackbox', label: 'Blackbox' }, { id: 'cli', label: 'CLI' },
   ] },
   { id: 'tune', label: 'Tuning & logs', color: '#58a6ff', tabs: [{ id: 'pid', label: 'PID Tuning' }, { id: 'presets', label: 'Presets' }, { id: 'logs', label: 'Logs' }] },
-  { id: 'hw', label: 'ESC & radio', color: '#3fb950', tabs: [{ id: 'esc', label: 'ESC' }, { id: 'radio', label: 'Radio' }] },
+  { id: 'hw', label: 'ESC & radio', color: '#3fb950', tabs: [{ id: 'esc', label: 'ESC' }, { id: 'radio', label: 'Radio' }, { id: 'elrs', label: 'ExpressLRS' }] },
   { id: 'lib', label: 'Library', color: '#c084fc', tabs: [{ id: 'build', label: 'Build & Parts' }, { id: 'build3d', label: '3D Build' }, { id: 'wiring', label: 'Wiring' }, { id: 'backups', label: 'Backups' }, { id: 'journal', label: 'Journal' }] },
 ];
 const TABS: Array<TabDef | 'sep'> = [{ id: 'home', label: 'Home' }, ...MENU.flatMap((g) => g.tabs)];
@@ -244,6 +253,7 @@ const ICONS: Record<string, string> = {
   blackbox: 'M4 6h16v12H4zM4 10h16M8 14h3', cli: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5', pid: 'M4 6h10M4 12h6M4 18h12M17 4v4M13 10v4M19 16v4',
   presets: 'M6 3h12v18H6zM9 7h6M9 11h6M9 15h4', logs: 'M3 17l5-6 4 4 8-9', esc: 'M13 3L5 14h6l-1 7 8-11h-6z', radio: 'M5 9h14v11H5zM9 9V3M9 14h.01M15 14h.01',
   firmware: 'M12 3v12M7 10l5 5 5-5M4 20h16', build: 'M4 4h16v16H4zM4 9h16M9 9v11', build3d: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5', wiring: 'M5 5h6v6H5zM13 13h6v6h-6zM11 8h4a2 2 0 012 2v3M8 11v4a2 2 0 002 2h3',
+  elrs: 'M4 18l4-4M8 10a6 6 0 018 0M5 7a10 10 0 0114 0M12 14h.01M16 18h4',
   backups: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2', journal: 'M6 3h11a1 1 0 011 1v16a1 1 0 01-1 1H6zM9 7h6M9 11h6',
 };
 const icon = (id: string) => `<svg class="mi" viewBox="0 0 24 24"><path d="${ICONS[id] ?? 'M5 12h14'}"/></svg>`;
@@ -987,7 +997,7 @@ function render() {
       });
     return;
   }
-  const html = tab.id === 'setup' ? setupTab() : tab.id === 'sensors' ? sensorsTab() : tab.id === 'esc' ? escTab() : tab.id === 'radio' ? radioTab() : tab.id === 'cli' ? cliTab() : placeholder(tab.label, tab.phase);
+  const html = tab.id === 'setup' ? setupTab() : tab.id === 'sensors' ? sensorsTab() : tab.id === 'esc' ? escTab() : tab.id === 'radio' ? radioTab() : tab.id === 'elrs' ? elrsTab() : tab.id === 'cli' ? cliTab() : placeholder(tab.label, tab.phase);
   $('content').innerHTML = html;
   decorateCompat();
   wireLive();
@@ -995,6 +1005,7 @@ function render() {
   document.getElementById('open-backups')?.addEventListener('click', () => window.omni.openBackups());
   wireEsc();
   wireRadio();
+  wireElrs();
   const send = document.getElementById('cli-send');
   const input = document.getElementById('cli-line') as HTMLInputElement | null;
   if (send && input) {
@@ -1234,6 +1245,41 @@ function vtxPowerEditor(t: VtxTableT): string {
     <div class="row"><button class="small" id="vtxpow-add" ${n >= 8 ? 'disabled' : ''}>Add level</button><button class="small" id="vtxpow-remove" ${n <= 1 ? 'disabled' : ''}>Remove last level</button></div>`;
 }
 
+interface VtxPlanR { picks: Array<{ freq: number; options: Array<{ band: string; bandNumber?: number; channel: number; freq: number }> }>; taken: number[]; minGapMhz: number; imd: number; rating: string; notes: string[]; standard: boolean; mine?: { gap: number; imd: number; ok: boolean; text: string } }
+const vplan: { pilots: number; taken: string; ism: boolean; result?: VtxPlanR; key?: string; busy?: boolean } = { pilots: 3, taken: '', ism: true };
+
+/** Channel planner for flying with friends: spread-out channels without IMD ghosting. */
+function vtxPlanCard(t: VtxTableT | undefined, myFreq?: number): string {
+  const taken = vplan.taken.split(/[\s,;]+/).map(Number).filter((f) => f >= 5000 && f <= 6100);
+  const bands = t?.bands.map((b) => ({ letter: b.letter, number: b.number, freqs: b.freqs }));
+  const key = JSON.stringify([bands, vplan.pilots, taken, vplan.ism, myFreq]);
+  if (vplan.key !== key && !vplan.busy) {
+    vplan.busy = true;
+    void window.omni.vtxPlan(bands, { pilots: vplan.pilots, taken, preferIsm: vplan.ism, mine: myFreq })
+      .then((r) => { vplan.result = r; vplan.key = key; if (activeTab === 'vtx') render(); })
+      .catch(() => { vplan.key = key; })
+      .finally(() => (vplan.busy = false));
+  }
+  const r = vplan.result;
+  const word: Record<string, string> = { great: '✅ Great: far apart, no ghosting', good: '🟢 Good', ok: '🟡 OK: some interference likely', crowded: '🔶 Crowded: expect interference' };
+  const canSet = !!t && !!r && !r.standard;
+  const picks = r ? r.picks.map((p, i) => {
+    const opts = p.options.map((o) => `${esc(o.band)}${o.channel}`).join(' / ');
+    const o = p.options.find((x) => x.bandNumber);
+    return `<tr><td>Pilot ${i + 1}</td><td><b>${p.freq} MHz</b></td><td>${opts}</td><td>${canSet && o ? `<button class="small" data-vtxpick="${o.bandNumber},${o.channel}">Put on my quad</button>` : ''}</td></tr>`;
+  }).join('') : '';
+  return `<div class="card"><h3>Channel planner (flying with friends)</h3>
+    <p class="muted small-text">Picks channels that are far apart and don't mix into "ghost" signals (intermodulation, IMD), which happens when two video transmitters combine and land on a third pilot's channel.${r?.standard ? ' Uses the standard A, B, E, F and Raceband channels because this quad has no VTX table loaded.' : ' Uses the channels in this quad\'s VTX table.'}</p>
+    <div class="row"><label>Pilots who need a channel <select id="vp-pilots">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option ${n === vplan.pilots ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label>Already taken (MHz) <input id="vp-taken" placeholder="e.g. 5800, 5880" value="${esc(vplan.taken)}" style="width:160px"></label>
+      <label class="chk"><input type="checkbox" id="vp-ism" ${vplan.ism ? 'checked' : ''}> Stay in 5725-5875 MHz</label></div>
+    ${r ? `<table class="list small-text"><tr class="muted"><td></td><td>Frequency</td><td>Band and channel</td><td></td></tr>${picks}</table>
+    <p class="small-text">${word[r.rating] ?? esc(r.rating)} · closest pair ${r.minGapMhz} MHz apart · IMD ${r.imd} (0 is clean)</p>
+    ${r.mine ? `<p class="small-text">Your quad now (${myFreq} MHz) against the taken channels: ${r.mine.ok ? '✅' : '🔶'} ${esc(r.mine.text)}</p>` : ''}
+    <ul class="small-text muted">${r.notes.map((n) => `<li>${esc(n)}</li>`).join('')}<li>Rules differ by country: check which channels and power levels are allowed where you fly.</li></ul>
+    ${canSet ? '<p class="muted small-text">"Put on my quad" sets band and channel above as edits; Apply and Save as usual, then set your goggles to the same channel.</p>' : ''}` : '<p class="muted small-text">Working it out…</p>'}</div>`;
+}
+
 function vtxCard(): string {
   const t = cfg.data!.extra?.vtxTable;
   const v = (n: string) => Number(cfg.edits[n] ?? cfg.data!.values[n] ?? 0);
@@ -1241,7 +1287,7 @@ function vtxCard(): string {
   const ch = v('vtx_channel');
   const pw = v('vtx_power');
   if (!t || !t.bands.length) {
-    return `<div class="card"><h3>VTX table</h3><p>This FC has no VTX table, so band, channel and power can't be picked by name. Load the VTX table preset for your VTX (Presets tab) or paste it in the CLI.</p></div>`;
+    return `<div class="card"><h3>VTX table</h3><p>This FC has no VTX table, so band, channel and power can't be picked by name. Load the VTX table preset for your VTX (Presets tab) or paste it in the CLI.</p></div>${vtxPlanCard(undefined)}`;
   }
   const freq = band ? t.bands.find((b) => b.number === band)?.freqs[ch - 1] : v('vtx_freq');
   const chg = (n: string) => (cfg.edits[n] !== undefined && cfg.edits[n] !== cfg.data!.values[n] ? ' changed' : '');
@@ -1254,6 +1300,7 @@ function vtxCard(): string {
     <tr><td>Power</td><td><select class="tune${chg('vtx_power')}" data-cfg="vtx_power">${t.powerLabels.map((l, i) => `<option value="${i + 1}" ${i + 1 === pw ? 'selected' : ''}>${esc(l)}${t.powerValues[i] !== undefined ? ` (${t.powerValues[i]})` : ''}</option>`).join('')}</select></td></tr>
     <tr><td>Frequency</td><td><b>${freq ? `${freq} MHz` : '-'}</b></td></tr></table>
     <p class="muted small-text">Match this on your goggles. For park flying, 25 mW is plenty and keeps you from blocking other pilots.</p></div>
+    ${vtxPlanCard(t, freq || undefined)}
     ${vtxSwitchCard(t)}
     <div class="card"><h3>VTX table</h3><table class="kv small-text"><tr><th>Band</th>${Array.from({ length: t.channels }, (_, i) => `<th>${i + 1}</th>`).join('')}</tr>
     ${t.bands.map((b) => `<tr><td>${esc(b.letter)} ${esc(b.name)}</td>${Array.from({ length: t.channels }, (_, i) => `<td>${b.freqs[i] || '-'}</td>`).join('')}</tr>`).join('')}</table>
@@ -1546,6 +1593,17 @@ function wireExtraTabs() {
     render();
   });
   // VTX
+  document.getElementById('vp-pilots')?.addEventListener('change', (e) => { vplan.pilots = Number((e.target as HTMLSelectElement).value); render(); });
+  document.getElementById('vp-taken')?.addEventListener('change', (e) => { vplan.taken = (e.target as HTMLInputElement).value; render(); });
+  document.getElementById('vp-ism')?.addEventListener('change', (e) => { vplan.ism = (e.target as HTMLInputElement).checked; render(); });
+  document.querySelectorAll<HTMLButtonElement>('[data-vtxpick]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const [band, ch] = b.dataset.vtxpick!.split(',');
+      cfg.edits.vtx_band = band;
+      cfg.edits.vtx_channel = ch;
+      render();
+    }),
+  );
   document.getElementById('vtx-info')?.addEventListener('click', async () => {
     cfg.vtxInfo = await window.omni.vtxInfo().catch((e) => String((e as Error)?.message ?? e));
     render();
@@ -1805,11 +1863,62 @@ function propFilterCard(): string {
 }
 
 
+interface RatesViewR { label: string; type: string; values: Record<string, string>; axes: Array<{ axis: string; curve: number[]; centerDps: number; maxDps: number; halfDps: number; words: string }> }
+interface RatesInfoR { current: RatesViewR; compare?: RatesViewR; compareNote?: string; asActual?: RatesViewR }
+const RATE_KEYS = ['rates_type', 'quickrates_rc_expo', ...['roll', 'pitch', 'yaw'].flatMap((a) => [`${a}_rc_rate`, `${a}_srate`, `${a}_expo`, `${a}_rate_limit`])];
+const rg: { compareId: string; sources?: Array<{ id: string; label: string }>; info?: RatesInfoR; key?: string; loading?: boolean } = { compareId: 'defaults' };
+
+/** Rates graph like the Betaflight rates calculator: your curve, a curve to compare, and plain words. */
 function rateSummary(): string {
-  const v = { ...tune.values, ...tune.edits };
-  if ((v.rates_type ?? '').toUpperCase() !== 'ACTUAL') return '';
-  const row = (a: string) => `<tr><td>${a[0].toUpperCase() + a.slice(1)}</td><td>${Number(v[`${a}_rc_rate`]) * 10}°/s</td><td>${Number(v[`${a}_srate`]) * 10}°/s</td><td>${(Number(v[`${a}_expo`]) / 100).toFixed(2)}</td></tr>`;
-  return `<table class="list"><tr class="muted"><td></td><td>Center sensitivity</td><td>Max rate</td><td>Expo</td></tr>${['roll', 'pitch', 'yaw'].map(row).join('')}</table>`;
+  const v: Record<string, string> = { ...tune.values, ...tune.edits };
+  const cur: Record<string, string> = {};
+  for (const k of RATE_KEYS) if (v[k] !== undefined) cur[k] = v[k];
+  const key = JSON.stringify([cur, rg.compareId]);
+  if (rg.key !== key && !rg.loading) {
+    rg.loading = true;
+    const want = key;
+    void Promise.all([rg.sources ? Promise.resolve(rg.sources) : window.omni.ratesSources(), window.omni.ratesInfo(cur, rg.compareId || undefined)])
+      .then(([src, info]) => { rg.sources = src; rg.info = info; rg.key = want; if (activeTab === 'pid') render(); })
+      .catch(() => { rg.key = want; })
+      .finally(() => (rg.loading = false));
+  }
+  const info = rg.info;
+  if (!info) return '<p class="muted small-text">Drawing your rates…</p>';
+  const C_NOW = '#58a6ff', C_CMP = '#f0883e';
+  const chart = (i: number) => {
+    const a = info.current.axes[i];
+    const b = info.compare?.axes[i];
+    const top = Math.max(200, Math.ceil(Math.max(...a.curve, ...(b?.curve ?? [0])) / 200) * 200);
+    const W = 280, H = 190, L = 38, B = 22, T = 18, R = 16;
+    const pw = W - L - R, ph = H - T - B;
+    const X = (k: number, n: number) => L + (k / (n - 1)) * pw;
+    const Y = (d: number) => T + ph - (Math.min(d, top) / top) * ph;
+    const path = (c: number[]) => c.map((d, k) => `${k ? 'L' : 'M'}${X(k, c.length).toFixed(1)},${Y(d).toFixed(1)}`).join('');
+    let grid = '';
+    for (let d = 0; d <= top; d += top > 1000 ? 400 : 200) grid += `<line x1="${L}" x2="${W - R}" y1="${Y(d)}" y2="${Y(d)}" class="rg-grid"/><text x="${L - 4}" y="${Y(d) + 4}" text-anchor="end">${d}</text>`;
+    for (let p = 0; p <= 100; p += 25) grid += `<line x1="${X(p, 101)}" x2="${X(p, 101)}" y1="${T}" y2="${T + ph}" class="rg-grid"/><text x="${X(p, 101)}" y="${H - 6}" text-anchor="middle">${p}%</text>`;
+    return `<svg class="rg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${a.axis} rate curve">
+      <text x="${L}" y="12" class="rg-title">${a.axis[0].toUpperCase() + a.axis.slice(1)}</text>${grid}
+      ${b ? `<path d="${path(b.curve)}" fill="none" stroke="${C_CMP}" stroke-width="2" stroke-dasharray="6 4"/>` : ''}
+      <path d="${path(a.curve)}" fill="none" stroke="${C_NOW}" stroke-width="2.4"/></svg>`;
+  };
+  const row = (i: number) => {
+    const a = info.current.axes[i];
+    const b = info.compare?.axes[i];
+    return `<tr><td>${a.axis[0].toUpperCase() + a.axis.slice(1)}</td><td>${a.centerDps}°/s</td><td>${a.halfDps}°/s</td><td><b>${a.maxDps}°/s</b> <span class="muted">(${esc(a.words)})</span></td>
+      ${b ? `<td class="muted">${b.centerDps} / ${b.halfDps} / ${b.maxDps}°/s</td>` : ''}</tr>`;
+  };
+  const opts = (rg.sources ?? []).map((o) => `<option value="${esc(o.id)}" ${o.id === rg.compareId ? 'selected' : ''}>${esc(o.label)}</option>`).join('');
+  const differs = !!info.compare && Object.entries(info.compare.values).some(([k, val]) => String(v[k] ?? '').toUpperCase() !== val.toUpperCase());
+  return `<div class="rates-graph"><h4>Rates graph</h4>
+    <p class="muted small-text">How fast the quad spins (degrees per second) as you move the stick from the centre (0%) to full stick (100%), worked out the same way Betaflight does. <span style="color:${C_NOW}">Solid = your quad now</span> (including edits you haven't applied)${info.compare ? `, <span style="color:${C_CMP}">dashed = ${esc(info.compare.label)}</span>` : ''}. Rates only matter in acro (and the acro part of Horizon). Angle mode uses angle_limit instead.</p>
+    <div class="row"><label>Compare with <select id="rg-compare"><option value="" ${rg.compareId ? '' : 'selected'}>Nothing</option>${opts}</select></label>
+      ${info.compare && differs ? `<button id="rg-use" class="small">Use these rates</button>` : ''}
+      ${info.asActual ? `<button id="rg-actual" class="small">Convert to ACTUAL rates</button>` : ''}</div>
+    ${info.compareNote ? `<div class="msg">${esc(info.compareNote)}</div>` : ''}
+    <div class="rg-charts">${[0, 1, 2].map(chart).join('')}</div>
+    <table class="list small-text"><tr class="muted"><td></td><td>Center</td><td>Half stick</td><td>Full stick</td>${info.compare ? `<td>${esc(info.compare.label)} (center / half / full)</td>` : ''}</tr>${[0, 1, 2].map(row).join('')}</table>
+    <p class="muted small-text">Your rates type: ${esc(info.current.type)}.${info.asActual ? ` ACTUAL rates are easier to read (center, max and expo in plain numbers). "Convert" puts the closest ACTUAL rates into the tabs as edits: ${info.asActual.axes.map((x) => `${x.axis} ${x.centerDps}/${x.maxDps}`).join(', ')} deg/s.` : ''} Learning acro? A max rate of 500-670°/s with some expo (0.3-0.5) is a common, forgiving start; raise it as you get comfortable.</p></div>`;
 }
 
 interface WizardIn { propIn: number; cells: number; kv?: number; weightG?: number; aggressiveProps: boolean; style: 'cinematic' | 'freestyle' | 'racing'; feel: 'smooth' | 'stock' | 'sharp'; includeRates: boolean }
@@ -1894,8 +2003,8 @@ async function pidTab(): Promise<string> {
   const sections = L.sections
     .filter((sec) => sec.tab === tune.sub)
     .map((sec) => `<div class="card"><h3>${esc(sec.title)}</h3>${sec.note ? `<p class="muted small-text">${esc(sec.note)}</p>` : ''}
-      <table class="kv tunekv">${sec.fields.map((f) => `<tr><td>${esc(f.label)}${f.help ? `<div class="muted small-text">${esc(f.help)}</div>` : ''}</td><td>${tuneInput(f.name)}</td><td class="muted small-text">${esc(f.name)}</td></tr>`).join('')}</table>
-      ${sec.id === 'rates' ? rateSummary() : ''}</div>`)
+      ${sec.id === 'rates' ? rateSummary() : ''}
+      <table class="kv tunekv">${sec.fields.map((f) => `<tr><td>${esc(f.label)}${f.help ? `<div class="muted small-text">${esc(f.help)}</div>` : ''}</td><td>${tuneInput(f.name)}</td><td class="muted small-text">${esc(f.name)}</td></tr>`).join('')}</table></div>`)
     .join('');
   const nEdits = Object.entries(tune.edits).filter(([k, v]) => tune.values![k] !== v).length;
   const msg = tune.msg ? `<div class="${tune.msg.kind === 'ok' ? 'ok' : 'problem stop'}">${esc(tune.msg.text)}</div>` : '';
@@ -1950,6 +2059,17 @@ function wireTune() {
     propF.data = undefined;
     render();
   });
+  document.getElementById('rg-compare')?.addEventListener('change', (e) => {
+    rg.compareId = (e.target as HTMLSelectElement).value;
+    render();
+  });
+  const useRates = (vals: Record<string, string> | undefined, text: string) => {
+    for (const [k, val] of Object.entries(vals ?? {})) if (String(tune.values?.[k] ?? '').toUpperCase() !== val.toUpperCase()) tune.edits[k] = val; else delete tune.edits[k];
+    tune.msg = { kind: 'ok', text };
+    render();
+  };
+  document.getElementById('rg-use')?.addEventListener('click', () => useRates(rg.info?.compare?.values, 'Rates added as edits (highlighted). Press Apply to try them, then Save if you like them.'));
+  document.getElementById('rg-actual')?.addEventListener('click', () => useRates(rg.info?.asActual?.values, 'ACTUAL rates with the same feel added as edits (highlighted). Press Apply, then Save.'));
   document.getElementById('prop-use')?.addEventListener('click', () => {
     for (const [k, v] of Object.entries(propF.data?.suggestion.values ?? {})) tune.edits[k] = v;
     tune.msg = { kind: 'ok', text: 'Prop setting added as edits (highlighted). Press Apply, fly a pack, then Save if you like it.' };
@@ -3424,16 +3544,86 @@ let openLog: { name: string; reports?: LogReport[]; part: number; error?: string
 const C_IDEAL = '#3b8eea';
 const C_REC = '#f47230';
 
+interface FlightSumR { name: string; flyingS: number; jitterPct?: number; spectrum?: { freqs: number[]; amp: number[] }; axes: Array<{ axis: string; overshootPct?: number; delayMs?: number; missDps: number; noiseFiltered?: number; noiseUnfiltered?: number; step?: { t: number[]; y: number[] } }> }
+interface FlightCompareR { flights: FlightSumR[]; changed: Array<{ key: string; label: string; values: Array<string | undefined> }>; summary: string[]; skipped: string[] }
+const cmpLogs: { picked: string[]; result?: FlightCompareR; loading?: boolean; error?: string } = { picked: [] };
+const CMP_COLORS = ['#58a6ff', '#f0883e', '#3fb950', '#c084fc', '#e5484d', '#e3b341'];
+const MAX_COMPARE = 6;
+
 async function logsTab(): Promise<string> {
   const logs = await window.omni.logs();
+  cmpLogs.picked = cmpLogs.picked.filter((n) => logs.some((l) => l.name === n));
   const rows = logs.length
-    ? logs.map((l) => `<tr${openLog?.name === l.name ? ' class="changed"' : ''}><td>${esc(l.name)}</td><td class="muted">${kb(l.size)}</td><td class="muted">${when(l.at)}</td><td><button class="small" data-analyze="${esc(l.name)}">${openLog?.name === l.name ? 'Showing' : 'Analyze'}</button></td></tr>`).join('')
+    ? logs.map((l) => `<tr${openLog?.name === l.name ? ' class="changed"' : ''}><td><label class="chk" title="Pick 2 to ${MAX_COMPARE} logs to compare"><input type="checkbox" data-cmplog="${esc(l.name)}" ${cmpLogs.picked.includes(l.name) ? 'checked' : ''} ${!cmpLogs.picked.includes(l.name) && cmpLogs.picked.length >= MAX_COMPARE ? 'disabled' : ''}></label></td><td>${esc(l.name)}</td><td class="muted">${kb(l.size)}</td><td class="muted">${when(l.at)}</td><td><button class="small" data-analyze="${esc(l.name)}">${openLog?.name === l.name ? 'Showing' : 'Analyze'}</button></td></tr>`).join('')
     : '<tr><td class="muted">No logs yet. Import your .BFL / .BBL files from the SD card.</td></tr>';
+  const n = cmpLogs.picked.length;
   return `<h2>Logs</h2>
     <p class="muted">Like Blackbox Explorer, plus a plain-words check. Blue is <b>Ideal</b> (what your sticks asked for), orange is <b>Recorded</b> (what the quad did).</p>
     ${importReport()}
+    ${compareHtml()}
     ${logReportHtml()}
-    <div class="card"><h3>Your logs</h3><table class="list">${rows}</table><p><button id="import-btn">Import logs or backups…</button></p></div>`;
+    <div class="card"><h3>Your logs</h3><p class="muted small-text">Tick 2 to ${MAX_COMPARE} logs to <b>compare flights</b> (before and after a tune change, for example).</p><table class="list"><tr class="muted"><td>Compare</td><td>Log</td><td></td><td></td><td></td></tr>${rows}</table>
+    <p><button id="import-btn">Import logs or backups…</button> <button id="cmp-logs" class="primary" ${n >= 2 && !cmpLogs.loading ? '' : 'disabled'}>${cmpLogs.loading ? 'Comparing…' : `Compare ${n >= 2 ? n + ' ' : ''}flights`}</button>
+    ${n ? '<button id="cmp-clear" class="small">Clear ticks</button>' : ''}</p></div>`;
+}
+
+/** Compare flights card (like PIDtoolbox): step response, tracking and noise side by side, plus what changed in the tune. */
+function compareHtml(): string {
+  if (cmpLogs.error) return `<div class="problem stop">${esc(cmpLogs.error)}</div>`;
+  const r = cmpLogs.result;
+  if (!r) return '';
+  if (r.flights.length < 2) return `<div class="card"><h3>Compare flights</h3><p class="muted">Need at least 2 logs that could be read.</p>${r.skipped.map((x) => `<div class="msg err">${esc(x)}</div>`).join('')}</div>`;
+  const dot = (i: number) => `<span class="cmp-dot" style="background:${CMP_COLORS[i % CMP_COLORS.length]}"></span>`;
+  const head = `<tr class="muted"><td></td>${r.flights.map((f, i) => `<td>${dot(i)}${esc(f.name)}</td>`).join('')}</tr>`;
+  const metric = (label: string, fn: (f: FlightSumR) => string) => `<tr><td>${label}</td>${r.flights.map((f) => `<td>${fn(f)}</td>`).join('')}</tr>`;
+  const ax = (f: FlightSumR, a: string) => f.axes.find((x) => x.axis === a);
+  const rowsM = ['Roll', 'Pitch', 'Yaw'].flatMap((a) => [
+    metric(`${a} overshoot`, (f) => (ax(f, a)?.overshootPct !== undefined ? `${ax(f, a)!.overshootPct}%` : '-')),
+    metric(`${a} delay`, (f) => (ax(f, a)?.delayMs !== undefined ? `${ax(f, a)!.delayMs} ms` : '-')),
+    metric(`${a} avg miss`, (f) => `${ax(f, a)?.missDps ?? '-'} deg/s`),
+    metric(`${a} vibration (after filters)`, (f) => `${ax(f, a)?.noiseFiltered ?? '-'}`),
+  ]).join('') + metric('Motor jitter', (f) => (f.jitterPct !== undefined ? `${f.jitterPct}%` : '-')) + metric('Flying time', (f) => `${f.flyingS} s`);
+  const changed = r.changed.length
+    ? `<table class="list small-text">${head}${r.changed.map((c) => `<tr><td>${esc(c.label)} <span class="muted">${esc(c.key)}</span></td>${c.values.map((v, i) => `<td${i && v !== c.values[i - 1] ? ' class="changed"' : ''}>${esc(v ?? '-')}</td>`).join('')}</tr>`).join('')}</table>`
+    : '<p class="muted small-text">The tune settings saved in the logs are the same in every flight.</p>';
+  return `<div class="card"><h3>Compare flights</h3>
+    <p class="muted small-text">Oldest first. Each log uses its longest flight. ${r.flights.map((f, i) => `${dot(i)}${esc(f.name)}`).join(' &nbsp; ')}</p>
+    <ul class="checks">${r.summary.map((x) => `<li class="small-text">${esc(x)}</li>`).join('')}</ul>
+    ${r.skipped.map((x) => `<div class="msg err">${esc(x)}</div>`).join('')}
+    <h4>What changed in the tune</h4>${changed}
+    <h4>Step response</h4><p class="muted small-text">The dashed line is Ideal (a clean step to 1.0). A peak above 1.0 is overshoot (bounce-back); a curve further right is more delay.</p>
+    <canvas class="chart" id="ch-cmp-step" height="300"></canvas>
+    <h4>Noise (roll and pitch, after filters)</h4><canvas class="chart" id="ch-cmp-spec" height="260"></canvas>
+    <h4>Numbers</h4><table class="list small-text">${head}${rowsM}</table>
+    <p><button id="cmp-close" class="small">Close comparison</button></p></div>`;
+}
+
+function drawCompareCharts() {
+  const r = cmpLogs.result;
+  if (!r || r.flights.length < 2) return;
+  const legend = r.flights.map((f, i) => [f.name.replace(/\.(bfl|bbl|txt)$/i, ''), CMP_COLORS[i % CMP_COLORS.length]] as [string, string]);
+  const st = setupCanvas('ch-cmp-step');
+  if (st) {
+    const w = st.w / 3;
+    ['Roll', 'Pitch', 'Yaw'].forEach((a, k) => {
+      const lines: Line[] = [];
+      let tmax = 500;
+      r.flights.forEach((f, i) => {
+        const s = f.axes.find((x) => x.axis === a)?.step;
+        if (!s) return;
+        tmax = s.t[s.t.length - 1] ?? tmax;
+        lines.push({ x: s.t, y: s.y, color: CMP_COLORS[i % CMP_COLORS.length], width: 2 });
+      });
+      lines.unshift({ x: [0, 0.001, tmax], y: [0, 1, 1], color: '#8b949e', width: 1.5, dash: [6, 4] });
+      plot(st.ctx, { x: k * w, y: 0, w, h: st.h }, lines, { title: a, xLabel: 'ms', yMin: 0, yMax: 1.6, });
+    });
+  }
+  const sp = setupCanvas('ch-cmp-spec');
+  if (sp) {
+    const lines: Line[] = [];
+    r.flights.forEach((f, i) => { if (f.spectrum) lines.push({ x: f.spectrum.freqs, y: f.spectrum.amp, color: CMP_COLORS[i % CMP_COLORS.length], width: 1.6 }); });
+    if (lines.length) plot(sp.ctx, { x: 0, y: 0, w: sp.w, h: sp.h }, lines, { title: 'Gyro noise', xLabel: 'Hz', yLabel: 'deg/s', legend });
+  }
 }
 
 function logReportHtml(): string {
@@ -3852,7 +4042,32 @@ function wireLibrary() {
       render();
     }),
   );
+  document.querySelectorAll<HTMLInputElement>('[data-cmplog]').forEach((b) =>
+    b.addEventListener('change', () => {
+      const n = b.dataset.cmplog!;
+      cmpLogs.picked = b.checked ? [...new Set([...cmpLogs.picked, n])].slice(0, MAX_COMPARE) : cmpLogs.picked.filter((x) => x !== n);
+      render();
+    }),
+  );
+  document.getElementById('cmp-clear')?.addEventListener('click', () => { cmpLogs.picked = []; render(); });
+  document.getElementById('cmp-close')?.addEventListener('click', () => { cmpLogs.result = undefined; cmpLogs.error = undefined; render(); });
+  document.getElementById('cmp-logs')?.addEventListener('click', async () => {
+    cmpLogs.loading = true;
+    cmpLogs.error = undefined;
+    render();
+    try {
+      const all = await window.omni.logs();
+      const at = (n: string) => all.find((l) => l.name === n)?.at ?? '';
+      const names = [...cmpLogs.picked].sort((a, b) => at(a).localeCompare(at(b)) || a.localeCompare(b));
+      cmpLogs.result = await window.omni.compareLogs(names);
+    } catch (err) {
+      cmpLogs.error = String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    }
+    cmpLogs.loading = false;
+    if (activeTab === 'logs') render();
+  });
   if (activeTab === 'logs') {
+    drawCompareCharts();
     drawLogCharts();
     const rr = openLog?.reports?.[openLog.part];
     if (rr) drawSpectrum(rr);
@@ -5594,5 +5809,124 @@ function wireWiring() {
     wr.edit = undefined;
     await saveWiring();
     render();
+  });
+}
+
+// ---------------- ExpressLRS: binding phrase, receiver over WiFi, firmware update ----------------
+interface ElrsDeviceR { target: string; version: string; productName?: string; luaName?: string; regDomain?: string; moduleType?: string; radioType?: string; uid?: number[]; wifiOnInterval?: number; uartBaud?: number }
+interface ElrsFileR { name: string; size: number; gz: boolean; target?: string }
+interface ElrsProbeR { device: ElrsDeviceR; latest: { version?: string; url?: string; error?: string }; behind?: boolean; fileCheck?: { ok: boolean; problems: string[]; notes: string[] } }
+const elrsUi: { phrase: string; show: boolean; uid?: number[]; host: string; probe?: ElrsProbeR; probing?: boolean; err?: string; file?: ElrsFileR; flashing?: boolean; result?: { status: string; message: string } } = { phrase: '', show: false, host: '10.0.0.1' };
+
+function elrsTab(): string {
+  const p = elrsUi.probe;
+  const d = p?.device;
+  const uidTxt = (u?: number[]) => (u ? u.join(', ') : '-');
+  const match = elrsUi.uid && d?.uid ? (elrsUi.uid.every((x, i) => x === d.uid![i]) ? '<span class="ok-inline">✅ Matches the receiver</span>' : '<span class="deny">❌ Does not match the receiver: it will not bind with this phrase</span>') : '';
+  const domainHint = d?.regDomain ? (/2G4/i.test(d.regDomain) ? '2.4 GHz (same everywhere)' : /FCC|915/i.test(d.regDomain) ? '900 MHz, FCC (USA and others)' : /EU|868/i.test(d.regDomain) ? '900 MHz, EU' : '') : '';
+  const fc = p?.fileCheck;
+  const f = elrsUi.file;
+  return `<h2>ExpressLRS</h2>
+    <p class="muted">Check your binding phrase, see what your receiver is running, and update it over WiFi. Works with ExpressLRS 3.x receivers and TX modules that have WiFi.</p>
+    <div class="card"><h3>1. Binding phrase check</h3>
+      <p class="muted small-text">Your radio's ExpressLRS module and the receiver must use the same binding phrase (and the same major version, like 3.x with 3.x). Type the phrase you used; the app works out the same 6-number UID that ExpressLRS makes from it. Nothing is sent anywhere.</p>
+      <div class="row"><input id="elrs-phrase" type="${elrsUi.show ? 'text' : 'password'}" placeholder="binding phrase" value="${esc(elrsUi.phrase)}" style="width:240px" autocomplete="off">
+        <label class="chk"><input type="checkbox" id="elrs-show" ${elrsUi.show ? 'checked' : ''}> Show</label>
+        <span class="small-text">UID: <b>${uidTxt(elrsUi.uid)}</b></span> ${match}</div>
+      ${d && !d.uid ? '<p class="muted small-text">The receiver did not report its UID (older firmware), so the app cannot compare.</p>' : ''}
+      ${d?.uid && d.uid.every((x, i) => i < 2 || x === 0) ? '<p class="muted small-text">The receiver has no binding phrase set (it was bound with the bind button, or not bound yet).</p>' : ''}</div>
+    <div class="card"><h3>2. Your receiver over WiFi</h3>
+      <ol class="small-text">
+        <li>Props off. Power the quad with the radio <b>off</b> (or out of range). After about a minute the receiver starts its own WiFi (the LED blinks fast). With the radio on, you can also pick <b>Enable WiFi</b> for the receiver in the ExpressLRS script on the radio.</li>
+        <li>On this PC, join the WiFi network <b>ExpressLRS RX</b> (password <code>expresslrs</code>). Your internet stops while you're on it.</li>
+        <li>Press <b>Check receiver</b>.</li></ol>
+      <div class="row"><label>Address <input id="elrs-host" value="${esc(elrsUi.host)}" style="width:150px"></label>
+        <button id="elrs-probe" class="primary" ${elrsUi.probing ? 'disabled' : ''}>${elrsUi.probing ? 'Checking…' : 'Check receiver'}</button>
+        <button id="elrs-web" class="small">Open its web page</button></div>
+      ${elrsUi.err ? `<div class="problem stop">${esc(elrsUi.err)}</div>` : ''}
+      ${d ? `<table class="kv small-text">
+        <tr><td>Device</td><td><b>${esc(d.productName ?? d.luaName ?? d.target)}</b> ${d.moduleType ? `(${esc(d.moduleType)})` : ''}</td></tr>
+        <tr><td>Hardware target</td><td>${esc(d.target)}${d.radioType ? ` · ${esc(d.radioType)}` : ''}</td></tr>
+        <tr><td>Firmware</td><td>${esc(d.version)} ${p!.latest.version ? (p!.behind ? `<span class="deny">newer version available: ${esc(p!.latest.version)}</span>` : `<span class="ok-inline">up to date (newest ${esc(p!.latest.version)})</span>`) : `<span class="muted">${esc(p!.latest.error ?? '')}</span>`}</td></tr>
+        <tr><td>Regulatory domain</td><td>${esc(d.regDomain ?? '-')} ${domainHint ? `<span class="muted">${esc(domainHint)}</span>` : ''}</td></tr>
+        <tr><td>Binding UID</td><td>${uidTxt(d.uid)}</td></tr>
+        ${d.wifiOnInterval !== undefined ? `<tr><td>Starts WiFi after</td><td>${d.wifiOnInterval} s without a radio link</td></tr>` : ''}
+        ${d.uartBaud ? `<tr><td>Serial speed to the FC</td><td>${d.uartBaud} baud</td></tr>` : ''}</table>
+        <p class="muted small-text">Update the radio's module and the receiver to the same major version. The receiver and module domain must match too (900 MHz only; 2.4 GHz is the same everywhere).</p>` : ''}</div>
+    <div class="card"><h3>3. Update the receiver firmware</h3>
+      <p class="muted small-text">Make the firmware file with the free <b>ExpressLRS Configurator</b>: pick your receiver, the version, your binding phrase and domain, then use <b>Build</b> with the "WiFi update" or "Local download" method. It saves a <code>.bin.gz</code> (ESP8285 receivers) or <code>.bin</code> (ESP32). The app checks the file is built for the receiver you checked above before sending it, and never forces a mismatched file.</p>
+      <div class="row"><button id="elrs-file">${f ? 'Pick another file…' : 'Pick firmware file…'}</button>
+        ${f ? `<span class="small-text"><b>${esc(f.name)}</b> · ${kb(f.size)} · ${f.target ? `built for ${esc(f.target)}` : '<span class="deny">no ExpressLRS target inside</span>'}</span> <button id="elrs-file-clear" class="small">Remove</button>` : ''}</div>
+      ${f && !d ? '<p class="muted small-text">Now check the receiver (step 2) so the app can compare.</p>' : ''}
+      ${fc ? `${fc.problems.map((x) => `<div class="problem stop">${esc(x)}</div>`).join('')}${fc.ok ? '<div class="ok">The file matches this receiver.</div>' : ''}<ul class="small-text muted">${fc.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      <div class="row"><button id="elrs-flash" class="primary" ${fc?.ok && !elrsUi.flashing ? '' : 'disabled'}>${elrsUi.flashing ? 'Updating… keep it powered' : 'Update receiver'}</button></div>
+      ${elrsUi.result ? `<div class="${elrsUi.result.status === 'ok' ? 'ok' : 'problem stop'}">${esc(elrsUi.result.message)}</div>` : ''}
+      <p class="muted small-text">Updating through the flight controller over USB (no WiFi) is planned for later.</p></div>`;
+}
+
+function wireElrs() {
+  if (activeTab !== 'elrs') return;
+  const ph = document.getElementById('elrs-phrase') as HTMLInputElement | null;
+  ph?.addEventListener('input', async () => {
+    elrsUi.phrase = ph.value;
+    elrsUi.uid = ph.value ? await window.omni.elrsUid(ph.value) : undefined;
+    const pos = ph.selectionStart;
+    render();
+    const again = document.getElementById('elrs-phrase') as HTMLInputElement | null;
+    again?.focus();
+    if (again && pos !== null) again.setSelectionRange(pos, pos);
+  });
+  document.getElementById('elrs-show')?.addEventListener('change', (e) => { elrsUi.show = (e.target as HTMLInputElement).checked; render(); });
+  document.getElementById('elrs-host')?.addEventListener('change', (e) => { elrsUi.host = (e.target as HTMLInputElement).value.trim() || '10.0.0.1'; });
+  document.getElementById('elrs-web')?.addEventListener('click', () => window.omni.radioOpenElrs());
+  document.getElementById('elrs-probe')?.addEventListener('click', async () => {
+    elrsUi.probing = true;
+    elrsUi.err = undefined;
+    render();
+    try {
+      elrsUi.probe = await window.omni.elrsProbe(elrsUi.host);
+    } catch (err) {
+      elrsUi.probe = undefined;
+      elrsUi.err = String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    }
+    elrsUi.probing = false;
+    if (activeTab === 'elrs') render();
+  });
+  const recheck = async () => {
+    if (!elrsUi.probe) return;
+    try { elrsUi.probe = await window.omni.elrsProbe(elrsUi.host); } catch { /* keep the old answer */ }
+  };
+  document.getElementById('elrs-file')?.addEventListener('click', async () => {
+    try {
+      elrsUi.file = await window.omni.elrsPickFile();
+      elrsUi.result = undefined;
+      await recheck();
+    } catch (err) {
+      elrsUi.err = String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    }
+    render();
+  });
+  document.getElementById('elrs-file-clear')?.addEventListener('click', async () => {
+    await window.omni.elrsClearFile();
+    elrsUi.file = undefined;
+    if (elrsUi.probe) elrsUi.probe.fileCheck = undefined;
+    render();
+  });
+  document.getElementById('elrs-flash')?.addEventListener('click', async () => {
+    const d = elrsUi.probe?.device;
+    if (!d || !elrsUi.file) return;
+    if (!confirm(`Update ${d.productName ?? d.target} from ${d.version} with ${elrsUi.file.name}?\n\nProps off. Keep the quad powered until the receiver LED blinks normally again (about a minute). Don't close the app or leave the WiFi while it's sending.`)) return;
+    elrsUi.flashing = true;
+    elrsUi.result = undefined;
+    render();
+    try {
+      const r = await window.omni.elrsFlash(elrsUi.host);
+      elrsUi.result = { status: r.status, message: r.status === 'ok' ? `Done: ${r.message} Then bind check: power the radio and look for a solid receiver LED.` : r.message };
+      if (r.status === 'ok') { elrsUi.file = undefined; elrsUi.probe = undefined; }
+    } catch (err) {
+      elrsUi.result = { status: 'error', message: String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') };
+    }
+    elrsUi.flashing = false;
+    if (activeTab === 'elrs') render();
   });
 }

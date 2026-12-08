@@ -1,6 +1,11 @@
 import { parseBlackboxFile } from '../core/blackbox';
 import { suggestTune, wizardDefaults, WizardInput, feelNudge, FeelGoal, FEEL_GOALS } from '../core/wizard';
 import { analyzeLog, viewerData, LogReport } from '../core/analysis';
+import { compareFlights } from '../core/logcompare';
+import { STANDARD_58_BANDS, channelsFrom, checkChannel, planChannels } from '../core/vtxplan';
+import { bindingUid, checkFirmwareUpload, compareVersions } from '../core/elrs';
+import { ElrsWifi } from './elrs-wifi';
+import { BF45_DEFAULT_RATES, RATE_AXES, RateSet, convertToActual, maxRateWords, rateCurve, rateSummary, ratesFromDiff, ratesFromValues, ratesToValues } from '../core/rates';
 import { builtinSongPresets, ESC_CONFIGURATOR_MELODIES_URL, EscInfo, mismatchedSettings, parseMelodyList, SongPreset, planEscRestore, planEscWrite, rtttlToMelody } from '../core/esc';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
@@ -709,6 +714,33 @@ ipcMain.handle('radio:openBackups', async () => {
   await mkdir(dir, { recursive: true });
   await shell.openPath(dir);
 });
+// ---- ExpressLRS tab: binding phrase check, receiver over WiFi, firmware update ----
+const elrs = new ElrsWifi(`OmniQuad-Hub/${app.getVersion()}`);
+ipcMain.handle('elrs:uid', (_e, phrase: string) => bindingUid(String(phrase ?? '')));
+ipcMain.handle('elrs:probe', async (_e, host: string) => {
+  const device = await elrs.probe(String(host ?? ''));
+  const latest = await elrs.latestRelease();
+  const file = elrs.fileInfo();
+  return {
+    device,
+    latest,
+    behind: latest.version && device.version ? compareVersions(device.version, latest.version) < 0 : undefined,
+    fileCheck: file ? checkFirmwareUpload(file, device) : undefined,
+  };
+});
+ipcMain.handle('elrs:pickFile', async () => {
+  if (!win) return undefined;
+  const pick = await dialog.showOpenDialog(win, { title: 'Pick ExpressLRS firmware (.bin or .bin.gz)', filters: [{ name: 'ExpressLRS firmware', extensions: ['bin', 'gz'] }], properties: ['openFile'] });
+  if (pick.canceled || !pick.filePaths[0]) return elrs.fileInfo();
+  return elrs.loadFile(pick.filePaths[0]);
+});
+ipcMain.handle('elrs:clearFile', () => elrs.clearFile());
+ipcMain.handle('elrs:flash', async (_e, host: string) => {
+  const r = await elrs.flash(String(host ?? ''));
+  await journal(r.status === 'ok' ? 'change' : 'problem', `ExpressLRS firmware ${elrs.fileInfo()?.name ?? ''} to ${r.device.productName ?? r.device.target} (was ${r.device.version}): ${r.status}`);
+  if (r.status === 'ok') elrs.clearFile();
+  return r;
+});
 ipcMain.handle('radio:openElrs', () => shell.openExternal('http://10.0.0.1/'));
 
 ipcMain.handle('lib:compare', (_e, older: string, newer: string) => store.compareBackups(older, newer));
@@ -719,13 +751,65 @@ ipcMain.handle('tune:propFilter', async (_e, blades?: number) => {
   const b = Number(blades ?? fromParts ?? 2);
   return { prop: prop ? `${prop.brand} ${prop.model}` : undefined, fromParts, suggestion: propFilterSuggestion(b) };
 });
+// ---- Rates graph: curves for the current rates and something to compare them with ----
+function ratesView(set: RateSet, label: string) {
+  return {
+    label,
+    type: set.type,
+    values: ratesToValues(set),
+    axes: RATE_AXES.map((axis) => {
+      const sum = rateSummary(set, axis);
+      return { axis, curve: rateCurve(set, axis, 51).map((p) => Math.round(p.dps)), ...sum, words: maxRateWords(sum.maxDps) };
+    }),
+  };
+}
+ipcMain.handle('rates:sources', async () => {
+  const out: Array<{ id: string; label: string }> = [{ id: 'defaults', label: 'Betaflight 4.5 defaults' }];
+  for (const q of await store.savedQuads().catch(() => [])) if (q.hasSnapshot) out.push({ id: `quad:${q.slug}`, label: `Saved quad: ${q.name}` });
+  for (const b of (await store.listBackups().catch(() => [])).slice(0, 40)) out.push({ id: `backup:${b.name}`, label: `Backup: ${b.name}` });
+  return out;
+});
+ipcMain.handle('rates:info', async (_e, current: Record<string, string>, compareId?: string) => {
+  const cur = ratesFromValues(current ?? {});
+  let cmp: RateSet | undefined;
+  let cmpLabel = '';
+  let cmpNote: string | undefined;
+  const id = String(compareId ?? '');
+  if (id === 'defaults') {
+    cmp = BF45_DEFAULT_RATES;
+    cmpLabel = 'Betaflight 4.5 defaults';
+  } else if (id.startsWith('backup:')) {
+    const name = id.slice(7);
+    const r = ratesFromDiff(await store.readBackup(name));
+    if (r) { cmp = r.set; cmpLabel = name; if (r.rateprofile) cmpNote = `Rate profile ${r.rateprofile} from this backup.`; }
+    else cmpNote = 'That backup has no rates in it.';
+  } else if (id.startsWith('quad:')) {
+    const q = await store.savedQuad(id.slice(5));
+    const r = q?.snapshot?.diff ? ratesFromDiff(q.snapshot.diff) : undefined;
+    if (r && q) { cmp = r.set; cmpLabel = q.name; }
+    else cmpNote = 'That saved quad has no settings snapshot yet.';
+  }
+  return {
+    current: ratesView(cur, 'Your quad now'),
+    compare: cmp ? ratesView(cmp, cmpLabel) : undefined,
+    compareNote: cmpNote,
+    asActual: cur.type === 'ACTUAL' ? undefined : ratesView(convertToActual(cur), 'Same feel as ACTUAL rates'),
+  };
+});
+ipcMain.handle('vtx:plan', (_e, bands: Array<{ letter: string; number?: number; freqs: number[] }> | undefined, opt: { pilots: number; taken?: number[]; preferIsm?: boolean; mine?: number }) => {
+  const usable = Array.isArray(bands) && bands.some((b) => b.freqs?.some((f) => f > 0));
+  const channels = channelsFrom(usable ? bands! : STANDARD_58_BANDS);
+  const plan = planChannels(channels, opt ?? { pilots: 2 });
+  return { ...plan, standard: !usable, mine: opt?.mine ? checkChannel(opt.mine, opt.taken ?? []) : undefined };
+});
 ipcMain.handle('wizard:defaults', async () => wizardDefaults((await store.parts()).parts));
 ipcMain.handle('feel:goals', () => FEEL_GOALS);
 ipcMain.handle('feel:nudge', (_e, goal: FeelGoal, current: Record<string, string>) => feelNudge(goal, current));
 ipcMain.handle('wizard:suggest', (_e, input: WizardInput) => suggestTune(input));
 const reportCache = new Map<string, LogReport[]>();
-ipcMain.handle('logs:analyze', async (_e, name: string) => {
-  if (reportCache.has(name)) return reportCache.get(name);
+async function logReports(name: string): Promise<LogReport[]> {
+  const hit = reportCache.get(name);
+  if (hit) return hit;
   const buf = await store.readLog(name);
   const logs = parseBlackboxFile(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
   if (!logs.length) throw new Error("This file doesn't contain a Betaflight blackbox log.");
@@ -734,6 +818,21 @@ ipcMain.handle('logs:analyze', async (_e, name: string) => {
   reportCache.set(name, reports);
   await journal('log', `Analyzed ${name}: ${reports.map((r) => `${r.flyingS}s flying`).join(', ')}`, name);
   return reports;
+}
+ipcMain.handle('logs:analyze', (_e, name: string) => logReports(String(name)));
+ipcMain.handle('logs:compare', async (_e, names: string[]) => {
+  const picked: LogReport[] = [];
+  const skipped: string[] = [];
+  for (const name of (Array.isArray(names) ? names : []).slice(0, 6)) {
+    try {
+      const reps = await logReports(String(name));
+      // the longest flight in each file
+      picked.push(reps.reduce((a, x) => (x.flyingS > a.flyingS ? x : a)));
+    } catch (e) {
+      skipped.push(`${name}: ${String((e as Error)?.message ?? e)}`);
+    }
+  }
+  return { ...compareFlights(picked), skipped };
 });
 ipcMain.handle('logs:viewer', async (_e, name: string, part: number) => {
   const buf = await store.readLog(String(name));
