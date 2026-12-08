@@ -37,11 +37,14 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 - **Firmware Flasher:** cloud build or local `.hex`, a board check, a backup before flashing, and your settings restored afterwards.
 - **Presets** from the official Betaflight presets repository, plus your own.
 - **Starting tune wizard** and a **"Change the feel"** card: small, explained steps from your current tune.
+- **Rates graph:** your rate curves, worked out like Betaflight for every rates type, compared with the defaults, a saved quad or any backup, plus a converter to ACTUAL rates.
+- **VTX channel planner:** spread-out channels without intermodulation for flying with friends, set on the quad in one click.
 
 ### Blackbox logs
 - **Plain-words report** for each flight: Ideal (setpoint) vs Recorded (gyro), step response, overshoot and delay.
 - **Noise spectrum** and **noise vs throttle** charts, like Blackbox Explorer, to help with filter tuning.
 - **Log viewer** you can scrub through, with **goggle DVR video synced** to the log.
+- **Compare flights:** up to 6 logs side by side (step response, noise, tracking) with what changed in the tune between them.
 
 ### ESCs (BLHeli_S / Bluejay)
 - Read and write ESC settings, **startup songs** (editor, preview, and the same ready-made song list as ESC Configurator), and **restore from a backup**.
@@ -50,6 +53,7 @@ It works like Betaflight Configurator, Blackbox Explorer and ESC Configurator, u
 ### Radio (EdgeTX + ExpressLRS)
 - Connects to EdgeTX radios over **USB Storage**: RadioMaster TX12, Zorro, Boxer, Pocket, MT12, GX12, TX16S, Jumper T-Pro, T-Lite, T20 and more.
 - Edit **channel mapping**, rates/expo, timers and model name, with a review screen, a backup and a read-back check.
+- **ExpressLRS tab:** binding phrase check, read the receiver's hardware, version, domain and UID over WiFi, and update its firmware over WiFi with a target check first.
 - **Cross-check against Betaflight:** see what each switch position turns on (ARM, VTX power, flight modes) and get a warning before a remap breaks something.
 - Live stick and switch view (USB Joystick), plus step-by-step ELRS packet rate and power setup.
 
@@ -125,6 +129,7 @@ OmniQuad Hub is new, and most of it is tested against a simulated flight control
 | Blackbox log import and analysis | Motor order/direction wizard, motor test above 35% |
 | | Radio tab on a real radio, resource remap, Bluetooth reconnect after the FC restarts |
 | | Saved quads and the Wiring tab (new in 0.21-0.22) |
+| | ExpressLRS tab receiver check and WiFi update (new in 0.26) |
 
 If you try one of the untested parts, please use **Report a problem** on the Journal tab, or open an issue, and say what happened. Report what works too.
 

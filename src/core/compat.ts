@@ -141,6 +141,18 @@ export const COMPAT: CompatGroup[] = [
     ],
   },
   {
+    id: 'elrs',
+    title: 'ExpressLRS',
+    short: 'ExpressLRS 3.x receivers and TX modules with WiFi (ESP8285 and ESP32 based), through their WiFi web page.',
+    rows: [
+      { item: 'Binding phrase check (UID)', status: 'built', note: 'Works for any ExpressLRS version; no hardware needed.' },
+      { item: 'Read receiver hardware, version, domain and UID over WiFi', status: 'built', note: 'ExpressLRS 3.x web page (/target, /options.json).' },
+      { item: 'Firmware update over WiFi', status: 'built', note: 'You bring the .bin / .bin.gz from ExpressLRS Configurator; the app checks it is for your receiver and never forces.' },
+      { item: 'Firmware update through the flight controller (USB passthrough)', status: 'no', note: 'Planned later.' },
+      { item: 'STM32 receivers without WiFi (older R9, some 900 MHz)', status: 'no' },
+    ],
+  },
+  {
     id: 'logs',
     title: 'Blackbox logs',
     short: 'Betaflight blackbox logs (.BFL / .BBL) from SD card or flash.',
@@ -174,5 +186,5 @@ export const COMPAT: CompatGroup[] = [
 export const TAB_COMPAT: Record<string, string> = {
   setup: 'fc', ports: 'fc', configuration: 'fc', power: 'fc', failsafe: 'fc', pid: 'fc', modes: 'fc', adjustments: 'fc', sensors: 'fc', blackbox: 'fc', cli: 'fc', backups: 'fc',
   receiver: 'receiver', motors: 'motors', osd: 'osd', vtx: 'vtx', gps: 'gps', ledstrip: 'ledstrip',
-  firmware: 'flasher', esc: 'esc', radio: 'radio', logs: 'logs', build: 'parts', build3d: 'parts', presets: 'presets',
+  firmware: 'flasher', esc: 'esc', radio: 'radio', elrs: 'elrs', logs: 'logs', build: 'parts', build3d: 'parts', presets: 'presets',
 };

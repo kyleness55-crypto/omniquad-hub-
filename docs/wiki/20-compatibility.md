@@ -122,6 +122,18 @@ EdgeTX 2.6+ radios over USB Storage (TX12, Zorro, Boxer, Pocket, TX16S, Jumper a
 | ✕ Not supported | OpenTX (binary model files) | Update the radio to EdgeTX. |
 | ✕ Not supported | FrSky Ethos, Futaba, Spektrum, FlySky radios |  |
 
+## ExpressLRS
+
+ExpressLRS 3.x receivers and TX modules with WiFi (ESP8285 and ESP32 based), through their WiFi web page.
+
+| Status | Hardware / firmware | Notes |
+|---|---|---|
+| ✓ Works, not yet tried on real hardware | Binding phrase check (UID) | Works for any ExpressLRS version; no hardware needed. |
+| ✓ Works, not yet tried on real hardware | Read receiver hardware, version, domain and UID over WiFi | ExpressLRS 3.x web page (/target, /options.json). |
+| ✓ Works, not yet tried on real hardware | Firmware update over WiFi | You bring the .bin / .bin.gz from ExpressLRS Configurator; the app checks it is for your receiver and never forces. |
+| ✕ Not supported | Firmware update through the flight controller (USB passthrough) | Planned later. |
+| ✕ Not supported | STM32 receivers without WiFi (older R9, some 900 MHz) |  |
+
 ## Blackbox logs
 
 Betaflight blackbox logs (.BFL / .BBL) from SD card or flash.

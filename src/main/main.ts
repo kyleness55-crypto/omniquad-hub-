@@ -3,6 +3,8 @@ import { suggestTune, wizardDefaults, WizardInput, feelNudge, FeelGoal, FEEL_GOA
 import { analyzeLog, viewerData, LogReport } from '../core/analysis';
 import { compareFlights } from '../core/logcompare';
 import { STANDARD_58_BANDS, channelsFrom, checkChannel, planChannels } from '../core/vtxplan';
+import { bindingUid, checkFirmwareUpload, compareVersions } from '../core/elrs';
+import { ElrsWifi } from './elrs-wifi';
 import { BF45_DEFAULT_RATES, RATE_AXES, RateSet, convertToActual, maxRateWords, rateCurve, rateSummary, ratesFromDiff, ratesFromValues, ratesToValues } from '../core/rates';
 import { builtinSongPresets, ESC_CONFIGURATOR_MELODIES_URL, EscInfo, mismatchedSettings, parseMelodyList, SongPreset, planEscRestore, planEscWrite, rtttlToMelody } from '../core/esc';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
@@ -711,6 +713,33 @@ ipcMain.handle('radio:openBackups', async () => {
   const dir = path.join(app.getPath('documents'), 'OmniQuad Hub', 'radio-backups');
   await mkdir(dir, { recursive: true });
   await shell.openPath(dir);
+});
+// ---- ExpressLRS tab: binding phrase check, receiver over WiFi, firmware update ----
+const elrs = new ElrsWifi(`OmniQuad-Hub/${app.getVersion()}`);
+ipcMain.handle('elrs:uid', (_e, phrase: string) => bindingUid(String(phrase ?? '')));
+ipcMain.handle('elrs:probe', async (_e, host: string) => {
+  const device = await elrs.probe(String(host ?? ''));
+  const latest = await elrs.latestRelease();
+  const file = elrs.fileInfo();
+  return {
+    device,
+    latest,
+    behind: latest.version && device.version ? compareVersions(device.version, latest.version) < 0 : undefined,
+    fileCheck: file ? checkFirmwareUpload(file, device) : undefined,
+  };
+});
+ipcMain.handle('elrs:pickFile', async () => {
+  if (!win) return undefined;
+  const pick = await dialog.showOpenDialog(win, { title: 'Pick ExpressLRS firmware (.bin or .bin.gz)', filters: [{ name: 'ExpressLRS firmware', extensions: ['bin', 'gz'] }], properties: ['openFile'] });
+  if (pick.canceled || !pick.filePaths[0]) return elrs.fileInfo();
+  return elrs.loadFile(pick.filePaths[0]);
+});
+ipcMain.handle('elrs:clearFile', () => elrs.clearFile());
+ipcMain.handle('elrs:flash', async (_e, host: string) => {
+  const r = await elrs.flash(String(host ?? ''));
+  await journal(r.status === 'ok' ? 'change' : 'problem', `ExpressLRS firmware ${elrs.fileInfo()?.name ?? ''} to ${r.device.productName ?? r.device.target} (was ${r.device.version}): ${r.status}`);
+  if (r.status === 'ok') elrs.clearFile();
+  return r;
 });
 ipcMain.handle('radio:openElrs', () => shell.openExternal('http://10.0.0.1/'));
 

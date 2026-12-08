@@ -17,12 +17,13 @@ Everything you need to set up, tune and look after a Betaflight quad with OmniQu
 10. [Firmware Flasher](10-firmware-flasher.md)
 
 ## Tuning and logs
-11. [Tuning your quad](11-tuning.md): PID Tuning tab, starting tune wizard, "Change the feel", presets
-12. [Blackbox logs](12-logs.md): report, noise spectrum, log viewer with DVR sync
+11. [Tuning your quad](11-tuning.md): PID Tuning tab, rates graph, starting tune wizard, "Change the feel", presets
+12. [Blackbox logs](12-logs.md): report, noise spectrum, compare flights, log viewer with DVR sync
 
 ## ESCs and radio
 13. [ESC tab](13-esc.md): settings, startup songs, restore, Bluejay flasher
 14. [Radio tab](14-radio.md): EdgeTX channel mapping, Betaflight cross-check, ExpressLRS
+22. [ExpressLRS tab](22-expresslrs.md): binding phrase check, receiver info and firmware update over WiFi
 
 ## Your library
 15. [Backups, restore and Journal](15-backups-journal.md)

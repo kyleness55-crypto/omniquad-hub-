@@ -204,6 +204,11 @@ interface Window {
       compat(): Promise<CompatData>;
       propFilter(blades?: number): Promise<PropFilterR>;
       ratesSources(): Promise<Array<{ id: string; label: string }>>;
+      elrsUid(phrase: string): Promise<number[]>;
+      elrsProbe(host: string): Promise<ElrsProbeR>;
+      elrsPickFile(): Promise<ElrsFileR | undefined>;
+      elrsClearFile(): Promise<void>;
+      elrsFlash(host: string): Promise<{ status: string; message: string; device: ElrsDeviceR }>;
       vtxPlan(bands: Array<{ letter: string; number?: number; freqs: number[] }> | undefined, opt: { pilots: number; taken?: number[]; preferIsm?: boolean; mine?: number }): Promise<VtxPlanR>;
       ratesInfo(current: Record<string, string>, compareId?: string): Promise<RatesInfoR>;
       radioState(): Promise<RadioStateR>;
@@ -233,7 +238,7 @@ const MENU: Array<{ id: string; label: string; color: string; tabs: TabDef[] }> 
     { id: 'gps', label: 'GPS' }, { id: 'sensors', label: 'Sensors' }, { id: 'blackbox', label: 'Blackbox' }, { id: 'cli', label: 'CLI' },
   ] },
   { id: 'tune', label: 'Tuning & logs', color: '#58a6ff', tabs: [{ id: 'pid', label: 'PID Tuning' }, { id: 'presets', label: 'Presets' }, { id: 'logs', label: 'Logs' }] },
-  { id: 'hw', label: 'ESC & radio', color: '#3fb950', tabs: [{ id: 'esc', label: 'ESC' }, { id: 'radio', label: 'Radio' }] },
+  { id: 'hw', label: 'ESC & radio', color: '#3fb950', tabs: [{ id: 'esc', label: 'ESC' }, { id: 'radio', label: 'Radio' }, { id: 'elrs', label: 'ExpressLRS' }] },
   { id: 'lib', label: 'Library', color: '#c084fc', tabs: [{ id: 'build', label: 'Build & Parts' }, { id: 'build3d', label: '3D Build' }, { id: 'wiring', label: 'Wiring' }, { id: 'backups', label: 'Backups' }, { id: 'journal', label: 'Journal' }] },
 ];
 const TABS: Array<TabDef | 'sep'> = [{ id: 'home', label: 'Home' }, ...MENU.flatMap((g) => g.tabs)];
@@ -248,6 +253,7 @@ const ICONS: Record<string, string> = {
   blackbox: 'M4 6h16v12H4zM4 10h16M8 14h3', cli: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5', pid: 'M4 6h10M4 12h6M4 18h12M17 4v4M13 10v4M19 16v4',
   presets: 'M6 3h12v18H6zM9 7h6M9 11h6M9 15h4', logs: 'M3 17l5-6 4 4 8-9', esc: 'M13 3L5 14h6l-1 7 8-11h-6z', radio: 'M5 9h14v11H5zM9 9V3M9 14h.01M15 14h.01',
   firmware: 'M12 3v12M7 10l5 5 5-5M4 20h16', build: 'M4 4h16v16H4zM4 9h16M9 9v11', build3d: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5', wiring: 'M5 5h6v6H5zM13 13h6v6h-6zM11 8h4a2 2 0 012 2v3M8 11v4a2 2 0 002 2h3',
+  elrs: 'M4 18l4-4M8 10a6 6 0 018 0M5 7a10 10 0 0114 0M12 14h.01M16 18h4',
   backups: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2', journal: 'M6 3h11a1 1 0 011 1v16a1 1 0 01-1 1H6zM9 7h6M9 11h6',
 };
 const icon = (id: string) => `<svg class="mi" viewBox="0 0 24 24"><path d="${ICONS[id] ?? 'M5 12h14'}"/></svg>`;
@@ -991,7 +997,7 @@ function render() {
       });
     return;
   }
-  const html = tab.id === 'setup' ? setupTab() : tab.id === 'sensors' ? sensorsTab() : tab.id === 'esc' ? escTab() : tab.id === 'radio' ? radioTab() : tab.id === 'cli' ? cliTab() : placeholder(tab.label, tab.phase);
+  const html = tab.id === 'setup' ? setupTab() : tab.id === 'sensors' ? sensorsTab() : tab.id === 'esc' ? escTab() : tab.id === 'radio' ? radioTab() : tab.id === 'elrs' ? elrsTab() : tab.id === 'cli' ? cliTab() : placeholder(tab.label, tab.phase);
   $('content').innerHTML = html;
   decorateCompat();
   wireLive();
@@ -999,6 +1005,7 @@ function render() {
   document.getElementById('open-backups')?.addEventListener('click', () => window.omni.openBackups());
   wireEsc();
   wireRadio();
+  wireElrs();
   const send = document.getElementById('cli-send');
   const input = document.getElementById('cli-line') as HTMLInputElement | null;
   if (send && input) {
@@ -5802,5 +5809,124 @@ function wireWiring() {
     wr.edit = undefined;
     await saveWiring();
     render();
+  });
+}
+
+// ---------------- ExpressLRS: binding phrase, receiver over WiFi, firmware update ----------------
+interface ElrsDeviceR { target: string; version: string; productName?: string; luaName?: string; regDomain?: string; moduleType?: string; radioType?: string; uid?: number[]; wifiOnInterval?: number; uartBaud?: number }
+interface ElrsFileR { name: string; size: number; gz: boolean; target?: string }
+interface ElrsProbeR { device: ElrsDeviceR; latest: { version?: string; url?: string; error?: string }; behind?: boolean; fileCheck?: { ok: boolean; problems: string[]; notes: string[] } }
+const elrsUi: { phrase: string; show: boolean; uid?: number[]; host: string; probe?: ElrsProbeR; probing?: boolean; err?: string; file?: ElrsFileR; flashing?: boolean; result?: { status: string; message: string } } = { phrase: '', show: false, host: '10.0.0.1' };
+
+function elrsTab(): string {
+  const p = elrsUi.probe;
+  const d = p?.device;
+  const uidTxt = (u?: number[]) => (u ? u.join(', ') : '-');
+  const match = elrsUi.uid && d?.uid ? (elrsUi.uid.every((x, i) => x === d.uid![i]) ? '<span class="ok-inline">✅ Matches the receiver</span>' : '<span class="deny">❌ Does not match the receiver: it will not bind with this phrase</span>') : '';
+  const domainHint = d?.regDomain ? (/2G4/i.test(d.regDomain) ? '2.4 GHz (same everywhere)' : /FCC|915/i.test(d.regDomain) ? '900 MHz, FCC (USA and others)' : /EU|868/i.test(d.regDomain) ? '900 MHz, EU' : '') : '';
+  const fc = p?.fileCheck;
+  const f = elrsUi.file;
+  return `<h2>ExpressLRS</h2>
+    <p class="muted">Check your binding phrase, see what your receiver is running, and update it over WiFi. Works with ExpressLRS 3.x receivers and TX modules that have WiFi.</p>
+    <div class="card"><h3>1. Binding phrase check</h3>
+      <p class="muted small-text">Your radio's ExpressLRS module and the receiver must use the same binding phrase (and the same major version, like 3.x with 3.x). Type the phrase you used; the app works out the same 6-number UID that ExpressLRS makes from it. Nothing is sent anywhere.</p>
+      <div class="row"><input id="elrs-phrase" type="${elrsUi.show ? 'text' : 'password'}" placeholder="binding phrase" value="${esc(elrsUi.phrase)}" style="width:240px" autocomplete="off">
+        <label class="chk"><input type="checkbox" id="elrs-show" ${elrsUi.show ? 'checked' : ''}> Show</label>
+        <span class="small-text">UID: <b>${uidTxt(elrsUi.uid)}</b></span> ${match}</div>
+      ${d && !d.uid ? '<p class="muted small-text">The receiver did not report its UID (older firmware), so the app cannot compare.</p>' : ''}
+      ${d?.uid && d.uid.every((x, i) => i < 2 || x === 0) ? '<p class="muted small-text">The receiver has no binding phrase set (it was bound with the bind button, or not bound yet).</p>' : ''}</div>
+    <div class="card"><h3>2. Your receiver over WiFi</h3>
+      <ol class="small-text">
+        <li>Props off. Power the quad with the radio <b>off</b> (or out of range). After about a minute the receiver starts its own WiFi (the LED blinks fast). With the radio on, you can also pick <b>Enable WiFi</b> for the receiver in the ExpressLRS script on the radio.</li>
+        <li>On this PC, join the WiFi network <b>ExpressLRS RX</b> (password <code>expresslrs</code>). Your internet stops while you're on it.</li>
+        <li>Press <b>Check receiver</b>.</li></ol>
+      <div class="row"><label>Address <input id="elrs-host" value="${esc(elrsUi.host)}" style="width:150px"></label>
+        <button id="elrs-probe" class="primary" ${elrsUi.probing ? 'disabled' : ''}>${elrsUi.probing ? 'Checking…' : 'Check receiver'}</button>
+        <button id="elrs-web" class="small">Open its web page</button></div>
+      ${elrsUi.err ? `<div class="problem stop">${esc(elrsUi.err)}</div>` : ''}
+      ${d ? `<table class="kv small-text">
+        <tr><td>Device</td><td><b>${esc(d.productName ?? d.luaName ?? d.target)}</b> ${d.moduleType ? `(${esc(d.moduleType)})` : ''}</td></tr>
+        <tr><td>Hardware target</td><td>${esc(d.target)}${d.radioType ? ` · ${esc(d.radioType)}` : ''}</td></tr>
+        <tr><td>Firmware</td><td>${esc(d.version)} ${p!.latest.version ? (p!.behind ? `<span class="deny">newer version available: ${esc(p!.latest.version)}</span>` : `<span class="ok-inline">up to date (newest ${esc(p!.latest.version)})</span>`) : `<span class="muted">${esc(p!.latest.error ?? '')}</span>`}</td></tr>
+        <tr><td>Regulatory domain</td><td>${esc(d.regDomain ?? '-')} ${domainHint ? `<span class="muted">${esc(domainHint)}</span>` : ''}</td></tr>
+        <tr><td>Binding UID</td><td>${uidTxt(d.uid)}</td></tr>
+        ${d.wifiOnInterval !== undefined ? `<tr><td>Starts WiFi after</td><td>${d.wifiOnInterval} s without a radio link</td></tr>` : ''}
+        ${d.uartBaud ? `<tr><td>Serial speed to the FC</td><td>${d.uartBaud} baud</td></tr>` : ''}</table>
+        <p class="muted small-text">Update the radio's module and the receiver to the same major version. The receiver and module domain must match too (900 MHz only; 2.4 GHz is the same everywhere).</p>` : ''}</div>
+    <div class="card"><h3>3. Update the receiver firmware</h3>
+      <p class="muted small-text">Make the firmware file with the free <b>ExpressLRS Configurator</b>: pick your receiver, the version, your binding phrase and domain, then use <b>Build</b> with the "WiFi update" or "Local download" method. It saves a <code>.bin.gz</code> (ESP8285 receivers) or <code>.bin</code> (ESP32). The app checks the file is built for the receiver you checked above before sending it, and never forces a mismatched file.</p>
+      <div class="row"><button id="elrs-file">${f ? 'Pick another file…' : 'Pick firmware file…'}</button>
+        ${f ? `<span class="small-text"><b>${esc(f.name)}</b> · ${kb(f.size)} · ${f.target ? `built for ${esc(f.target)}` : '<span class="deny">no ExpressLRS target inside</span>'}</span> <button id="elrs-file-clear" class="small">Remove</button>` : ''}</div>
+      ${f && !d ? '<p class="muted small-text">Now check the receiver (step 2) so the app can compare.</p>' : ''}
+      ${fc ? `${fc.problems.map((x) => `<div class="problem stop">${esc(x)}</div>`).join('')}${fc.ok ? '<div class="ok">The file matches this receiver.</div>' : ''}<ul class="small-text muted">${fc.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      <div class="row"><button id="elrs-flash" class="primary" ${fc?.ok && !elrsUi.flashing ? '' : 'disabled'}>${elrsUi.flashing ? 'Updating… keep it powered' : 'Update receiver'}</button></div>
+      ${elrsUi.result ? `<div class="${elrsUi.result.status === 'ok' ? 'ok' : 'problem stop'}">${esc(elrsUi.result.message)}</div>` : ''}
+      <p class="muted small-text">Updating through the flight controller over USB (no WiFi) is planned for later.</p></div>`;
+}
+
+function wireElrs() {
+  if (activeTab !== 'elrs') return;
+  const ph = document.getElementById('elrs-phrase') as HTMLInputElement | null;
+  ph?.addEventListener('input', async () => {
+    elrsUi.phrase = ph.value;
+    elrsUi.uid = ph.value ? await window.omni.elrsUid(ph.value) : undefined;
+    const pos = ph.selectionStart;
+    render();
+    const again = document.getElementById('elrs-phrase') as HTMLInputElement | null;
+    again?.focus();
+    if (again && pos !== null) again.setSelectionRange(pos, pos);
+  });
+  document.getElementById('elrs-show')?.addEventListener('change', (e) => { elrsUi.show = (e.target as HTMLInputElement).checked; render(); });
+  document.getElementById('elrs-host')?.addEventListener('change', (e) => { elrsUi.host = (e.target as HTMLInputElement).value.trim() || '10.0.0.1'; });
+  document.getElementById('elrs-web')?.addEventListener('click', () => window.omni.radioOpenElrs());
+  document.getElementById('elrs-probe')?.addEventListener('click', async () => {
+    elrsUi.probing = true;
+    elrsUi.err = undefined;
+    render();
+    try {
+      elrsUi.probe = await window.omni.elrsProbe(elrsUi.host);
+    } catch (err) {
+      elrsUi.probe = undefined;
+      elrsUi.err = String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    }
+    elrsUi.probing = false;
+    if (activeTab === 'elrs') render();
+  });
+  const recheck = async () => {
+    if (!elrsUi.probe) return;
+    try { elrsUi.probe = await window.omni.elrsProbe(elrsUi.host); } catch { /* keep the old answer */ }
+  };
+  document.getElementById('elrs-file')?.addEventListener('click', async () => {
+    try {
+      elrsUi.file = await window.omni.elrsPickFile();
+      elrsUi.result = undefined;
+      await recheck();
+    } catch (err) {
+      elrsUi.err = String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    }
+    render();
+  });
+  document.getElementById('elrs-file-clear')?.addEventListener('click', async () => {
+    await window.omni.elrsClearFile();
+    elrsUi.file = undefined;
+    if (elrsUi.probe) elrsUi.probe.fileCheck = undefined;
+    render();
+  });
+  document.getElementById('elrs-flash')?.addEventListener('click', async () => {
+    const d = elrsUi.probe?.device;
+    if (!d || !elrsUi.file) return;
+    if (!confirm(`Update ${d.productName ?? d.target} from ${d.version} with ${elrsUi.file.name}?\n\nProps off. Keep the quad powered until the receiver LED blinks normally again (about a minute). Don't close the app or leave the WiFi while it's sending.`)) return;
+    elrsUi.flashing = true;
+    elrsUi.result = undefined;
+    render();
+    try {
+      const r = await window.omni.elrsFlash(elrsUi.host);
+      elrsUi.result = { status: r.status, message: r.status === 'ok' ? `Done: ${r.message} Then bind check: power the radio and look for a solid receiver LED.` : r.message };
+      if (r.status === 'ok') { elrsUi.file = undefined; elrsUi.probe = undefined; }
+    } catch (err) {
+      elrsUi.result = { status: 'error', message: String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') };
+    }
+    elrsUi.flashing = false;
+    if (activeTab === 'elrs') render();
   });
 }
