@@ -47,6 +47,8 @@ export interface LogReport {
   spectrum?: Spectrum;
   checks: Check[];
   headlines: Record<string, string>;
+  /** Tune settings from the log header (PIDs, rates, filters...), for comparing flights. */
+  settings?: Record<string, string>;
 }
 
 export interface Spectrum {
@@ -405,7 +407,7 @@ export function analyzeLog(log: BlackboxLog, name: string): LogReport {
 
   const report: LogReport = {
     name, logIndex: log.index, firmware: log.headers['Firmware revision'] ?? '', durationS: r1(durationS), sampleHz, flyingS: r1(flyingS),
-    frames: N, corrupt: log.stats.corrupt, axes: [], checks: [], headlines: {},
+    frames: N, corrupt: log.stats.corrupt, axes: [], checks: [], headlines: {}, settings: pickSettings(log.headers),
   };
   const vb = get('vbatLatest', 0.01);
   if (vb && N) {
@@ -556,4 +558,24 @@ export function viewerData(log: BlackboxLog, rateHz = 250): ViewerData {
     throttle: thrC >= 0 ? pick(thrC).map((v) => Math.max(0, Math.min(100, Math.round(isSp ? v / 10 : (v - 1000) / 10)))) : [],
     vbat: col('vbatLatest') >= 0 ? pick(col('vbatLatest'), 0.01, 2) : [],
   };
+}
+
+/** Log header fields worth comparing between flights, with plain names. */
+export const LOG_SETTING_LABELS: Array<[string, string]> = [
+  ['rollPID', 'Roll P, I, D'], ['pitchPID', 'Pitch P, I, D'], ['yawPID', 'Yaw P, I, D'], ['d_min', 'D min (roll, pitch, yaw)'], ['ff_weight', 'Feedforward (roll, pitch, yaw)'],
+  ['simplified_master_multiplier', 'Master slider'], ['simplified_pi_gain', 'PI slider'], ['simplified_d_gain', 'D slider'], ['simplified_feedforward_gain', 'Feedforward slider'], ['simplified_i_gain', 'I slider'], ['simplified_dmax_gain', 'D max slider'],
+  ['rc_rates', 'Rates: center (rc_rate)'], ['rates', 'Rates: max (srate)'], ['rc_expo', 'Rates: expo'],
+  ['angle_limit', 'Angle limit'], ['levelPID', 'Angle strength (level P, I, D)'],
+  ['gyro_lpf1_static_hz', 'Gyro lowpass 1 (Hz)'], ['gyro_lpf2_static_hz', 'Gyro lowpass 2 (Hz)'], ['dterm_lpf1_static_hz', 'D term lowpass 1 (Hz)'], ['dterm_lpf2_static_hz', 'D term lowpass 2 (Hz)'],
+  ['dyn_notch_count', 'Dynamic notches'], ['dyn_notch_min_hz', 'Dynamic notch min (Hz)'], ['dyn_notch_max_hz', 'Dynamic notch max (Hz)'],
+  ['rpm_filter_harmonics', 'RPM filter harmonics'], ['rpm_filter_weights', 'RPM filter weights'], ['rpm_filter_min_hz', 'RPM filter min (Hz)'],
+  ['anti_gravity_gain', 'Anti gravity'], ['iterm_relax_cutoff', 'I term relax cutoff'], ['tpa_rate', 'TPA rate'], ['tpa_breakpoint', 'TPA breakpoint'],
+  ['feedforward_smooth_factor', 'Feedforward smoothing'], ['feedforward_jitter_factor', 'Feedforward jitter reduction'],
+  ['dyn_idle_min_rpm', 'Dynamic idle (x100 rpm)'], ['motorOutput', 'Motor output range'], ['looptime', 'Loop time (us)'],
+];
+
+function pickSettings(h: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k] of LOG_SETTING_LABELS) if (h[k] !== undefined) out[k] = h[k];
+  return out;
 }

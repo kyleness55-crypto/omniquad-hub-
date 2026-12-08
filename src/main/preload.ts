@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('omni', {
   sdInfo: () => ipcRenderer.invoke('cfg:sdInfo'),
   readEscs: () => ipcRenderer.invoke('esc:read'),
   analyzeLog: (name: string) => ipcRenderer.invoke('logs:analyze', name),
+  compareLogs: (names: string[]) => ipcRenderer.invoke('logs:compare', names),
   logViewer: (name: string, part: number) => ipcRenderer.invoke('logs:viewer', name, part),
   wizardDefaults: () => ipcRenderer.invoke('wizard:defaults'),
   propFilter: (blades?: number) => ipcRenderer.invoke('tune:propFilter', blades),

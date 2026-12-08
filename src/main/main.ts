@@ -1,6 +1,7 @@
 import { parseBlackboxFile } from '../core/blackbox';
 import { suggestTune, wizardDefaults, WizardInput, feelNudge, FeelGoal, FEEL_GOALS } from '../core/wizard';
 import { analyzeLog, viewerData, LogReport } from '../core/analysis';
+import { compareFlights } from '../core/logcompare';
 import { BF45_DEFAULT_RATES, RATE_AXES, RateSet, convertToActual, maxRateWords, rateCurve, rateSummary, ratesFromDiff, ratesFromValues, ratesToValues } from '../core/rates';
 import { builtinSongPresets, ESC_CONFIGURATOR_MELODIES_URL, EscInfo, mismatchedSettings, parseMelodyList, SongPreset, planEscRestore, planEscWrite, rtttlToMelody } from '../core/esc';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
@@ -770,8 +771,9 @@ ipcMain.handle('feel:goals', () => FEEL_GOALS);
 ipcMain.handle('feel:nudge', (_e, goal: FeelGoal, current: Record<string, string>) => feelNudge(goal, current));
 ipcMain.handle('wizard:suggest', (_e, input: WizardInput) => suggestTune(input));
 const reportCache = new Map<string, LogReport[]>();
-ipcMain.handle('logs:analyze', async (_e, name: string) => {
-  if (reportCache.has(name)) return reportCache.get(name);
+async function logReports(name: string): Promise<LogReport[]> {
+  const hit = reportCache.get(name);
+  if (hit) return hit;
   const buf = await store.readLog(name);
   const logs = parseBlackboxFile(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
   if (!logs.length) throw new Error("This file doesn't contain a Betaflight blackbox log.");
@@ -780,6 +782,21 @@ ipcMain.handle('logs:analyze', async (_e, name: string) => {
   reportCache.set(name, reports);
   await journal('log', `Analyzed ${name}: ${reports.map((r) => `${r.flyingS}s flying`).join(', ')}`, name);
   return reports;
+}
+ipcMain.handle('logs:analyze', (_e, name: string) => logReports(String(name)));
+ipcMain.handle('logs:compare', async (_e, names: string[]) => {
+  const picked: LogReport[] = [];
+  const skipped: string[] = [];
+  for (const name of (Array.isArray(names) ? names : []).slice(0, 6)) {
+    try {
+      const reps = await logReports(String(name));
+      // the longest flight in each file
+      picked.push(reps.reduce((a, x) => (x.flyingS > a.flyingS ? x : a)));
+    } catch (e) {
+      skipped.push(`${name}: ${String((e as Error)?.message ?? e)}`);
+    }
+  }
+  return { ...compareFlights(picked), skipped };
 });
 ipcMain.handle('logs:viewer', async (_e, name: string, part: number) => {
   const buf = await store.readLog(String(name));

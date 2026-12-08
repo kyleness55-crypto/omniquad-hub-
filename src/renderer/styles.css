@@ -460,3 +460,4 @@ tr.xspec td:last-child { display: flex; gap: 6px; align-items: center; }
 .rg-chart text { font: 10px system-ui, sans-serif; fill: var(--muted, #999); }
 .rg-chart .rg-title { font-weight: 600; font-size: 12px; fill: var(--text, #ddd); }
 .rg-chart .rg-grid { stroke: rgba(128,128,128,0.25); stroke-width: 1; }
+.cmp-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }

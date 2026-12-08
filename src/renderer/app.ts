@@ -121,6 +121,7 @@ interface Window {
       escFwFlash(indexes: number[]): Promise<{ ok: boolean; results: Array<{ index: number; ok: boolean; error?: string; carried?: string[]; reset?: string[] }>; backup: string; escs: EscInfoRow[]; mismatches: string[] }>;
       onEscFwProgress(cb: (p: { esc: number; percent: number; text: string }) => void): void;
       analyzeLog(name: string): Promise<LogReport[]>;
+      compareLogs(names: string[]): Promise<FlightCompareR>;
       logViewer(name: string, part: number): Promise<ViewerR>;
       wizardDefaults(): Promise<WizardIn>;
       feelGoals(): Promise<Array<{ id: string; label: string; hint: string }>>;
@@ -3488,16 +3489,86 @@ let openLog: { name: string; reports?: LogReport[]; part: number; error?: string
 const C_IDEAL = '#3b8eea';
 const C_REC = '#f47230';
 
+interface FlightSumR { name: string; flyingS: number; jitterPct?: number; spectrum?: { freqs: number[]; amp: number[] }; axes: Array<{ axis: string; overshootPct?: number; delayMs?: number; missDps: number; noiseFiltered?: number; noiseUnfiltered?: number; step?: { t: number[]; y: number[] } }> }
+interface FlightCompareR { flights: FlightSumR[]; changed: Array<{ key: string; label: string; values: Array<string | undefined> }>; summary: string[]; skipped: string[] }
+const cmpLogs: { picked: string[]; result?: FlightCompareR; loading?: boolean; error?: string } = { picked: [] };
+const CMP_COLORS = ['#58a6ff', '#f0883e', '#3fb950', '#c084fc', '#e5484d', '#e3b341'];
+const MAX_COMPARE = 6;
+
 async function logsTab(): Promise<string> {
   const logs = await window.omni.logs();
+  cmpLogs.picked = cmpLogs.picked.filter((n) => logs.some((l) => l.name === n));
   const rows = logs.length
-    ? logs.map((l) => `<tr${openLog?.name === l.name ? ' class="changed"' : ''}><td>${esc(l.name)}</td><td class="muted">${kb(l.size)}</td><td class="muted">${when(l.at)}</td><td><button class="small" data-analyze="${esc(l.name)}">${openLog?.name === l.name ? 'Showing' : 'Analyze'}</button></td></tr>`).join('')
+    ? logs.map((l) => `<tr${openLog?.name === l.name ? ' class="changed"' : ''}><td><label class="chk" title="Pick 2 to ${MAX_COMPARE} logs to compare"><input type="checkbox" data-cmplog="${esc(l.name)}" ${cmpLogs.picked.includes(l.name) ? 'checked' : ''} ${!cmpLogs.picked.includes(l.name) && cmpLogs.picked.length >= MAX_COMPARE ? 'disabled' : ''}></label></td><td>${esc(l.name)}</td><td class="muted">${kb(l.size)}</td><td class="muted">${when(l.at)}</td><td><button class="small" data-analyze="${esc(l.name)}">${openLog?.name === l.name ? 'Showing' : 'Analyze'}</button></td></tr>`).join('')
     : '<tr><td class="muted">No logs yet. Import your .BFL / .BBL files from the SD card.</td></tr>';
+  const n = cmpLogs.picked.length;
   return `<h2>Logs</h2>
     <p class="muted">Like Blackbox Explorer, plus a plain-words check. Blue is <b>Ideal</b> (what your sticks asked for), orange is <b>Recorded</b> (what the quad did).</p>
     ${importReport()}
+    ${compareHtml()}
     ${logReportHtml()}
-    <div class="card"><h3>Your logs</h3><table class="list">${rows}</table><p><button id="import-btn">Import logs or backups…</button></p></div>`;
+    <div class="card"><h3>Your logs</h3><p class="muted small-text">Tick 2 to ${MAX_COMPARE} logs to <b>compare flights</b> (before and after a tune change, for example).</p><table class="list"><tr class="muted"><td>Compare</td><td>Log</td><td></td><td></td><td></td></tr>${rows}</table>
+    <p><button id="import-btn">Import logs or backups…</button> <button id="cmp-logs" class="primary" ${n >= 2 && !cmpLogs.loading ? '' : 'disabled'}>${cmpLogs.loading ? 'Comparing…' : `Compare ${n >= 2 ? n + ' ' : ''}flights`}</button>
+    ${n ? '<button id="cmp-clear" class="small">Clear ticks</button>' : ''}</p></div>`;
+}
+
+/** Compare flights card (like PIDtoolbox): step response, tracking and noise side by side, plus what changed in the tune. */
+function compareHtml(): string {
+  if (cmpLogs.error) return `<div class="problem stop">${esc(cmpLogs.error)}</div>`;
+  const r = cmpLogs.result;
+  if (!r) return '';
+  if (r.flights.length < 2) return `<div class="card"><h3>Compare flights</h3><p class="muted">Need at least 2 logs that could be read.</p>${r.skipped.map((x) => `<div class="msg err">${esc(x)}</div>`).join('')}</div>`;
+  const dot = (i: number) => `<span class="cmp-dot" style="background:${CMP_COLORS[i % CMP_COLORS.length]}"></span>`;
+  const head = `<tr class="muted"><td></td>${r.flights.map((f, i) => `<td>${dot(i)}${esc(f.name)}</td>`).join('')}</tr>`;
+  const metric = (label: string, fn: (f: FlightSumR) => string) => `<tr><td>${label}</td>${r.flights.map((f) => `<td>${fn(f)}</td>`).join('')}</tr>`;
+  const ax = (f: FlightSumR, a: string) => f.axes.find((x) => x.axis === a);
+  const rowsM = ['Roll', 'Pitch', 'Yaw'].flatMap((a) => [
+    metric(`${a} overshoot`, (f) => (ax(f, a)?.overshootPct !== undefined ? `${ax(f, a)!.overshootPct}%` : '-')),
+    metric(`${a} delay`, (f) => (ax(f, a)?.delayMs !== undefined ? `${ax(f, a)!.delayMs} ms` : '-')),
+    metric(`${a} avg miss`, (f) => `${ax(f, a)?.missDps ?? '-'} deg/s`),
+    metric(`${a} vibration (after filters)`, (f) => `${ax(f, a)?.noiseFiltered ?? '-'}`),
+  ]).join('') + metric('Motor jitter', (f) => (f.jitterPct !== undefined ? `${f.jitterPct}%` : '-')) + metric('Flying time', (f) => `${f.flyingS} s`);
+  const changed = r.changed.length
+    ? `<table class="list small-text">${head}${r.changed.map((c) => `<tr><td>${esc(c.label)} <span class="muted">${esc(c.key)}</span></td>${c.values.map((v, i) => `<td${i && v !== c.values[i - 1] ? ' class="changed"' : ''}>${esc(v ?? '-')}</td>`).join('')}</tr>`).join('')}</table>`
+    : '<p class="muted small-text">The tune settings saved in the logs are the same in every flight.</p>';
+  return `<div class="card"><h3>Compare flights</h3>
+    <p class="muted small-text">Oldest first. Each log uses its longest flight. ${r.flights.map((f, i) => `${dot(i)}${esc(f.name)}`).join(' &nbsp; ')}</p>
+    <ul class="checks">${r.summary.map((x) => `<li class="small-text">${esc(x)}</li>`).join('')}</ul>
+    ${r.skipped.map((x) => `<div class="msg err">${esc(x)}</div>`).join('')}
+    <h4>What changed in the tune</h4>${changed}
+    <h4>Step response</h4><p class="muted small-text">The dashed line is Ideal (a clean step to 1.0). A peak above 1.0 is overshoot (bounce-back); a curve further right is more delay.</p>
+    <canvas class="chart" id="ch-cmp-step" height="300"></canvas>
+    <h4>Noise (roll and pitch, after filters)</h4><canvas class="chart" id="ch-cmp-spec" height="260"></canvas>
+    <h4>Numbers</h4><table class="list small-text">${head}${rowsM}</table>
+    <p><button id="cmp-close" class="small">Close comparison</button></p></div>`;
+}
+
+function drawCompareCharts() {
+  const r = cmpLogs.result;
+  if (!r || r.flights.length < 2) return;
+  const legend = r.flights.map((f, i) => [f.name.replace(/\.(bfl|bbl|txt)$/i, ''), CMP_COLORS[i % CMP_COLORS.length]] as [string, string]);
+  const st = setupCanvas('ch-cmp-step');
+  if (st) {
+    const w = st.w / 3;
+    ['Roll', 'Pitch', 'Yaw'].forEach((a, k) => {
+      const lines: Line[] = [];
+      let tmax = 500;
+      r.flights.forEach((f, i) => {
+        const s = f.axes.find((x) => x.axis === a)?.step;
+        if (!s) return;
+        tmax = s.t[s.t.length - 1] ?? tmax;
+        lines.push({ x: s.t, y: s.y, color: CMP_COLORS[i % CMP_COLORS.length], width: 2 });
+      });
+      lines.unshift({ x: [0, 0.001, tmax], y: [0, 1, 1], color: '#8b949e', width: 1.5, dash: [6, 4] });
+      plot(st.ctx, { x: k * w, y: 0, w, h: st.h }, lines, { title: a, xLabel: 'ms', yMin: 0, yMax: 1.6, });
+    });
+  }
+  const sp = setupCanvas('ch-cmp-spec');
+  if (sp) {
+    const lines: Line[] = [];
+    r.flights.forEach((f, i) => { if (f.spectrum) lines.push({ x: f.spectrum.freqs, y: f.spectrum.amp, color: CMP_COLORS[i % CMP_COLORS.length], width: 1.6 }); });
+    if (lines.length) plot(sp.ctx, { x: 0, y: 0, w: sp.w, h: sp.h }, lines, { title: 'Gyro noise', xLabel: 'Hz', yLabel: 'deg/s', legend });
+  }
 }
 
 function logReportHtml(): string {
@@ -3916,7 +3987,32 @@ function wireLibrary() {
       render();
     }),
   );
+  document.querySelectorAll<HTMLInputElement>('[data-cmplog]').forEach((b) =>
+    b.addEventListener('change', () => {
+      const n = b.dataset.cmplog!;
+      cmpLogs.picked = b.checked ? [...new Set([...cmpLogs.picked, n])].slice(0, MAX_COMPARE) : cmpLogs.picked.filter((x) => x !== n);
+      render();
+    }),
+  );
+  document.getElementById('cmp-clear')?.addEventListener('click', () => { cmpLogs.picked = []; render(); });
+  document.getElementById('cmp-close')?.addEventListener('click', () => { cmpLogs.result = undefined; cmpLogs.error = undefined; render(); });
+  document.getElementById('cmp-logs')?.addEventListener('click', async () => {
+    cmpLogs.loading = true;
+    cmpLogs.error = undefined;
+    render();
+    try {
+      const all = await window.omni.logs();
+      const at = (n: string) => all.find((l) => l.name === n)?.at ?? '';
+      const names = [...cmpLogs.picked].sort((a, b) => at(a).localeCompare(at(b)) || a.localeCompare(b));
+      cmpLogs.result = await window.omni.compareLogs(names);
+    } catch (err) {
+      cmpLogs.error = String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    }
+    cmpLogs.loading = false;
+    if (activeTab === 'logs') render();
+  });
   if (activeTab === 'logs') {
+    drawCompareCharts();
     drawLogCharts();
     const rr = openLog?.reports?.[openLog.part];
     if (rr) drawSpectrum(rr);
