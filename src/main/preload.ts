@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('omni', {
   logViewer: (name: string, part: number) => ipcRenderer.invoke('logs:viewer', name, part),
   wizardDefaults: () => ipcRenderer.invoke('wizard:defaults'),
   propFilter: (blades?: number) => ipcRenderer.invoke('tune:propFilter', blades),
+  vtxPlan: (bands: unknown, opt: unknown) => ipcRenderer.invoke('vtx:plan', bands, opt),
   ratesSources: () => ipcRenderer.invoke('rates:sources'),
   ratesInfo: (current: Record<string, string>, compareId?: string) => ipcRenderer.invoke('rates:info', current, compareId),
   feelGoals: () => ipcRenderer.invoke('feel:goals'),

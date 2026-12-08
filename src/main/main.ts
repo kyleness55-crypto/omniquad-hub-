@@ -2,6 +2,7 @@ import { parseBlackboxFile } from '../core/blackbox';
 import { suggestTune, wizardDefaults, WizardInput, feelNudge, FeelGoal, FEEL_GOALS } from '../core/wizard';
 import { analyzeLog, viewerData, LogReport } from '../core/analysis';
 import { compareFlights } from '../core/logcompare';
+import { STANDARD_58_BANDS, channelsFrom, checkChannel, planChannels } from '../core/vtxplan';
 import { BF45_DEFAULT_RATES, RATE_AXES, RateSet, convertToActual, maxRateWords, rateCurve, rateSummary, ratesFromDiff, ratesFromValues, ratesToValues } from '../core/rates';
 import { builtinSongPresets, ESC_CONFIGURATOR_MELODIES_URL, EscInfo, mismatchedSettings, parseMelodyList, SongPreset, planEscRestore, planEscWrite, rtttlToMelody } from '../core/esc';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
@@ -765,6 +766,12 @@ ipcMain.handle('rates:info', async (_e, current: Record<string, string>, compare
     compareNote: cmpNote,
     asActual: cur.type === 'ACTUAL' ? undefined : ratesView(convertToActual(cur), 'Same feel as ACTUAL rates'),
   };
+});
+ipcMain.handle('vtx:plan', (_e, bands: Array<{ letter: string; number?: number; freqs: number[] }> | undefined, opt: { pilots: number; taken?: number[]; preferIsm?: boolean; mine?: number }) => {
+  const usable = Array.isArray(bands) && bands.some((b) => b.freqs?.some((f) => f > 0));
+  const channels = channelsFrom(usable ? bands! : STANDARD_58_BANDS);
+  const plan = planChannels(channels, opt ?? { pilots: 2 });
+  return { ...plan, standard: !usable, mine: opt?.mine ? checkChannel(opt.mine, opt.taken ?? []) : undefined };
 });
 ipcMain.handle('wizard:defaults', async () => wizardDefaults((await store.parts()).parts));
 ipcMain.handle('feel:goals', () => FEEL_GOALS);

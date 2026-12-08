@@ -204,6 +204,7 @@ interface Window {
       compat(): Promise<CompatData>;
       propFilter(blades?: number): Promise<PropFilterR>;
       ratesSources(): Promise<Array<{ id: string; label: string }>>;
+      vtxPlan(bands: Array<{ letter: string; number?: number; freqs: number[] }> | undefined, opt: { pilots: number; taken?: number[]; preferIsm?: boolean; mine?: number }): Promise<VtxPlanR>;
       ratesInfo(current: Record<string, string>, compareId?: string): Promise<RatesInfoR>;
       radioState(): Promise<RadioStateR>;
       radioConnect(pickFolder: boolean): Promise<{ ok: boolean; message?: string; state: RadioStateR }>;
@@ -1237,6 +1238,41 @@ function vtxPowerEditor(t: VtxTableT): string {
     <div class="row"><button class="small" id="vtxpow-add" ${n >= 8 ? 'disabled' : ''}>Add level</button><button class="small" id="vtxpow-remove" ${n <= 1 ? 'disabled' : ''}>Remove last level</button></div>`;
 }
 
+interface VtxPlanR { picks: Array<{ freq: number; options: Array<{ band: string; bandNumber?: number; channel: number; freq: number }> }>; taken: number[]; minGapMhz: number; imd: number; rating: string; notes: string[]; standard: boolean; mine?: { gap: number; imd: number; ok: boolean; text: string } }
+const vplan: { pilots: number; taken: string; ism: boolean; result?: VtxPlanR; key?: string; busy?: boolean } = { pilots: 3, taken: '', ism: true };
+
+/** Channel planner for flying with friends: spread-out channels without IMD ghosting. */
+function vtxPlanCard(t: VtxTableT | undefined, myFreq?: number): string {
+  const taken = vplan.taken.split(/[\s,;]+/).map(Number).filter((f) => f >= 5000 && f <= 6100);
+  const bands = t?.bands.map((b) => ({ letter: b.letter, number: b.number, freqs: b.freqs }));
+  const key = JSON.stringify([bands, vplan.pilots, taken, vplan.ism, myFreq]);
+  if (vplan.key !== key && !vplan.busy) {
+    vplan.busy = true;
+    void window.omni.vtxPlan(bands, { pilots: vplan.pilots, taken, preferIsm: vplan.ism, mine: myFreq })
+      .then((r) => { vplan.result = r; vplan.key = key; if (activeTab === 'vtx') render(); })
+      .catch(() => { vplan.key = key; })
+      .finally(() => (vplan.busy = false));
+  }
+  const r = vplan.result;
+  const word: Record<string, string> = { great: '✅ Great: far apart, no ghosting', good: '🟢 Good', ok: '🟡 OK: some interference likely', crowded: '🔶 Crowded: expect interference' };
+  const canSet = !!t && !!r && !r.standard;
+  const picks = r ? r.picks.map((p, i) => {
+    const opts = p.options.map((o) => `${esc(o.band)}${o.channel}`).join(' / ');
+    const o = p.options.find((x) => x.bandNumber);
+    return `<tr><td>Pilot ${i + 1}</td><td><b>${p.freq} MHz</b></td><td>${opts}</td><td>${canSet && o ? `<button class="small" data-vtxpick="${o.bandNumber},${o.channel}">Put on my quad</button>` : ''}</td></tr>`;
+  }).join('') : '';
+  return `<div class="card"><h3>Channel planner (flying with friends)</h3>
+    <p class="muted small-text">Picks channels that are far apart and don't mix into "ghost" signals (intermodulation, IMD), which happens when two video transmitters combine and land on a third pilot's channel.${r?.standard ? ' Uses the standard A, B, E, F and Raceband channels because this quad has no VTX table loaded.' : ' Uses the channels in this quad\'s VTX table.'}</p>
+    <div class="row"><label>Pilots who need a channel <select id="vp-pilots">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option ${n === vplan.pilots ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label>Already taken (MHz) <input id="vp-taken" placeholder="e.g. 5800, 5880" value="${esc(vplan.taken)}" style="width:160px"></label>
+      <label class="chk"><input type="checkbox" id="vp-ism" ${vplan.ism ? 'checked' : ''}> Stay in 5725-5875 MHz</label></div>
+    ${r ? `<table class="list small-text"><tr class="muted"><td></td><td>Frequency</td><td>Band and channel</td><td></td></tr>${picks}</table>
+    <p class="small-text">${word[r.rating] ?? esc(r.rating)} · closest pair ${r.minGapMhz} MHz apart · IMD ${r.imd} (0 is clean)</p>
+    ${r.mine ? `<p class="small-text">Your quad now (${myFreq} MHz) against the taken channels: ${r.mine.ok ? '✅' : '🔶'} ${esc(r.mine.text)}</p>` : ''}
+    <ul class="small-text muted">${r.notes.map((n) => `<li>${esc(n)}</li>`).join('')}<li>Rules differ by country: check which channels and power levels are allowed where you fly.</li></ul>
+    ${canSet ? '<p class="muted small-text">"Put on my quad" sets band and channel above as edits; Apply and Save as usual, then set your goggles to the same channel.</p>' : ''}` : '<p class="muted small-text">Working it out…</p>'}</div>`;
+}
+
 function vtxCard(): string {
   const t = cfg.data!.extra?.vtxTable;
   const v = (n: string) => Number(cfg.edits[n] ?? cfg.data!.values[n] ?? 0);
@@ -1244,7 +1280,7 @@ function vtxCard(): string {
   const ch = v('vtx_channel');
   const pw = v('vtx_power');
   if (!t || !t.bands.length) {
-    return `<div class="card"><h3>VTX table</h3><p>This FC has no VTX table, so band, channel and power can't be picked by name. Load the VTX table preset for your VTX (Presets tab) or paste it in the CLI.</p></div>`;
+    return `<div class="card"><h3>VTX table</h3><p>This FC has no VTX table, so band, channel and power can't be picked by name. Load the VTX table preset for your VTX (Presets tab) or paste it in the CLI.</p></div>${vtxPlanCard(undefined)}`;
   }
   const freq = band ? t.bands.find((b) => b.number === band)?.freqs[ch - 1] : v('vtx_freq');
   const chg = (n: string) => (cfg.edits[n] !== undefined && cfg.edits[n] !== cfg.data!.values[n] ? ' changed' : '');
@@ -1257,6 +1293,7 @@ function vtxCard(): string {
     <tr><td>Power</td><td><select class="tune${chg('vtx_power')}" data-cfg="vtx_power">${t.powerLabels.map((l, i) => `<option value="${i + 1}" ${i + 1 === pw ? 'selected' : ''}>${esc(l)}${t.powerValues[i] !== undefined ? ` (${t.powerValues[i]})` : ''}</option>`).join('')}</select></td></tr>
     <tr><td>Frequency</td><td><b>${freq ? `${freq} MHz` : '-'}</b></td></tr></table>
     <p class="muted small-text">Match this on your goggles. For park flying, 25 mW is plenty and keeps you from blocking other pilots.</p></div>
+    ${vtxPlanCard(t, freq || undefined)}
     ${vtxSwitchCard(t)}
     <div class="card"><h3>VTX table</h3><table class="kv small-text"><tr><th>Band</th>${Array.from({ length: t.channels }, (_, i) => `<th>${i + 1}</th>`).join('')}</tr>
     ${t.bands.map((b) => `<tr><td>${esc(b.letter)} ${esc(b.name)}</td>${Array.from({ length: t.channels }, (_, i) => `<td>${b.freqs[i] || '-'}</td>`).join('')}</tr>`).join('')}</table>
@@ -1549,6 +1586,17 @@ function wireExtraTabs() {
     render();
   });
   // VTX
+  document.getElementById('vp-pilots')?.addEventListener('change', (e) => { vplan.pilots = Number((e.target as HTMLSelectElement).value); render(); });
+  document.getElementById('vp-taken')?.addEventListener('change', (e) => { vplan.taken = (e.target as HTMLInputElement).value; render(); });
+  document.getElementById('vp-ism')?.addEventListener('change', (e) => { vplan.ism = (e.target as HTMLInputElement).checked; render(); });
+  document.querySelectorAll<HTMLButtonElement>('[data-vtxpick]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const [band, ch] = b.dataset.vtxpick!.split(',');
+      cfg.edits.vtx_band = band;
+      cfg.edits.vtx_channel = ch;
+      render();
+    }),
+  );
   document.getElementById('vtx-info')?.addEventListener('click', async () => {
     cfg.vtxInfo = await window.omni.vtxInfo().catch((e) => String((e as Error)?.message ?? e));
     render();
