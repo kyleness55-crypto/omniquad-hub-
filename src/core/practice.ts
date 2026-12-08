@@ -57,7 +57,7 @@ const DEFAULTS: Record<string, string> = {
   dyn_notch_count: '3', dyn_notch_q: '300', dyn_notch_min_hz: '100', dyn_notch_max_hz: '600',
   rpm_filter_harmonics: '3', rpm_filter_q: '500', rpm_filter_min_hz: '100', rpm_filter_fade_range_hz: '50', rpm_filter_lpf_hz: '150',
   motor_pwm_protocol: 'DSHOT600', dshot_bidir: 'OFF', motor_output_limit: '100', dyn_idle_min_rpm: '0', dshot_idle_value: '550',
-  rates_type: 'ACTUAL', roll_rc_rate: '7', pitch_rc_rate: '7', yaw_rc_rate: '7', roll_srate: '67', pitch_srate: '67', yaw_srate: '67',
+  rates_type: 'ACTUAL', quickrates_rc_expo: 'OFF', roll_rate_limit: '1998', pitch_rate_limit: '1998', yaw_rate_limit: '1998', roll_rc_rate: '7', pitch_rc_rate: '7', yaw_rc_rate: '7', roll_srate: '67', pitch_srate: '67', yaw_srate: '67',
   roll_expo: '0', pitch_expo: '0', yaw_expo: '0', thr_mid: '50', thr_expo: '0',
   anti_gravity_gain: '80', iterm_relax: 'RP', iterm_relax_type: 'SETPOINT', iterm_relax_cutoff: '15',
   feedforward_averaging: 'OFF', feedforward_smooth_factor: '25', feedforward_jitter_factor: '7', feedforward_boost: '15', feedforward_max_rate_limit: '90',

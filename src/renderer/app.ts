@@ -202,6 +202,8 @@ interface Window {
       fwStop(): Promise<void>;
       compat(): Promise<CompatData>;
       propFilter(blades?: number): Promise<PropFilterR>;
+      ratesSources(): Promise<Array<{ id: string; label: string }>>;
+      ratesInfo(current: Record<string, string>, compareId?: string): Promise<RatesInfoR>;
       radioState(): Promise<RadioStateR>;
       radioConnect(pickFolder: boolean): Promise<{ ok: boolean; message?: string; state: RadioStateR }>;
       radioDisconnect(): Promise<RadioStateR>;
@@ -1805,11 +1807,62 @@ function propFilterCard(): string {
 }
 
 
+interface RatesViewR { label: string; type: string; values: Record<string, string>; axes: Array<{ axis: string; curve: number[]; centerDps: number; maxDps: number; halfDps: number; words: string }> }
+interface RatesInfoR { current: RatesViewR; compare?: RatesViewR; compareNote?: string; asActual?: RatesViewR }
+const RATE_KEYS = ['rates_type', 'quickrates_rc_expo', ...['roll', 'pitch', 'yaw'].flatMap((a) => [`${a}_rc_rate`, `${a}_srate`, `${a}_expo`, `${a}_rate_limit`])];
+const rg: { compareId: string; sources?: Array<{ id: string; label: string }>; info?: RatesInfoR; key?: string; loading?: boolean } = { compareId: 'defaults' };
+
+/** Rates graph like the Betaflight rates calculator: your curve, a curve to compare, and plain words. */
 function rateSummary(): string {
-  const v = { ...tune.values, ...tune.edits };
-  if ((v.rates_type ?? '').toUpperCase() !== 'ACTUAL') return '';
-  const row = (a: string) => `<tr><td>${a[0].toUpperCase() + a.slice(1)}</td><td>${Number(v[`${a}_rc_rate`]) * 10}°/s</td><td>${Number(v[`${a}_srate`]) * 10}°/s</td><td>${(Number(v[`${a}_expo`]) / 100).toFixed(2)}</td></tr>`;
-  return `<table class="list"><tr class="muted"><td></td><td>Center sensitivity</td><td>Max rate</td><td>Expo</td></tr>${['roll', 'pitch', 'yaw'].map(row).join('')}</table>`;
+  const v: Record<string, string> = { ...tune.values, ...tune.edits };
+  const cur: Record<string, string> = {};
+  for (const k of RATE_KEYS) if (v[k] !== undefined) cur[k] = v[k];
+  const key = JSON.stringify([cur, rg.compareId]);
+  if (rg.key !== key && !rg.loading) {
+    rg.loading = true;
+    const want = key;
+    void Promise.all([rg.sources ? Promise.resolve(rg.sources) : window.omni.ratesSources(), window.omni.ratesInfo(cur, rg.compareId || undefined)])
+      .then(([src, info]) => { rg.sources = src; rg.info = info; rg.key = want; if (activeTab === 'pid') render(); })
+      .catch(() => { rg.key = want; })
+      .finally(() => (rg.loading = false));
+  }
+  const info = rg.info;
+  if (!info) return '<p class="muted small-text">Drawing your rates…</p>';
+  const C_NOW = '#58a6ff', C_CMP = '#f0883e';
+  const chart = (i: number) => {
+    const a = info.current.axes[i];
+    const b = info.compare?.axes[i];
+    const top = Math.max(200, Math.ceil(Math.max(...a.curve, ...(b?.curve ?? [0])) / 200) * 200);
+    const W = 280, H = 190, L = 38, B = 22, T = 18, R = 16;
+    const pw = W - L - R, ph = H - T - B;
+    const X = (k: number, n: number) => L + (k / (n - 1)) * pw;
+    const Y = (d: number) => T + ph - (Math.min(d, top) / top) * ph;
+    const path = (c: number[]) => c.map((d, k) => `${k ? 'L' : 'M'}${X(k, c.length).toFixed(1)},${Y(d).toFixed(1)}`).join('');
+    let grid = '';
+    for (let d = 0; d <= top; d += top > 1000 ? 400 : 200) grid += `<line x1="${L}" x2="${W - R}" y1="${Y(d)}" y2="${Y(d)}" class="rg-grid"/><text x="${L - 4}" y="${Y(d) + 4}" text-anchor="end">${d}</text>`;
+    for (let p = 0; p <= 100; p += 25) grid += `<line x1="${X(p, 101)}" x2="${X(p, 101)}" y1="${T}" y2="${T + ph}" class="rg-grid"/><text x="${X(p, 101)}" y="${H - 6}" text-anchor="middle">${p}%</text>`;
+    return `<svg class="rg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${a.axis} rate curve">
+      <text x="${L}" y="12" class="rg-title">${a.axis[0].toUpperCase() + a.axis.slice(1)}</text>${grid}
+      ${b ? `<path d="${path(b.curve)}" fill="none" stroke="${C_CMP}" stroke-width="2" stroke-dasharray="6 4"/>` : ''}
+      <path d="${path(a.curve)}" fill="none" stroke="${C_NOW}" stroke-width="2.4"/></svg>`;
+  };
+  const row = (i: number) => {
+    const a = info.current.axes[i];
+    const b = info.compare?.axes[i];
+    return `<tr><td>${a.axis[0].toUpperCase() + a.axis.slice(1)}</td><td>${a.centerDps}°/s</td><td>${a.halfDps}°/s</td><td><b>${a.maxDps}°/s</b> <span class="muted">(${esc(a.words)})</span></td>
+      ${b ? `<td class="muted">${b.centerDps} / ${b.halfDps} / ${b.maxDps}°/s</td>` : ''}</tr>`;
+  };
+  const opts = (rg.sources ?? []).map((o) => `<option value="${esc(o.id)}" ${o.id === rg.compareId ? 'selected' : ''}>${esc(o.label)}</option>`).join('');
+  const differs = !!info.compare && Object.entries(info.compare.values).some(([k, val]) => String(v[k] ?? '').toUpperCase() !== val.toUpperCase());
+  return `<div class="rates-graph"><h4>Rates graph</h4>
+    <p class="muted small-text">How fast the quad spins (degrees per second) as you move the stick from the centre (0%) to full stick (100%), worked out the same way Betaflight does. <span style="color:${C_NOW}">Solid = your quad now</span> (including edits you haven't applied)${info.compare ? `, <span style="color:${C_CMP}">dashed = ${esc(info.compare.label)}</span>` : ''}. Rates only matter in acro (and the acro part of Horizon). Angle mode uses angle_limit instead.</p>
+    <div class="row"><label>Compare with <select id="rg-compare"><option value="" ${rg.compareId ? '' : 'selected'}>Nothing</option>${opts}</select></label>
+      ${info.compare && differs ? `<button id="rg-use" class="small">Use these rates</button>` : ''}
+      ${info.asActual ? `<button id="rg-actual" class="small">Convert to ACTUAL rates</button>` : ''}</div>
+    ${info.compareNote ? `<div class="msg">${esc(info.compareNote)}</div>` : ''}
+    <div class="rg-charts">${[0, 1, 2].map(chart).join('')}</div>
+    <table class="list small-text"><tr class="muted"><td></td><td>Center</td><td>Half stick</td><td>Full stick</td>${info.compare ? `<td>${esc(info.compare.label)} (center / half / full)</td>` : ''}</tr>${[0, 1, 2].map(row).join('')}</table>
+    <p class="muted small-text">Your rates type: ${esc(info.current.type)}.${info.asActual ? ` ACTUAL rates are easier to read (center, max and expo in plain numbers). "Convert" puts the closest ACTUAL rates into the tabs as edits: ${info.asActual.axes.map((x) => `${x.axis} ${x.centerDps}/${x.maxDps}`).join(', ')} deg/s.` : ''} Learning acro? A max rate of 500-670°/s with some expo (0.3-0.5) is a common, forgiving start; raise it as you get comfortable.</p></div>`;
 }
 
 interface WizardIn { propIn: number; cells: number; kv?: number; weightG?: number; aggressiveProps: boolean; style: 'cinematic' | 'freestyle' | 'racing'; feel: 'smooth' | 'stock' | 'sharp'; includeRates: boolean }
@@ -1894,8 +1947,8 @@ async function pidTab(): Promise<string> {
   const sections = L.sections
     .filter((sec) => sec.tab === tune.sub)
     .map((sec) => `<div class="card"><h3>${esc(sec.title)}</h3>${sec.note ? `<p class="muted small-text">${esc(sec.note)}</p>` : ''}
-      <table class="kv tunekv">${sec.fields.map((f) => `<tr><td>${esc(f.label)}${f.help ? `<div class="muted small-text">${esc(f.help)}</div>` : ''}</td><td>${tuneInput(f.name)}</td><td class="muted small-text">${esc(f.name)}</td></tr>`).join('')}</table>
-      ${sec.id === 'rates' ? rateSummary() : ''}</div>`)
+      ${sec.id === 'rates' ? rateSummary() : ''}
+      <table class="kv tunekv">${sec.fields.map((f) => `<tr><td>${esc(f.label)}${f.help ? `<div class="muted small-text">${esc(f.help)}</div>` : ''}</td><td>${tuneInput(f.name)}</td><td class="muted small-text">${esc(f.name)}</td></tr>`).join('')}</table></div>`)
     .join('');
   const nEdits = Object.entries(tune.edits).filter(([k, v]) => tune.values![k] !== v).length;
   const msg = tune.msg ? `<div class="${tune.msg.kind === 'ok' ? 'ok' : 'problem stop'}">${esc(tune.msg.text)}</div>` : '';
@@ -1950,6 +2003,17 @@ function wireTune() {
     propF.data = undefined;
     render();
   });
+  document.getElementById('rg-compare')?.addEventListener('change', (e) => {
+    rg.compareId = (e.target as HTMLSelectElement).value;
+    render();
+  });
+  const useRates = (vals: Record<string, string> | undefined, text: string) => {
+    for (const [k, val] of Object.entries(vals ?? {})) if (String(tune.values?.[k] ?? '').toUpperCase() !== val.toUpperCase()) tune.edits[k] = val; else delete tune.edits[k];
+    tune.msg = { kind: 'ok', text };
+    render();
+  };
+  document.getElementById('rg-use')?.addEventListener('click', () => useRates(rg.info?.compare?.values, 'Rates added as edits (highlighted). Press Apply to try them, then Save if you like them.'));
+  document.getElementById('rg-actual')?.addEventListener('click', () => useRates(rg.info?.asActual?.values, 'ACTUAL rates with the same feel added as edits (highlighted). Press Apply, then Save.'));
   document.getElementById('prop-use')?.addEventListener('click', () => {
     for (const [k, v] of Object.entries(propF.data?.suggestion.values ?? {})) tune.edits[k] = v;
     tune.msg = { kind: 'ok', text: 'Prop setting added as edits (highlighted). Press Apply, fly a pack, then Save if you like it.' };

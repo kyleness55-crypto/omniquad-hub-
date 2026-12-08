@@ -1,6 +1,7 @@
 import { parseBlackboxFile } from '../core/blackbox';
 import { suggestTune, wizardDefaults, WizardInput, feelNudge, FeelGoal, FEEL_GOALS } from '../core/wizard';
 import { analyzeLog, viewerData, LogReport } from '../core/analysis';
+import { BF45_DEFAULT_RATES, RATE_AXES, RateSet, convertToActual, maxRateWords, rateCurve, rateSummary, ratesFromDiff, ratesFromValues, ratesToValues } from '../core/rates';
 import { builtinSongPresets, ESC_CONFIGURATOR_MELODIES_URL, EscInfo, mismatchedSettings, parseMelodyList, SongPreset, planEscRestore, planEscWrite, rtttlToMelody } from '../core/esc';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
@@ -718,6 +719,51 @@ ipcMain.handle('tune:propFilter', async (_e, blades?: number) => {
   const fromParts = typeof prop?.specs?.blades === 'number' ? (prop.specs.blades as number) : undefined;
   const b = Number(blades ?? fromParts ?? 2);
   return { prop: prop ? `${prop.brand} ${prop.model}` : undefined, fromParts, suggestion: propFilterSuggestion(b) };
+});
+// ---- Rates graph: curves for the current rates and something to compare them with ----
+function ratesView(set: RateSet, label: string) {
+  return {
+    label,
+    type: set.type,
+    values: ratesToValues(set),
+    axes: RATE_AXES.map((axis) => {
+      const sum = rateSummary(set, axis);
+      return { axis, curve: rateCurve(set, axis, 51).map((p) => Math.round(p.dps)), ...sum, words: maxRateWords(sum.maxDps) };
+    }),
+  };
+}
+ipcMain.handle('rates:sources', async () => {
+  const out: Array<{ id: string; label: string }> = [{ id: 'defaults', label: 'Betaflight 4.5 defaults' }];
+  for (const q of await store.savedQuads().catch(() => [])) if (q.hasSnapshot) out.push({ id: `quad:${q.slug}`, label: `Saved quad: ${q.name}` });
+  for (const b of (await store.listBackups().catch(() => [])).slice(0, 40)) out.push({ id: `backup:${b.name}`, label: `Backup: ${b.name}` });
+  return out;
+});
+ipcMain.handle('rates:info', async (_e, current: Record<string, string>, compareId?: string) => {
+  const cur = ratesFromValues(current ?? {});
+  let cmp: RateSet | undefined;
+  let cmpLabel = '';
+  let cmpNote: string | undefined;
+  const id = String(compareId ?? '');
+  if (id === 'defaults') {
+    cmp = BF45_DEFAULT_RATES;
+    cmpLabel = 'Betaflight 4.5 defaults';
+  } else if (id.startsWith('backup:')) {
+    const name = id.slice(7);
+    const r = ratesFromDiff(await store.readBackup(name));
+    if (r) { cmp = r.set; cmpLabel = name; if (r.rateprofile) cmpNote = `Rate profile ${r.rateprofile} from this backup.`; }
+    else cmpNote = 'That backup has no rates in it.';
+  } else if (id.startsWith('quad:')) {
+    const q = await store.savedQuad(id.slice(5));
+    const r = q?.snapshot?.diff ? ratesFromDiff(q.snapshot.diff) : undefined;
+    if (r && q) { cmp = r.set; cmpLabel = q.name; }
+    else cmpNote = 'That saved quad has no settings snapshot yet.';
+  }
+  return {
+    current: ratesView(cur, 'Your quad now'),
+    compare: cmp ? ratesView(cmp, cmpLabel) : undefined,
+    compareNote: cmpNote,
+    asActual: cur.type === 'ACTUAL' ? undefined : ratesView(convertToActual(cur), 'Same feel as ACTUAL rates'),
+  };
 });
 ipcMain.handle('wizard:defaults', async () => wizardDefaults((await store.parts()).parts));
 ipcMain.handle('feel:goals', () => FEEL_GOALS);

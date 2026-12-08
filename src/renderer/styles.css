@@ -452,3 +452,11 @@ tr.xspec td:last-child { display: flex; gap: 6px; align-items: center; }
 .v3-spec td:first-child { width: 45%; }
 
 .brand .ver { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+
+/* Rates graph (PID tab, Rateprofile settings) */
+.rates-graph { margin-top: 14px; }
+.rg-charts { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
+.rg-chart { width: 280px; max-width: 100%; height: auto; background: var(--panel2, rgba(128,128,128,0.06)); border-radius: 8px; }
+.rg-chart text { font: 10px system-ui, sans-serif; fill: var(--muted, #999); }
+.rg-chart .rg-title { font-weight: 600; font-size: 12px; fill: var(--text, #ddd); }
+.rg-chart .rg-grid { stroke: rgba(128,128,128,0.25); stroke-width: 1; }
